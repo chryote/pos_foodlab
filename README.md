@@ -10,186 +10,115 @@ For deeper handover notes and architecture details, see [README-SERAH-TERIMA.md]
 
 ---
 
-## 1. Local Development Setup (Laragon / Windows)
+## 1. Local Development Setup
 
 ### Prerequisites
 - **PHP 8.3+** (with `ctype`, `curl`, `dom`, `exif`, `fileinfo`, `filter`, `gd`, `hash`, `iconv`, `intl`, `json`, `libxml`, `mbstring`, `openssl`, `pcre`, `pdo_mysql`, `session`, `tokenizer`, `xml`, `xmlreader`, `zip`)
-- **MySQL 8** or **MariaDB 11**
+- **MySQL 8** or **MariaDB 11** (running locally)
 - **Composer 2** & **Node.js 22+** with `npm`
-- **Laragon** (Apache/Nginx virtual host with SSL enabled, e.g., `https://pos_foodlab.test`)
+- **Laragon** (recommended on Windows: Apache/Nginx virtual host with SSL enabled, e.g. `https://pos_foodlab.test`)
 
-> **Important:** Use Laragon's Apache/Nginx virtual host instead of `php artisan serve` (single-threaded on Windows, which can fail parallel asset requests). Camera/face verification, QR scanning, and Web Bluetooth also require **HTTPS** or `localhost`.
+> **Important:** On Windows, serve the app through Laragon's Apache/Nginx virtual host instead of `php artisan serve` (single-threaded on Windows, which can fail parallel asset requests). Camera/face verification, QR scanning, and Web Bluetooth also require **HTTPS** or `localhost`.
 
-### Installation Steps
+### One-Command Setup
 
-1. **Install dependencies**
-   ```powershell
-   composer install
-   npm ci
-   ```
+Run the consolidated setup script from the repository root (either via PHP or Composer):
 
-2. **Create `.env` from `06-env.example`** *(do not use `.env.example`, which defaults to `sqlite`)*
-   ```powershell
-   Copy-Item 06-env.example .env
-   ```
-   Update local values in `.env`:
-   ```dotenv
-   APP_ENV=local
-   APP_DEBUG=true
-   APP_URL=https://pos_foodlab.test
-   APP_TIMEZONE=Asia/Jakarta
+```powershell
+php setup-dev.php
+# or
+composer setup
+```
 
-   DB_CONNECTION=mysql
-   DB_HOST=127.0.0.1
-   DB_PORT=3306
-   DB_DATABASE=pos_foodlab
-   DB_USERNAME=root
-   DB_PASSWORD=
-   DB_TIMEZONE=+07:00
+What [setup-dev.php](setup-dev.php) automates in one pass:
+1. Verifies PHP version, required PHP extensions, Composer, Node.js, and `npm`.
+2. Creates `.env` from [06-env.example](06-env.example) if missing, configured with local MySQL & development defaults (`APP_ENV=local`, `APP_DEBUG=true`, `APP_URL=https://pos_foodlab.test`, `DB_CONNECTION=mysql`, `DB_DATABASE=pos_foodlab`, `SESSION_SECURE_COOKIE=false`, `REVIEW_OPEN_LOGIN=true`, `REVIEW_DEMO_FACE_BYPASS=true`). Existing `.env` files are preserved unless `--reset-env` is passed.
+3. Installs PHP (`composer install`) and Node dependencies (`npm ci` on fresh clones, `npm install` when updating existing `node_modules`, or skips when already up to date).
+4. Generates `APP_KEY` (if empty) and creates the `public/storage` symlink (`php artisan storage:link`).
+5. Creates the MySQL development database (`pos_foodlab` or your `.env` `DB_DATABASE`) and the PHPUnit test database (`erpkopibooth_test` from [phpunit.xml](phpunit.xml)).
+6. Runs `php artisan migrate` and seeds initial master + development data when the database is empty (preserving existing data on re-runs unless `--fresh` or `--seed` is passed).
+7. Builds frontend assets (`npm run build`), clears stale caches (`php artisan optimize:clear`), and warms view cache (`php artisan view:cache`) to avoid Windows Livewire `/livewire/update` 500 errors.
 
-   SESSION_SECURE_COOKIE=false
-   LOG_LEVEL=debug
+### Common Setup Options
 
-   REVIEW_BANNER=false
-   REVIEW_OPEN_LOGIN=true
-   REVIEW_DEMO_FACE_BYPASS=true
-   ```
-   *(If port `3306` is used by another local MySQL/Docker service, set Laragon MySQL and `DB_PORT` to an available port.)*
+Pass flags directly to `php setup-dev.php` or after `--` with `composer setup --`:
 
-3. **Generate app key, link storage, and build assets**
-   ```powershell
-   php artisan key:generate
-   php artisan storage:link
-   npm run build
-   ```
-   *(Use `npm run dev` while actively editing frontend React/CSS files.)*
+```powershell
+php setup-dev.php --fresh               # Drop & re-create all tables + seeders
+php setup-dev.php --fresh --scale=2     # Fresh database with 2x dummy data volume
+php setup-dev.php --seed --scale=3      # Rebuild dummy data in-place at 3x scale
+php setup-dev.php --reset-env           # Recreate .env from 06-env.example (backs up to .env.backup)
+php setup-dev.php --skip-install        # Skip composer install / npm ci
+php setup-dev.php --skip-build          # Skip npm run build (when running npm run dev)
+php setup-dev.php --no-test-db          # Skip creating erpkopibooth_test
+php setup-dev.php --db-port=3307 --url=https://cbms.test
+```
 
-4. **Create MySQL database & migrate/seed (or import initial dump)**
-   Create the database:
-   ```sql
-   CREATE DATABASE pos_foodlab CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-   ```
-   For local development, run migrations and the scalable development seeder directly:
-   ```powershell
-   php artisan migrate:fresh --seed
-   ```
-   You can control the amount of dummy data with an integer multiplier (`scale >= 1`) via `DEV_SEED_SCALE` in `.env` (default `1` in local/staging, `0` for master-only) or re-seed anytime with:
-   ```powershell
-   php artisan dev:seed 2          # 2x dummy data (60 days, extra outlets/staff, coupons, payroll, etc.)
-   php artisan dev:seed --scale=3  # 3x dummy data
-   ```
-   *(Alternatively, if restoring a client snapshot, import `04-database-data-awal.sql.gz` or `05-database-struktur.sql.gz` and run `php artisan migrate:status`.)*
+Run `php setup-dev.php --help` to see all supported flags.
 
-### Required Artisan Commands After Importing the Dump
+### Day-to-Day Development Commands
 
-The sanitized database dump has **disabled user passwords**, **0 device provisioning tokens**, and **no face enrollment data**. Run these commands after importing:
+```powershell
+npm run dev                  # Watch & HMR React/Tailwind assets while editing frontend code
+php artisan schedule:work    # Run scheduled tasks locally (auto-order & daily credentials)
+php artisan dev:seed 2       # Reseed dummy data at 2x scale (60 days, extra outlets/staff, etc.)
+php artisan view:cache       # Re-warm view cache on Windows if you run optimize:clear / view:clear
+```
 
-1. **Set user password(s)**
-   ```powershell
-   php artisan pos:set-password admin
-   ```
-   *(Omit the second argument to generate a random password, or pass a specific password as the second argument.)*
+*(If restoring a client snapshot such as `04-database-data-awal.sql.gz` or `05-database-struktur.sql.gz` into MySQL, run `php setup-dev.php` afterward to apply pending migrations and rebuild assets, then set a password for `admin` with `php artisan pos:set-password admin`.)*
 
-2. **Provision device tokens (required even when `REVIEW_OPEN_LOGIN=true`)**
-   Both `/staff/login` and `/pos/login` look up an active `device_provisionings` record when resolving the company or outlet:
-   ```powershell
-   # Companies (1 = PT Penjualan, 5 = PT Holding, 6 = PT Produksi, 7 = PT Packing, 8 = PT Pengiriman)
-   php artisan pos:provision-company-device 5
-
-   # Outlets (1 = Kotabaru, 2 = Terban, 3 = Demangan, 4 = Caturtunggal, 5 = Condongcatur, 6 = Maguwoharjo)
-   php artisan pos:provision-device 1
-   ```
-   Provision any additional company IDs (`1`, `6`, `7`, `8`) or outlet IDs (`2`–`6`) you want to test.
-
-3. **Generate today's kasir credential (optional, if testing `/pos/login` immediately)**
-   ```powershell
-   php artisan pos:generate-daily-credential 1
-   ```
-
-4. **Run scheduler locally (optional)**
-   ```powershell
-   php artisan schedule:work
-   ```
-
-5. **Windows Livewire tip**
-   If you ever run `php artisan optimize:clear` or `php artisan view:clear` on Windows, run `php artisan view:cache` afterward to avoid 500 errors on `/livewire/update`.
-
-### Local Login URLs
-- `/` — Module & demo account overview
-- `/staff/login` — Login for `admin` (`admin_pusat`), `owner`, `manajer_holding`, `spv_produksi`, `spv_packing`, `spv_pengiriman` (redirects to `/admin`)
-- `/pos/login` — Login for `kasir` and `spv_regional`
+### Local URLs
+- `/` — Module & demo account overview (also displays today's generated daily credentials for active outlets)
+- `/staff/login` — Staff login for `admin`, `owner`, `manajerholding`, `spvproduksi`, `spvpacking`, `spvpengiriman` (redirects to `/admin`)
+- `/pos/login` — Cashier POS & `spv_regional` login
 - `/admin` — Filament admin panel
-- `/pos/dev/enroll-face` — Face registration for roles that require face verification
+- `/pos/dev/enroll-face` — Face registration for roles that require face verification (requires `admin` session)
 
 ---
 
-## 2. Device Provisioning, Daily Credentials & Login Guide
+## 2. Credentials & Login Guide
 
-### A. Device Provisioning (PT & Outlets)
-This app gates `/staff/login` (by PT/company) and `/pos/login` (by outlet) using device tokens stored in browser cookies (`company_device_token` and `device_token`).
+> **Note:** Legacy device-token provisioning (`pos:provision-device` / `pos:provision-company-device`) has been **deprecated**. `/staff/login`, `/pos/login`, and `/admin` are accessed directly using personal, shared company/outlet, or daily outlet credentials.
 
-- **Why you must provision at least once:** Even when `REVIEW_OPEN_LOGIN=true` is enabled, `Staff\AuthController` and `Pos\AuthController` look up an active `device_provisionings` record to resolve the user's PT or outlet. Because the SQL dumps ship with **0 rows** in `device_provisionings`, you must provision each PT and outlet you want to log into.
-- **In production (`APP_ENV=production`):** Open-login is disabled—every physical staff or cashier browser **must** open its activation URL once so the 1-year cookie is saved (visiting `/staff/login` or `/pos/login` without a valid cookie returns `404`).
+### A. Seeded Demo Accounts (Password: `Demo@2026`)
 
-**Provision PT / Company devices** (for `/staff/login`):
-```bash
-# Company IDs: 1 = PT Penjualan, 5 = PT Holding, 6 = PT Produksi, 7 = PT Packing, 8 = PT Pengiriman
-php artisan pos:provision-company-device 5
-php artisan pos:provision-company-device 6
-php artisan pos:provision-company-device 7
-php artisan pos:provision-company-device 8
-php artisan pos:provision-company-device 1
-```
-Each command prints an activation URL like `https://your-domain.com/staff/login?device_token=<token>`.
-
-**Provision Outlet devices** (for `/pos/login`):
-```bash
-# Outlet IDs: 1 = Kotabaru, 2 = Terban, 3 = Demangan, 4 = Caturtunggal, 5 = Condongcatur, 6 = Maguwoharjo
-php artisan pos:provision-device 1
-php artisan pos:provision-device 2
-php artisan pos:provision-device 3
-php artisan pos:provision-device 4
-php artisan pos:provision-device 5
-php artisan pos:provision-device 6
-```
-Each command prints an activation URL like `https://your-domain.com/pos/login?device_token=<token>`.
+| Scope | Personal Usernames | Shared Login |
+|---|---|---|
+| Holding / Management | `admin`, `manajerholding`, `owner` | `holding.staff` |
+| Affiliated Companies | `spvproduksi`, `spvpacking`, `spvpengiriman` | `produksi.staff`, `packing.staff`, `pengiriman.staff`, `penjualan.staff` |
+| SPV Regional | `spv1` (Wilayah 1, face required), `tes.spv` (Wilayah 2, demo bypass) | — |
+| Outlets (Kasir POS) | `rangga`, `dewi`, `yusuf`, `dm.kasir*`, `w2.kasir*` | `kotabaru.pos`, `terban.pos`, `demangan.pos`, `caturtunggal.pos`, `condongcatur.pos`, `maguwoharjo.pos` |
 
 ### B. Daily Credentials (for Kasir POS)
-Cashiers do **not** sign in on Step 1 of `/pos/login` with a personal password. Instead, each outlet has a **shared daily credential** (`<outlet-slug>-<MMDD>`, e.g. `condongcatur-1217`, plus a random 6-digit PIN) rotated daily at `00:05` WIB by the scheduler.
+In addition to shared outlet credentials (`<outlet>.pos`), each outlet also has a **shared daily credential** (`<outlet-slug>-<MMDD>`, e.g. `condongcatur-1217`, plus a random 6-digit PIN) rotated daily at `00:05` WIB by the scheduler.
 
 - **Generate / rotate today's credential for an outlet manually:**
-  ```bash
+  ```powershell
   php artisan pos:generate-daily-credential 5   # Condongcatur (outlet_id = 5)
   ```
-  This prints today's `Username` and 6-digit `Password`.
-- **Where else to view daily credentials:** When logged out, visiting `/` (Module Overview) also displays the generated daily credentials for active outlets during review/staging.
+- **View active daily credentials:** Visit `/` (Module Overview) while logged out to see today's generated credentials for active outlets in non-production environments.
 
 ### C. How to Login by Role
 
-> **Tip when testing multiple roles locally:** Log out of `/admin` first or use an **Incognito/Private window** for `/pos/login`. Staying logged in as `admin` and opening `/pos/login` in the same browser session redirects to `/pos` (which returns `404` if no outlet device cookie is present).
+> **Tip when testing multiple roles locally:** Log out of `/admin` first or use an **Incognito/Private window** for `/pos/login`.
 
-#### 1. Login as Admin Pusat / Owner / Manajer Holding / SPV PT (`/staff/login`)
-1. Ensure the user's PT is provisioned (`php artisan pos:provision-company-device 5` for `admin` in PT Holding) and the user has a password (`php artisan pos:set-password admin`).
-2. Open `/staff/login` (or the printed `?device_token=...` URL).
-3. Enter the personal username & password (e.g. `admin`).
-   - `admin_pusat`, `owner`, and `manajer_holding` bypass face verification and redirect straight to `/admin`.
-   - `spv_produksi`, `spv_packing`, and `spv_pengiriman` require face verification (unless `REVIEW_DEMO_FACE_BYPASS=true` in non-production) before redirecting to `/admin`.
+#### 1. Admin Pusat / Owner / Manajer Holding / SPV PT (`/staff/login`)
+1. Open `/staff/login`.
+2. Enter either a **personal** account (`admin`, `manajerholding`, `owner`, `spvproduksi`, etc.) or a **shared company credential** (`holding.staff`, `produksi.staff`, etc., then pick a staff member).
+   - `admin_pusat`, `manajer_holding`, and `owner` bypass face verification and redirect straight to `/admin`.
+   - `spv_produksi`, `spv_packing`, and `spv_pengiriman` bypass face verification in non-production when `REVIEW_DEMO_FACE_BYPASS=true`, and otherwise verify via webcam before redirecting to `/admin`.
 
-#### 2. Login as Kasir (`/pos/login` — 4-Step Flow)
-1. Ensure the cashier's outlet is provisioned (`php artisan pos:provision-device <outlet_id>`) and today's daily credential exists (`php artisan pos:generate-daily-credential <outlet_id>`).
-2. Ensure the cashier has an enrolled face (logged in as `admin` → `/admin/akun-pengguna` → **Daftar Wajah**, or `/pos/dev/enroll-face`), unless using a Wilayah 2 demo account (`w2.*`) with `REVIEW_DEMO_FACE_BYPASS=true`.
-3. Open `/pos/login` (or the outlet's `?device_token=...` activation URL) in a fresh/logged-out browser session:
-   - **Step 1 (Outlet Credential):** Enter the **outlet daily credential** (e.g. `condongcatur-1217` + 6-digit PIN) — **do not** enter the kasir's personal username/password here.
+#### 2. Kasir (`/pos/login` — 4-Step Flow)
+1. Ensure the cashier has an enrolled face (logged in as `admin` → `/admin/akun-pengguna` → **Daftar Wajah**, or `/pos/dev/enroll-face`), unless using a Wilayah 2 demo account (`w2.*`) with `REVIEW_DEMO_FACE_BYPASS=true`.
+2. Open `/pos/login` in a logged-out browser session:
+   - **Step 1 (Outlet Credential):** Enter the outlet's **daily credential** (or **shared outlet credential**, e.g. `kotabaru.pos`) — do not enter a personal kasir username here.
    - **Step 2 (Select Kasir):** Pick the kasir name from the outlet's active cashier list.
-   - **Step 3 (Face Verification):** Verify via webcam (`https://` or `localhost` required).
+   - **Step 3 (Face Verification):** Verify via webcam (`https://` or `localhost` required; skipped for `w2.*` when `REVIEW_DEMO_FACE_BYPASS=true`).
    - **Step 4 (Opening Checklist):** Complete the booth opening checklist (`meja`, `tv`, `mesin`, `alat`) to enter `/pos`.
 
-#### 3. Login as SPV Regional (`/pos/login` or `/staff/login`)
-- **POS / Cashier Supervisor mode (`/pos/login`):**
-  1. Ensure at least one outlet in the SPV's region is provisioned (`php artisan pos:provision-device <outlet_id>`).
-  2. On Step 1 of `/pos/login`, enter the SPV Regional's **personal username and password**.
-  3. Complete Step 2 **Face Verification** (skipped for `tes.spv` while `REVIEW_DEMO_FACE_BYPASS=true` in non-production) → lands on `/pos/spv`.
-- **Admin Panel mode (`/staff/login`):** SPV Regional accounts with a `user_company_roles` entry for `PT Penjualan` (`company_id = 1`) can also sign in at `/staff/login` to access `/admin`.
+#### 3. SPV Regional (`/pos/login` or `/staff/login`)
+- **POS / Cashier Supervisor mode (`/pos/login`):** Enter the SPV Regional's personal username and password (`spv1` or `tes.spv`) and complete face verification (skipped for `tes.spv` while `REVIEW_DEMO_FACE_BYPASS=true` in non-production) → lands on `/pos/spv`.
+- **Admin Panel mode (`/staff/login`):** SPV Regional accounts assigned to `PT Penjualan` can also sign in at `/staff/login` to access `/admin`.
 
 ---
 
@@ -203,7 +132,7 @@ This repository includes a Coolify-ready Docker setup:
 
 ### Step 1: Create Database in Coolify
 1. Create a **MySQL 8** (or **MariaDB 11**) database resource in Coolify.
-2. On initial setup, import `04-database-data-awal.sql.gz` (or `05-database-struktur.sql.gz`) into that database before or right after deploying the app.
+2. On initial setup, import `04-database-data-awal.sql.gz` (or `05-database-struktur.sql.gz`) into that database before or right after deploying the app (or run `php artisan db:seed --force` on an empty staging/production database once verified).
 
 ### Step 2: Create Application & Persistent Volumes in Coolify
 1. Connect this Git repository using **Build Pack: Dockerfile** and **Port Exposes: `80`**.
@@ -237,7 +166,7 @@ DB_USERNAME=<db-user>
 DB_PASSWORD=<db-password>
 DB_TIMEZONE=+07:00
 
-SESSION_DRIVER=database
+SESSION_DRIVER=file
 SESSION_LIFETIME=120
 SESSION_SECURE_COOKIE=true
 
@@ -276,20 +205,7 @@ Run the following once via the **Coolify Terminal** for your deployed container:
    php artisan users:require-password-change --all
    ```
 
-3. **Provision devices for every active PT and outlet**
-   ```bash
-   php artisan pos:provision-company-device 5
-   php artisan pos:provision-company-device 6
-   php artisan pos:provision-company-device 7
-   php artisan pos:provision-company-device 8
-   php artisan pos:provision-company-device 1
-
-   php artisan pos:provision-device 1
-   # Repeat for outlets 2..6 as needed
-   ```
-   Open each printed activation URL once on the corresponding staff/cashier device so the device token cookie is stored.
-
-4. **Go-Live Checklist (before setting `APP_ENV=production`)**
+3. **Go-Live Checklist (before setting `APP_ENV=production`)**
    - Remove `REVIEW_OPEN_LOGIN`, `REVIEW_DEMO_FACE_BYPASS`, and `REVIEW_BANNER` from Coolify env vars (review bypass features automatically refuse to run when `APP_ENV=production`).
    - Deactivate review test accounts:
      ```bash
@@ -301,13 +217,13 @@ Run the following once via the **Coolify Terminal** for your deployed container:
      php artisan data:kosongkan-transaksi --force
      # Add --termasuk-stok if resetting stock balances as well
      ```
-   - Enroll faces for all staff/cashiers at `https://your-domain.com/pos/dev/enroll-face`.
+   - Enroll faces for all staff/cashiers at `https://your-domain.com/pos/dev/enroll-face` (or via Admin Panel → **Akun Pengguna** → **Daftar Wajah**).
 
 ---
 
 ## 4. Running Tests
 
-Tests require a separate MySQL test database named `erpkopibooth_test` (configured in [phpunit.xml](phpunit.xml)):
+Tests require a separate MySQL test database named `erpkopibooth_test` (configured in [phpunit.xml](phpunit.xml) and created automatically by `php setup-dev.php`):
 
 ```powershell
 php artisan test
