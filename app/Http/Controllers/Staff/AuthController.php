@@ -2,13 +2,16 @@
 
 namespace App\Http\Controllers\Staff;
 
+use App\Http\Controllers\Concerns\ThrottlesLogins;
 use App\Http\Controllers\Controller;
-use App\Http\Controllers\Scm\Concerns\ResolvesCurrentCompanyDevice;
 use App\Models\AttendanceLog;
+use App\Models\Company;
 use App\Models\FaceEnrollment;
 use App\Models\User;
 use App\Models\UserCompanyRole;
+use App\Services\ActivityLogger;
 use App\Services\Pos\FaceRecognitionService;
+use App\Support\ReviewBypass;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -39,8 +42,7 @@ use Inertia\Inertia;
  */
 class AuthController extends Controller
 {
-    use ResolvesCurrentCompanyDevice;
-    use \App\Http\Controllers\Concerns\ThrottlesLogins;
+    use ThrottlesLogins;
 
     public function create(Request $request)
     {
@@ -48,29 +50,23 @@ class AuthController extends Controller
             return $this->redirectAfterLogin();
         }
 
-        $company = $this->currentCompany($request);
         $session = $request->session();
+        $companyId = $session->get('staff_login.company_id');
+        $company = ($companyId && $session->has('staff_login.credential_verified_at'))
+            ? Company::find($companyId)
+            : null;
 
-        // Flag "sudah verifikasi kredensial, tinggal wajah" HARUS di-scope ke
-        // company yang sama dengan saat kredensial itu diverifikasi (2026-09-23,
-        // bug ditemukan setelah SPV Regional jadi role PERTAMA yang benar-benar
-        // lewat 2-step ini — sebelumnya dorman karena semua role lain di-bypass,
-        // jadi flag ini tidak pernah diisi sama sekali). Tanpa scoping ini,
-        // browser yang baru saja mengisi kredensial SPV Regional (PT Penjualan)
-        // lalu buka link login PT Produksi/Packing/Pengiriman di sesi yang sama
-        // akan langsung disodori step "wajah" — padahal kredensial company BARU
-        // itu belum pernah diverifikasi sama sekali.
-        $verifiedForThisCompany = $company->id !== null
-            && $session->get('staff_login.company_id') === $company->id
-            && $session->has('staff_login.credential_verified_at');
-
-        if (! $verifiedForThisCompany) {
+        if (! $company) {
             $session->forget(['staff_login.user_id', 'staff_login.credential_verified_at', 'staff_login.company_id']);
+            $company = new Company(['name' => 'CBMS']);
+            $step = 'credential';
+        } else {
+            $step = 'face';
         }
 
         return Inertia::render('Staff/Login', [
             'company' => ['id' => $company->id, 'name' => $company->name],
-            'step' => $verifiedForThisCompany ? 'face' : 'credential',
+            'step' => $step,
         ]);
     }
 
@@ -85,36 +81,6 @@ class AuthController extends Controller
         return redirect()->route('staff.login');
     }
 
-    /**
-     * Login terbuka masa review: PT ditentukan dari peran aktif akun (bukan dari token di URL) dan cookie token PT itu
-     * dipasang, sehingga langkah berikutnya (wajah, panel) berjalan seperti biasa. Hanya berpindah bila PT sekarang
-     * belum diketahui atau akun ini tidak punya peran di sana.
-     */
-    protected function openLoginCompany(Request $request, ?User $user, \App\Models\Company $company): \App\Models\Company
-    {
-        if (! \App\Support\ReviewBypass::openLogin() || ! $user) {
-            return $company;
-        }
-
-        $hasRoleHere = $company->id !== null && UserCompanyRole::where('user_id', $user->id)->where('company_id', $company->id)->where('is_active', true)->exists();
-
-        if ($hasRoleHere) {
-            return $company;
-        }
-
-        $companyId = UserCompanyRole::where('user_id', $user->id)->where('is_active', true)->orderBy('id')->value('company_id');
-        $provisioning = $companyId ? \App\Models\DeviceProvisioning::where('company_id', $companyId)->where('status', 'aktif')->first() : null;
-
-        if (! $provisioning) {
-            return $company;
-        }
-
-        $request->attributes->set('companyDeviceProvisioning', $provisioning);
-        \Illuminate\Support\Facades\Cookie::queue(\Illuminate\Support\Facades\Cookie::make('company_device_token', $provisioning->device_token, 60 * 24 * 365));
-
-        return $provisioning->company;
-    }
-
     public function verifyCredential(Request $request)
     {
         $data = $request->validate([
@@ -126,22 +92,22 @@ class AuthController extends Controller
             return $locked;
         }
 
-        $company = $this->currentCompany($request);
-        $user = User::where('username', $data['username'])->first();
-        $company = $this->openLoginCompany($request, $user, $company);
+        $user = User::findByLogin($data['username']);
 
-        $roleHere = $user ? UserCompanyRole::where('user_id', $user->id)
-            ->where('company_id', $company->id)
-            ->where('is_active', true)
-            ->first() : null;
+        $roleHere = ($user && $user->is_active)
+            ? UserCompanyRole::where('user_id', $user->id)
+                ->where('is_active', true)
+                ->orderBy('id')
+                ->first()
+            : null;
 
         // Akun yang dinonaktifkan Admin Pusat tidak bisa login (pesan sama dengan salah password
         // agar tidak membocorkan status akun).
         if (! $user || ! $user->is_active || ! $roleHere || ! Hash::check($data['password'], $user->password)) {
-            \App\Services\ActivityLogger::log('auth.failed', 'Percobaan login gagal untuk username "'.($data['username'] ?? '').'"', null, ['company' => $company->name]);
+            ActivityLogger::log('auth.failed', 'Percobaan login gagal untuk username "'.($data['username'] ?? '').'"');
             $this->loginFailed($request, 'staff');
 
-            return back()->withErrors(['password' => 'Username atau password salah, atau tidak terdaftar di PT ini.']);
+            return back()->withErrors(['password' => 'Username/email atau password salah, atau akun tidak memiliki peran aktif.']);
         }
 
         $this->loginSucceeded($request, 'staff');
@@ -162,7 +128,7 @@ class AuthController extends Controller
         if (
             config('review.demo_face_bypass')
             && (in_array($roleHere->role, ['spv_produksi', 'spv_packing', 'spv_pengiriman'], true)
-                || \App\Support\ReviewBypass::allows($user))
+                || ReviewBypass::allows($user))
         ) {
             Auth::login($user);
             $request->session()->regenerate();
@@ -171,7 +137,7 @@ class AuthController extends Controller
         }
 
         $request->session()->put('staff_login.user_id', $user->id);
-        $request->session()->put('staff_login.company_id', $company->id);
+        $request->session()->put('staff_login.company_id', $roleHere->company_id);
         $request->session()->put('staff_login.credential_verified_at', now()->toIso8601String());
 
         return redirect()->route('staff.login');
@@ -186,14 +152,9 @@ class AuthController extends Controller
 
         $session = $request->session();
         $userId = $session->get('staff_login.user_id');
-        $company = $this->currentCompany($request);
+        $companyId = $session->get('staff_login.company_id');
 
-        // Guard company_id juga (2026-09-23, sama root cause dengan fix di
-        // create()) — tanpa ini, kalau langkah wajah tetap ke-trigger untuk
-        // company yang SALAH (mis. link/tab lama), yang ter-Auth::login() &
-        // ter-attendance-log adalah user dari verifikasi kredensial company
-        // LAIN, bukan identitas yang sungguhan dimaksud untuk company ini.
-        if (! $userId || ! $session->has('staff_login.credential_verified_at') || $session->get('staff_login.company_id') !== $company->id) {
+        if (! $userId || ! $companyId || ! $session->has('staff_login.credential_verified_at')) {
             abort(403);
         }
 
@@ -211,7 +172,7 @@ class AuthController extends Controller
 
         AttendanceLog::create([
             'user_id' => $userId,
-            'company_id' => $company->id,
+            'company_id' => $companyId,
             'verified_at' => now(),
             'method' => 'face_recognition',
         ]);
@@ -226,7 +187,7 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
-        \App\Services\ActivityLogger::log('auth.logout', 'Logout');
+        ActivityLogger::log('auth.logout', 'Logout');
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
@@ -261,7 +222,7 @@ class AuthController extends Controller
      */
     protected function redirectAfterLogin()
     {
-        \App\Services\ActivityLogger::log('auth.login', 'Login ke panel');
+        ActivityLogger::log('auth.login', 'Login ke panel');
 
         return Inertia::location(route('filament.admin.pages.dashboard'));
     }

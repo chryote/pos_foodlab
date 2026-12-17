@@ -3,13 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\Company;
+use App\Models\DailyCredential;
 use App\Models\DeviceProvisioning;
 use App\Models\Outlet;
 use App\Models\User;
 use App\Support\DemoOutlets;
 use App\Support\ReviewBypass;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
@@ -58,10 +61,6 @@ class OverviewTestAccountsTest extends TestCase
         $this->assertSame(['Kotabaru', 'Terban', 'Demangan', 'Caturtunggal', 'Condongcatur', 'Maguwoharjo'], $outlets->pluck('name')->all());
         $this->assertSame($originalIds, $outlets->take(3)->pluck('id')->all());                          // outlet lama dipertahankan (riwayat tidak yatim)
         $this->assertSame('Desa Caturtunggal, Kec. Depok, Kab. Sleman', $outlets[3]->address);
-
-        foreach ($outlets as $o) {
-            $this->assertTrue(DeviceProvisioning::where('outlet_id', $o->id)->where('status', 'aktif')->exists(), "perangkat {$o->name}");
-        }
 
         $ids = fn (string $username) => DB::table('user_outlet_roles')->join('users', 'users.id', '=', 'user_outlet_roles.user_id')
             ->where('users.username', $username)->pluck('outlet_id')->sort()->values()->all();
@@ -117,6 +116,7 @@ class OverviewTestAccountsTest extends TestCase
             ->assertSee('caturtunggal-'.now()->format('md'))
             ->assertSee('spv1')
             ->assertSee('tes.spv')
+            ->assertDontSee('device_token')
             ->assertDontSee('Jl. Merdeka');
     }
 
@@ -129,11 +129,11 @@ class OverviewTestAccountsTest extends TestCase
         $shown = function () use ($outlet): string {
             $this->get('/')->assertOk();
 
-            return \Illuminate\Support\Facades\Cache::get('erp-overview.kasir-credential.'.$outlet->id.'.'.now()->toDateString())['password'];
+            return Cache::get('erp-overview.kasir-credential.'.$outlet->id.'.'.now()->toDateString())['password'];
         };
-        $valid = fn (string $password) => \Illuminate\Support\Facades\Hash::check(
+        $valid = fn (string $password) => Hash::check(
             $password,
-            \App\Models\DailyCredential::where('outlet_id', $outlet->id)->where('valid_date', now()->toDateString())->value('password_hash')
+            DailyCredential::where('outlet_id', $outlet->id)->where('valid_date', now()->toDateString())->value('password_hash')
         );
 
         $first = $shown();

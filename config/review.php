@@ -22,10 +22,8 @@ return [
      * App\Support\ReviewBypass). Hapus akunnya (atau matikan flag) sebelum go-live.
      */
     /*
-     * LOGIN TERBUKA masa review: halaman login (staf `/staff/login`, kasir/SPV `/pos/login`) dan panel `/admin` bisa dibuka
-     * LANGSUNG tanpa `?device_token=` — PT ditentukan dari akun staf, outlet dari username kredensial harian/akun SPV.
-     * Pembatas percobaan login tetap berlaku. Hanya aktif bila flag menyala DAN bukan production; matikan sebelum go-live
-     * (gerbang token perangkat kembali ketat: tanpa token = 404).
+     * @deprecated Device-provisioning telah dihentikan; halaman login (/staff/login, /pos/login) dan panel /admin
+     * selalu dapat diakses langsung dengan kredensial tanpa token perangkat.
      */
     'open_login' => env('REVIEW_OPEN_LOGIN', false),
 

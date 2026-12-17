@@ -5,6 +5,9 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @deprecated Device-provisioning is deprecated; retained only for historical schema compatibility.
+ */
 #[Fillable(['outlet_id', 'company_id', 'device_token', 'provisioned_by', 'provisioned_at', 'status'])]
 class DeviceProvisioning extends Model
 {

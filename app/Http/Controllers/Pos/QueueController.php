@@ -7,7 +7,10 @@ use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\CancellationRequest;
 use App\Models\Order;
 use App\Models\Outlet;
+use App\Models\User;
+use App\Services\ActivityLogger;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 
@@ -43,7 +46,7 @@ class QueueController extends Controller
         return back();
     }
 
-    /** @return \Illuminate\Support\Collection<int, array{id:int, queueNo:int, status:string, resolvedAt:?string}> */
+    /** @return Collection<int, array{id:int, queueNo:int, status:string, resolvedAt:?string}> */
     protected function unseenDecisions(int $outletId)
     {
         return CancellationRequest::with('order')
@@ -61,14 +64,13 @@ class QueueController extends Controller
      */
     public function tvBoard(Request $request)
     {
-        // Publik & di luar gate device. Outlet ditentukan: (1) ?outlet=ID (alamat khusus TV tiap outlet), (2) cookie token
-        // perangkat kasir yang sah (membuka dari tablet kasir), (3) bila tidak ada keduanya: halaman PILIH OUTLET —
+        // Publik. Outlet ditentukan: (1) ?outlet=ID (alamat khusus TV tiap outlet), (2) sesi POS aktif
+        // (membuka dari browser kasir yang sedang login), (3) bila tidak ada keduanya: halaman PILIH OUTLET —
         // jangan diam-diam menampilkan outlet pertama (data antrian outlet lain akan tampak "tidak ter-update").
         $outlet = $request->integer('outlet') ? Outlet::find($request->integer('outlet')) : null;
 
-        if (! $outlet && ($token = $request->cookie('device_token'))) {
-            $outletId = \App\Models\DeviceProvisioning::where('device_token', $token)->where('status', 'aktif')->value('outlet_id');
-            $outlet = $outletId ? Outlet::find($outletId) : null;
+        if (! $outlet && ($outletId = $request->session()->get('pos_outlet_id'))) {
+            $outlet = Outlet::find($outletId);
         }
 
         if (! $outlet) {
@@ -165,9 +167,9 @@ class QueueController extends Controller
         ]);
         $cancellationRequest->order->update(['status' => 'dibatalkan']);
 
-        \App\Services\ActivityLogger::log('pos.cancellation_approved', "Menyetujui pembatalan pesanan #{$cancellationRequest->order->queue_no} ({$cancellationRequest->order->invoice_no})", $cancellationRequest, [
+        ActivityLogger::log('pos.cancellation_approved', "Menyetujui pembatalan pesanan #{$cancellationRequest->order->queue_no} ({$cancellationRequest->order->invoice_no})", $cancellationRequest, [
             'total' => (float) $cancellationRequest->order->total,
-        ], \App\Models\User::find($request->session()->get('spv_session.user_id')));
+        ], User::find($request->session()->get('spv_session.user_id')));
 
         return back()->with('success', "Pembatalan #{$cancellationRequest->order->queue_no} disetujui SPV.");
     }
@@ -186,7 +188,7 @@ class QueueController extends Controller
             'resolved_at' => now(),
         ]);
 
-        \App\Services\ActivityLogger::log('pos.cancellation_rejected', "Menolak pembatalan pesanan #{$cancellationRequest->order->queue_no} ({$cancellationRequest->order->invoice_no})", $cancellationRequest, [], \App\Models\User::find($request->session()->get('spv_session.user_id')));
+        ActivityLogger::log('pos.cancellation_rejected', "Menolak pembatalan pesanan #{$cancellationRequest->order->queue_no} ({$cancellationRequest->order->invoice_no})", $cancellationRequest, [], User::find($request->session()->get('spv_session.user_id')));
 
         return back()->with('success', "Pembatalan #{$cancellationRequest->order->queue_no} ditolak SPV, pesanan dilanjutkan.");
     }

@@ -2,8 +2,11 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Pages\Auth\EditProfile;
+use App\Http\Controllers\DocumentController;
 use App\Http\Middleware\EnsureCompanyAuthenticated;
-use App\Http\Middleware\EnsureCompanyDeviceProvisioned;
+use App\Http\Middleware\PanelSessionGuard;
+use App\Http\Middleware\RequirePasswordChange;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -16,6 +19,7 @@ use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\HtmlString;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
@@ -74,7 +78,7 @@ class AdminPanelProvider extends PanelProvider
                 fn () => config('panel.review_banner') ? view('filament.review-banner') : '',
             )
             // Menu pengguna: "Profil Saya" (edit profil + ubah password).
-            ->profile(\App\Filament\Pages\Auth\EditProfile::class, isSimple: false)
+            ->profile(EditProfile::class, isSimple: false)
             // Urutan grup menu SPV Produksi; grup lain mengikuti setelahnya.
             ->navigationGroups(['Produksi', 'Stok', 'Laporan', 'Pantau SCM'])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
@@ -92,18 +96,17 @@ class AdminPanelProvider extends PanelProvider
                 SubstituteBindings::class,
                 DisableBladeIconComponents::class,
                 DispatchServingFilamentEvent::class,
-                EnsureCompanyDeviceProvisioned::class,
             ])
             // Cetak dokumen PDF di tab baru: rute di dalam panel agar login & middleware panel berlaku (lihat App\Support\Documents).
             ->authenticatedRoutes(function () {
-                \Illuminate\Support\Facades\Route::get('/dokumen/{doc}', [\App\Http\Controllers\DocumentController::class, 'show'])
+                Route::get('/dokumen/{doc}', [DocumentController::class, 'show'])
                     ->middleware('signed')
                     ->name('dokumen');
             })
             ->authMiddleware([
                 EnsureCompanyAuthenticated::class,
-                \App\Http\Middleware\PanelSessionGuard::class,
-                \App\Http\Middleware\RequirePasswordChange::class,
+                PanelSessionGuard::class,
+                RequirePasswordChange::class,
             ]);
     }
 }

@@ -21,13 +21,16 @@ class EnsurePosAuthenticated
             return redirect()->route('pos.login');
         }
 
-        // Kasir yang login harus terdaftar di outlet milik device ini — kalau
-        // tidak (mis. sesi kasir outlet A terbawa ke tablet outlet B), sesi
-        // diakhiri supaya tidak bisa membuat transaksi di outlet yang salah.
-        $outletId = $request->attributes->get('device_outlet_id');
+        // Kasir yang login harus punya peran kasir aktif di outlet sesi saat ini.
+        $outletId = $request->session()->get('pos_outlet_id');
 
-        if ($outletId && ! UserOutletRole::where('user_id', Auth::id())
-            ->where('outlet_id', $outletId)->where('role', 'kasir')->where('is_active', true)->exists()) {
+        $hasKasirAccess = UserOutletRole::where('user_id', Auth::id())
+            ->when($outletId, fn ($q) => $q->where('outlet_id', $outletId))
+            ->where('role', 'kasir')
+            ->where('is_active', true)
+            ->exists();
+
+        if (! $hasKasirAccess) {
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
