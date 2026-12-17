@@ -1,0 +1,25 @@
+{
+    "name": "Kopi Booth - Sistem Kasir",
+    "short_name": "Kopi Booth POS",
+    "description": "Sistem kasir (POS) Kopi Booth - CBMS",
+    "start_url": "/pos/login",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "landscape",
+    "background_color": "#1e2530",
+    "theme_color": "#1e2530",
+    "icons": [
+        {
+            "src": "/icons/white-android-chrome-192x192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any"
+        },
+        {
+            "src": "/icons/white-android-chrome-512x512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any"
+        }
+    ]
+}

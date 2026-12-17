@@ -2,7 +2,7 @@
 // statis (JS/CSS/font/model wajah). Sesuai Keputusan Arsitektur Dokumen 2
 // Bagian 2: sistem online-only, BUKAN untuk antrian transaksi offline.
 
-const CACHE_VERSION = 'pos-static-v1';
+const CACHE_VERSION = 'pos-static-v2';
 
 const STATIC_PATH_PREFIXES = ['/build/', '/icons/', '/models/', '/fonts/'];
 
