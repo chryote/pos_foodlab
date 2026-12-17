@@ -5,12 +5,12 @@ namespace App\Services\Pos;
 use App\Models\DeliveryInvoice;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
+use App\Models\Outlet;
 use App\Models\OutletStockLot;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use Carbon\Carbon;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -27,6 +27,15 @@ class OutletLotService
     public const DISCARD_REASONS = [
         'kedaluwarsa' => 'Kedaluwarsa',
         'rusak' => 'Rusak / tercemar',
+        'lainnya' => 'Lainnya',
+    ];
+
+    public const ADMIN_REASONS = [
+        'stok_awal' => 'Stok awal outlet',
+        'stock_opname' => 'Stock opname / hitung fisik',
+        'koreksi_selisih' => 'Koreksi salah catat',
+        'tambahan_pusat' => 'Tambahan / transfer manual dari Pusat',
+        'rusak_susut' => 'Barang rusak / susut',
         'lainnya' => 'Lainnya',
     ];
 
@@ -94,8 +103,8 @@ class OutletLotService
         $stock->decrement('current_stock', $qty);
     }
 
-    /** Samakan stok dengan hitungan fisik (closing stock). Kembali: selisih yang diterapkan. */
-    public function setStock(int $outletId, int $ingredientId, float $counted): float
+    /** Samakan stok dengan hitungan fisik (closing stock / koreksi admin). Kembali: selisih yang diterapkan. */
+    public function setStock(int $outletId, int $ingredientId, float $counted, ?Carbon $expiry = null, string $lotNoPrefix = 'KOREKSI'): float
     {
         $stock = $this->lockedStock($outletId, $ingredientId);
         $delta = round($counted - (float) $stock->current_stock, 4);
@@ -115,8 +124,9 @@ class OutletLotService
         if ($delta > 0) {
             $stock->increment('current_stock', $delta);
             OutletStockLot::create([
-                'outlet_id' => $outletId, 'ingredient_id' => $ingredientId, 'lot_no' => 'KOREKSI-'.now()->format('Ymd'),
-                'source' => 'rekonsiliasi', 'qty_received' => $delta, 'qty_remaining' => $delta, 'received_at' => now(),
+                'outlet_id' => $outletId, 'ingredient_id' => $ingredientId, 'lot_no' => $lotNoPrefix.'-'.now()->format('Ymd'),
+                'source' => 'rekonsiliasi', 'expiry_date' => $expiry?->toDateString(),
+                'qty_received' => $delta, 'qty_remaining' => $delta, 'received_at' => now(),
             ]);
         } else {
             // Hitungan fisik mencakup barang kedaluwarsa juga: yang kurang diambil dari lot terlama dulu.
@@ -125,6 +135,103 @@ class OutletLotService
         }
 
         return $delta;
+    }
+
+    /**
+     * Input stok awal/tambahan (`mode = add`) atau set stok fisik (`mode = set`) langsung oleh Admin Pusat.
+     */
+    public function adminUpdateStock(
+        Outlet $outlet,
+        Ingredient $ingredient,
+        string $mode,
+        float $qty,
+        string $reasonKey,
+        ?string $note,
+        User $by,
+        ?Carbon $expiry = null,
+        ?string $lotNo = null,
+    ): StockMovement {
+        if (! in_array($mode, ['add', 'set'], true)) {
+            throw new RuntimeException('Mode pembaruan stok tidak valid.');
+        }
+
+        if (! array_key_exists($reasonKey, self::ADMIN_REASONS)) {
+            throw new RuntimeException('Alasan perubahan stok tidak valid.');
+        }
+
+        $note = trim((string) $note);
+
+        if ($reasonKey === 'lainnya' && $note === '') {
+            throw new RuntimeException('Keterangan wajib diisi untuk alasan "Lainnya".');
+        }
+
+        if ($mode === 'add' && $qty <= 0) {
+            throw new RuntimeException('Jumlah stok yang ditambahkan harus lebih dari 0.');
+        }
+
+        if ($mode === 'set' && $qty < 0) {
+            throw new RuntimeException('Stok fisik tidak boleh negatif.');
+        }
+
+        $movement = DB::transaction(function () use ($outlet, $ingredient, $mode, $qty, $reasonKey, $note, $by, $expiry, $lotNo) {
+            $stock = $this->lockedStock($outlet->id, $ingredient->id);
+            $willIncrease = $mode === 'add' || $qty > (float) $stock->current_stock + 1e-9;
+            $lotExpiry = null;
+
+            if ($willIncrease && $ingredient->track_expiry) {
+                $lotExpiry = $expiry?->copy()->startOfDay()
+                    ?? ($ingredient->shelf_life_days ? now()->startOfDay()->addDays($ingredient->shelf_life_days) : null);
+
+                if (! $lotExpiry) {
+                    throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} wajib diisi untuk stok yang ditambahkan.");
+                }
+
+                if ($lotExpiry->lt(now()->startOfDay())) {
+                    throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} tidak boleh di masa lalu.");
+                }
+            }
+
+            if ($mode === 'add') {
+                $cleanLot = trim((string) $lotNo);
+                $finalLot = $cleanLot !== '' ? $cleanLot : ($reasonKey === 'stok_awal' ? 'STOK-AWAL' : 'ADMIN-'.now()->format('Ymd'));
+                $source = $reasonKey === 'stok_awal' ? 'stok_awal' : 'manual';
+
+                $this->increase($outlet->id, $ingredient->id, $qty, $finalLot, $source, $lotExpiry);
+                $delta = $qty;
+                $type = 'masuk_manual';
+            } else {
+                $delta = $this->setStock($outlet->id, $ingredient->id, $qty, $lotExpiry, 'KOREKSI-ADM');
+
+                if ($delta == 0.0) {
+                    throw new RuntimeException('Stok fisik sama dengan stok sistem (tidak ada perubahan).');
+                }
+
+                $type = 'penyesuaian_admin';
+            }
+
+            return StockMovement::create([
+                'outlet_id' => $outlet->id,
+                'ingredient_id' => $ingredient->id,
+                'type' => $type,
+                'qty' => $delta,
+                'ref_type' => 'admin_adjustment',
+                'ref_id' => $by->id,
+                'note' => self::ADMIN_REASONS[$reasonKey].($note !== '' ? ': '.$note : ''),
+                'created_at' => now(),
+            ]);
+        });
+
+        $delta = (float) $movement->qty;
+        $fmtDelta = ($delta > 0 ? '+' : '').rtrim(rtrim(number_format($delta, 4, ',', '.'), '0'), ',');
+        ActivityLogger::log(
+            'outlet.stock_adjusted',
+            "Memperbarui stok {$ingredient->name} di {$outlet->name}: {$fmtDelta} {$ingredient->unit} ({$movement->note})",
+            $movement,
+            ['outlet' => $outlet->name, 'bahan' => $ingredient->name, 'mode' => $mode, 'selisih' => $delta],
+            $by
+        );
+
+        return $movement;
     }
 
     /** Buang sebagian/seluruh sisa satu lot outlet (susut kedaluwarsa/rusak). */

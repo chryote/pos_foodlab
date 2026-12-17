@@ -195,4 +195,88 @@ class OpenLoginTest extends TestCase
         $this->post('/pos/login/credential', ['username' => 'kotabaru-0000', 'password' => '123456'])->assertSessionHasErrors('password');
         $this->assertNull(session('pos_login.role'));
     }
+
+    public function test_outlet_shared_credential_resolves_outlet_and_advances_to_kasir_select(): void
+    {
+        $this->outletB->update([
+            'shared_username' => 'terban.pos',
+            'shared_password' => 'Booth#123',
+        ]);
+
+        $response = $this->post('/pos/login/credential', [
+            'username' => 'terban.pos',
+            'password' => 'Booth#123',
+        ]);
+
+        $response->assertRedirect(route('pos.login'));
+        $this->assertSame($this->outletB->id, session('pos_outlet_id'));
+        $this->assertSame('kasir', session('pos_login.role'));
+
+        $this->withSession(session()->all())->get('/pos/login')
+            ->assertInertia(fn (Assert $p) => $p->where('outlet.name', 'Terban')->where('step', 'select'));
+    }
+
+    public function test_company_shared_credential_prompts_staff_selection_and_respects_role_face_rules(): void
+    {
+        $this->produksi->update([
+            'shared_username' => 'produksi.staff',
+            'shared_password' => 'Prod#2026',
+        ]);
+        $this->holding->update([
+            'shared_username' => 'holding.staff',
+            'shared_password' => 'Hold#2026',
+        ]);
+
+        $spv = $this->makeUser('spvproduksi', 'spv_produksi', $this->produksi);
+
+        // Login with Produksi shared credential → step = select
+        $res = $this->post('/staff/login/credential', [
+            'username' => 'produksi.staff',
+            'password' => 'Prod#2026',
+        ]);
+        $res->assertRedirect(route('staff.login'));
+        $this->assertSame('shared', session('staff_login.mode'));
+        $this->assertSame($this->produksi->id, session('staff_login.company_id'));
+        $this->assertGuest();
+
+        $this->withSession(session()->all())->get('/staff/login')
+            ->assertInertia(fn (Assert $p) => $p
+                ->where('step', 'select')
+                ->where('company.name', 'PT Produksi')
+                ->has('staffUsers', 1)
+                ->where('staffUsers.0.id', $spv->id));
+
+        // Picking a user from another company is forbidden
+        $this->withSession(session()->all())
+            ->post('/staff/login/user', ['user_id' => $this->admin->id])
+            ->assertForbidden();
+
+        // Picking SPV Produksi (face required) → step = face, and backToSelect returns to select
+        $this->withSession(session()->all())
+            ->post('/staff/login/user', ['user_id' => $spv->id])
+            ->assertRedirect(route('staff.login'));
+
+        $this->withSession(session()->all())->get('/staff/login')
+            ->assertInertia(fn (Assert $p) => $p->where('step', 'face')->where('canBackToSelect', true));
+
+        $this->withSession(session()->all())
+            ->post('/staff/login/back')
+            ->assertRedirect(route('staff.login'));
+
+        $this->withSession(session()->all())->get('/staff/login')
+            ->assertInertia(fn (Assert $p) => $p->where('step', 'select'));
+
+        // Holding shared credential + picking admin_pusat → logs straight in
+        $this->flushSession();
+        $this->post('/staff/login/credential', [
+            'username' => 'holding.staff',
+            'password' => 'Hold#2026',
+        ])->assertRedirect(route('staff.login'));
+
+        $this->withSession(session()->all())
+            ->post('/staff/login/user', ['user_id' => $this->admin->id])
+            ->assertRedirect();
+
+        $this->assertAuthenticatedAs($this->admin);
+    }
 }

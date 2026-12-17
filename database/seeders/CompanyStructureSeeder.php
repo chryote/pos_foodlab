@@ -9,33 +9,27 @@ use Illuminate\Database\Seeder;
 
 /**
  * PT Penjualan sudah dibuat lewat PilotOutletSeeder (Fase POS). 4 PT lain
- * dalam struktur grup (lihat dokumen Rancangan Sistem, Bagian 2) baru dibutuhkan mulai modul SCM —
- * masing-masing 1 fasilitas fisik saja (terkonfirmasi ke user, lihat
- * ERD_Skema_Database_STK_SCM_SDM_v1.md Bagian 7), jadi tidak perlu tabel
- * `outlets`/`facilities` terpisah untuk PT-PT ini.
+ * dalam struktur grup baru dibutuhkan mulai modul SCM — masing-masing 1 fasilitas fisik.
  *
- * Juga seed user placeholder per PT (SPV Produksi/Packing/Pengiriman, dan
- * sejak 2026-09-22 audit menyeluruh: Manajer Holding + Owner juga — dua role
- * ini sebelumnya ada di enum tapi TIDAK ADA satu pun user yang di-assign,
- * jadi tidak ada apa pun untuk diuji klien) — sama seperti PilotOutletSeeder
- * yang sudah seed spv1/admin untuk PT Penjualan, supaya dev-tool SCM (Fase
- * 3-5) & login staf (Fase 8) langsung ada user untuk dipilih tanpa perlu
- * setup manual tiap kali.
+ * Idempoten: aman dijalankan berulang dan juga memastikan role `admin_pusat` (PT Holding)
+ * serta `spv_regional` (PT Penjualan) terpasang di `user_company_roles` agar login `/staff/login`
+ * dan akses panel `/admin` langsung berfungsi setelah fresh install.
  */
 class CompanyStructureSeeder extends Seeder
 {
     public function run(): void
     {
         $companies = [
-            ['name' => 'PT Holding', 'code' => 'HOLDING', 'type' => 'holding'],
-            ['name' => 'PT Produksi', 'code' => 'PRODUKSI', 'type' => 'produksi'],
-            ['name' => 'PT Packing', 'code' => 'PACKING', 'type' => 'packing'],
-            ['name' => 'PT Pengiriman', 'code' => 'PENGIRIMAN', 'type' => 'pengiriman'],
+            ['name' => 'PT Penjualan', 'code' => 'PENJUALAN', 'type' => 'penjualan', 'shared_username' => 'penjualan.staff'],
+            ['name' => 'PT Holding', 'code' => 'HOLDING', 'type' => 'holding', 'shared_username' => 'holding.staff'],
+            ['name' => 'PT Produksi', 'code' => 'PRODUKSI', 'type' => 'produksi', 'shared_username' => 'produksi.staff'],
+            ['name' => 'PT Packing', 'code' => 'PACKING', 'type' => 'packing', 'shared_username' => 'packing.staff'],
+            ['name' => 'PT Pengiriman', 'code' => 'PENGIRIMAN', 'type' => 'pengiriman', 'shared_username' => 'pengiriman.staff'],
         ];
 
-        // Bisa lebih dari 1 user per PT (PT Holding: Manajer Holding + Owner).
         $usersPerCompany = [
             'HOLDING' => [
+                ['name' => 'Admin Pusat', 'username' => 'admin', 'role' => 'admin_pusat'],
                 ['name' => 'Manajer Holding', 'username' => 'manajerholding', 'role' => 'manajer_holding'],
                 ['name' => 'Owner', 'username' => 'owner', 'role' => 'owner'],
             ],
@@ -51,12 +45,32 @@ class CompanyStructureSeeder extends Seeder
         ];
 
         foreach ($companies as $data) {
-            $company = Company::firstOrCreate(['code' => $data['code']], $data);
+            $company = Company::firstOrCreate(
+                ['code' => $data['code']],
+                [
+                    'name' => $data['name'],
+                    'type' => $data['type'],
+                    'is_active' => true,
+                    'shared_username' => $data['shared_username'],
+                    'shared_password' => 'Demo@2026',
+                ]
+            );
+
+            if ($company->shared_username === null) {
+                $company->update([
+                    'shared_username' => $data['shared_username'],
+                    'shared_password' => 'Demo@2026',
+                ]);
+            }
 
             foreach ($usersPerCompany[$data['code']] ?? [] as $userData) {
                 $user = User::firstOrCreate(
                     ['username' => $userData['username']],
-                    ['name' => $userData['name'], 'password' => 'password']
+                    [
+                        'name' => $userData['name'],
+                        'password' => 'Demo@2026',
+                        'is_active' => true,
+                    ]
                 );
 
                 UserCompanyRole::firstOrCreate([
@@ -64,6 +78,18 @@ class CompanyStructureSeeder extends Seeder
                     'company_id' => $company->id,
                     'role' => $userData['role'],
                 ]);
+            }
+        }
+
+        if ($penjualan = Company::where('code', 'PENJUALAN')->first()) {
+            foreach (['spv1', 'tes.spv'] as $spvUsername) {
+                if ($spv = User::where('username', $spvUsername)->first()) {
+                    UserCompanyRole::firstOrCreate([
+                        'user_id' => $spv->id,
+                        'company_id' => $penjualan->id,
+                        'role' => 'spv_regional',
+                    ]);
+                }
             }
         }
     }

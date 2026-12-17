@@ -26,6 +26,7 @@ class ActivityLogger
         'return' => 'Retur',
         'cash' => 'Setoran Kas',
         'stock' => 'Stok Gudang',
+        'outlet' => 'Stok Outlet',
         'payroll' => 'Penggajian',
         'settings' => 'Pengaturan',
         'export' => 'Ekspor & Cetak',

@@ -2,18 +2,24 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasSharedCredential;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
-#[Fillable(['company_id', 'name', 'address', 'is_active'])]
+#[Fillable(['company_id', 'name', 'address', 'shared_username', 'shared_password', 'is_active'])]
+#[Hidden(['shared_password'])]
 class Outlet extends Model
 {
+    use HasSharedCredential;
+
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'shared_password' => 'hashed',
         ];
     }
 

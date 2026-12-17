@@ -14,9 +14,29 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->call(PilotOutletSeeder::class);
-        $this->call(ProductCatalogSeeder::class);
-        $this->call(CompanyStructureSeeder::class);
-        $this->call(RecipeDummySeeder::class);
+        $this->call([
+            PilotOutletSeeder::class,
+            CompanyStructureSeeder::class,
+            ProductCatalogSeeder::class,
+            RecipeDummySeeder::class,
+        ]);
+
+        if (! app()->isProduction()) {
+            $scale = (int) config('seeding.scale', 0);
+
+            if ($scale > 0) {
+                $seeder = app(DevelopmentSeeder::class)->withScale($scale);
+
+                if ($this->container) {
+                    $seeder->setContainer($this->container);
+                }
+
+                if ($this->command) {
+                    $seeder->setCommand($this->command);
+                }
+
+                $seeder->run();
+            }
+        }
     }
 }
