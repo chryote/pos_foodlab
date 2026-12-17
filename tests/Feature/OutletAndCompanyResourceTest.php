@@ -16,6 +16,7 @@ use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -172,5 +173,68 @@ class OutletAndCompanyResourceTest extends TestCase
 
         $this->assertFalse($company->fresh()->is_active);
         $this->assertDatabaseHas('activity_logs', ['action' => 'company.deactivated', 'subject_id' => $company->id]);
+    }
+
+    public function test_admin_can_set_keep_clear_and_rotate_shared_credentials_for_outlets_and_companies(): void
+    {
+        $this->actingAs($this->admin);
+
+        // Outlet: create with shared credentials
+        Livewire::test(CreateOutlet::class)
+            ->fillForm([
+                'company_id' => $this->penjualan->id,
+                'name' => 'Seturan',
+                'address' => 'Jl. Seturan',
+                'is_active' => true,
+                'shared_username' => 'seturan.pos',
+                'shared_password' => 'Kasir#2026',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $outlet = Outlet::where('name', 'Seturan')->firstOrFail();
+        $this->assertSame('seturan.pos', $outlet->shared_username);
+        $this->assertTrue(Hash::check('Kasir#2026', $outlet->shared_password));
+
+        // Edit without changing password keeps existing hash
+        Livewire::test(EditOutlet::class, ['record' => $outlet->getRouteKey()])
+            ->fillForm(['address' => 'Jl. Seturan Raya', 'shared_password' => ''])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertTrue(Hash::check('Kasir#2026', $outlet->fresh()->shared_password));
+
+        // Rotate via table action
+        Livewire::test(ListOutlets::class)
+            ->callTableAction('rotateSharedCredential', $outlet->fresh())
+            ->assertHasNoTableActionErrors();
+
+        $this->assertFalse(Hash::check('Kasir#2026', $outlet->fresh()->shared_password));
+        $this->assertDatabaseHas('activity_logs', ['action' => 'outlet.shared_credential_rotated', 'subject_id' => $outlet->id]);
+
+        // Clearing shared_username clears shared_password too
+        Livewire::test(EditOutlet::class, ['record' => $outlet->getRouteKey()])
+            ->fillForm(['shared_username' => '', 'shared_password' => ''])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertNull($outlet->fresh()->shared_username);
+        $this->assertNull($outlet->fresh()->shared_password);
+
+        // Company: set shared credentials & rotate via table action
+        Livewire::test(EditCompany::class, ['record' => $this->penjualan->getRouteKey()])
+            ->fillForm(['shared_username' => 'penjualan.staff', 'shared_password' => 'Staff#2026'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertSame('penjualan.staff', $this->penjualan->fresh()->shared_username);
+        $this->assertTrue(Hash::check('Staff#2026', $this->penjualan->fresh()->shared_password));
+
+        Livewire::test(ListCompanies::class)
+            ->callTableAction('rotateSharedCredential', $this->penjualan->fresh())
+            ->assertHasNoTableActionErrors();
+
+        $this->assertFalse(Hash::check('Staff#2026', $this->penjualan->fresh()->shared_password));
+        $this->assertDatabaseHas('activity_logs', ['action' => 'company.shared_credential_rotated', 'subject_id' => $this->penjualan->id]);
     }
 }

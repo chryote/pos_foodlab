@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Companies\Tables;
 
 use App\Filament\Resources\Companies\Schemas\CompanyForm;
 use App\Filament\Support\AdminPusatAccess;
+use App\Filament\Support\SharedCredentialSupport;
 use App\Models\Company;
 use App\Services\ActivityLogger;
 use Filament\Actions\Action;
@@ -16,6 +17,7 @@ use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Support\Str;
 
 class CompaniesTable
 {
@@ -33,6 +35,7 @@ class CompaniesTable
                     ->sortable(),
                 TextColumn::make('outlets_count')->label('Outlet')->alignCenter(),
                 TextColumn::make('employees_count')->label('Pegawai')->alignCenter(),
+                TextColumn::make('shared_username')->label('Username Bersama')->fontFamily('mono')->placeholder('—')->searchable(),
                 IconColumn::make('is_active')->label('Aktif')->boolean(),
             ])
             ->filters([
@@ -46,6 +49,11 @@ class CompaniesTable
             ])
             ->recordActions([
                 EditAction::make(),
+                SharedCredentialSupport::rotateAction(
+                    logPrefix: 'company',
+                    defaultUsernameResolver: fn (Company $record): string => Str::lower($record->code).'.staff',
+                    labelResolver: fn (Company $record): string => $record->name
+                ),
                 Action::make('toggleActive')
                     ->label(fn (Company $record) => $record->is_active ? 'Nonaktifkan' : 'Aktifkan')
                     ->icon(fn (Company $record) => $record->is_active ? Heroicon::OutlinedNoSymbol : Heroicon::OutlinedCheckCircle)

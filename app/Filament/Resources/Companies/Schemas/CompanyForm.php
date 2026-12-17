@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Companies\Schemas;
 
+use App\Filament\Support\SharedCredentialSupport;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -48,6 +49,12 @@ class CompanyForm
                         ->default(true)
                         ->helperText('Perusahaan nonaktif tetap menyimpan data historisnya.'),
                 ]),
+
+            SharedCredentialSupport::section(
+                table: 'companies',
+                description: 'Dipakai untuk login bersama staf perusahaan ini di /staff/login (lalu pilih akun staf).',
+                usernameHelper: 'Mis. produksi.staff — kosongkan bersama password jika belum ingin mengaktifkan.'
+            ),
         ]);
     }
 }

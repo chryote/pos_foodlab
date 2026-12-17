@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Outlets\Tables;
 
 use App\Filament\Support\AdminPusatAccess;
+use App\Filament\Support\SharedCredentialSupport;
 use App\Models\Outlet;
 use App\Services\ActivityLogger;
 use Filament\Actions\Action;
@@ -15,6 +16,7 @@ use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
+use Illuminate\Support\Str;
 
 class OutletsTable
 {
@@ -35,6 +37,7 @@ class OutletsTable
                     })
                     ->placeholder('Belum ditugaskan'),
                 TextColumn::make('kasirs_count')->label('Kasir Aktif')->alignCenter(),
+                TextColumn::make('shared_username')->label('Username Bersama')->fontFamily('mono')->placeholder('—')->searchable(),
                 IconColumn::make('is_active')->label('Aktif')->boolean(),
             ])
             ->filters([
@@ -48,6 +51,11 @@ class OutletsTable
             ])
             ->recordActions([
                 EditAction::make(),
+                SharedCredentialSupport::rotateAction(
+                    logPrefix: 'outlet',
+                    defaultUsernameResolver: fn (Outlet $record): string => Str::slug($record->name).'.pos',
+                    labelResolver: fn (Outlet $record): string => "outlet {$record->name}"
+                ),
                 Action::make('toggleActive')
                     ->label(fn (Outlet $record) => $record->is_active ? 'Nonaktifkan' : 'Aktifkan')
                     ->icon(fn (Outlet $record) => $record->is_active ? Heroicon::OutlinedNoSymbol : Heroicon::OutlinedCheckCircle)

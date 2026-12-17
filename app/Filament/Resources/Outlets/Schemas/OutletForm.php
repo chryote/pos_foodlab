@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Outlets\Schemas;
 
+use App\Filament\Support\SharedCredentialSupport;
 use App\Models\Company;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -38,6 +39,12 @@ class OutletForm
                         ->default(true)
                         ->helperText('Outlet nonaktif tidak menerima transaksi baru, riwayat tetap utuh.'),
                 ]),
+
+            SharedCredentialSupport::section(
+                table: 'outlets',
+                description: 'Dipakai untuk login bersama di /pos/login tanpa perlu menjalankan perintah artisan.',
+                usernameHelper: 'Mis. kotabaru.pos — kosongkan bersama password jika belum ingin mengaktifkan.'
+            ),
         ]);
     }
 }
