@@ -23,7 +23,10 @@
         <header class="relative border-b border-neutral-200 bg-white/80 backdrop-blur">
             <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-6 py-4">
                 <div class="flex items-center gap-3">
-                    <span class="flex size-9 items-center justify-center rounded-lg bg-neutral-900 text-sm font-semibold text-white">C</span>
+                    <span class="flex size-9 items-center justify-center rounded-lg bg-white dark:bg-black">
+                        <img src="{{ asset('icons/black-android-chrome-192x192.png') }}" alt="" class="h-full w-full object-contain dark:hidden">
+                        <img src="{{ asset('icons/white-android-chrome-192x192.png') }}" alt="" class="hidden h-full w-full object-contain dark:block">
+                    </span>
                     <div class="leading-tight">
                         <div class="text-sm font-semibold tracking-tight">CBMS</div>
                         <div class="text-xs text-neutral-500">Coffee Booth Management System</div>

@@ -20,7 +20,6 @@ use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\HtmlString;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /**
@@ -50,10 +49,13 @@ class AdminPanelProvider extends PanelProvider
                 'primary' => Color::hex('#2f6feb'),
                 'success' => Color::hex('#2f8f5b'),
             ])
-            ->brandLogo(fn () => new HtmlString(
-                '<span class="flex h-8 w-8 items-center justify-center rounded-lg bg-primary-600 text-sm font-bold text-white">C</span>'
-            ))
+            ->favicon('/icons/black-android-chrome-192x192.png')
+            ->brandLogo(fn () => view('filament.brand-logo'))
             ->brandLogoHeight('2rem')
+            ->renderHook(
+                PanelsRenderHook::HEAD_END,
+                fn () => view('filament.theme-icons'),
+            )
             ->renderHook(
                 PanelsRenderHook::TOPBAR_LOGO_AFTER,
                 fn () => view('filament.role-badge'),
