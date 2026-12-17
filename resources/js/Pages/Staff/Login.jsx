@@ -59,42 +59,111 @@ function CredentialStep({ errors }) {
     );
 }
 
-function FaceStep({ errors }) {
+function SelectStaffStep({ staffUsers }) {
+    const [processing, setProcessing] = useState(false);
+
+    function pick(userId) {
+        setProcessing(true);
+        router.post(
+            route('staff.login.user'),
+            { user_id: userId },
+            { onFinish: () => setProcessing(false) }
+        );
+    }
+
+    return (
+        <div className="flex flex-col gap-5">
+            <button
+                type="button"
+                onClick={() => router.post(route('staff.login.reset'))}
+                className="self-start text-sm text-muted-foreground hover:text-foreground"
+            >
+                &larr; Ulangi
+            </button>
+            <div>
+                <h2 className="text-lg font-semibold">Pilih Akun Staf</h2>
+                <p className="text-sm text-muted-foreground">Ketuk nama Anda untuk melanjutkan</p>
+            </div>
+            {staffUsers.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
+                    Belum ada akun staf aktif di perusahaan ini.
+                </p>
+            ) : (
+                <div className="grid auto-rows-fr grid-cols-2 gap-4 sm:grid-cols-3">
+                    {staffUsers.map((u) => (
+                        <button
+                            key={u.id}
+                            type="button"
+                            disabled={processing}
+                            onClick={() => pick(u.id)}
+                            className="flex min-h-36 flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-card px-4 py-5 transition hover:bg-muted active:scale-[0.98] disabled:opacity-50"
+                        >
+                            <div className="flex size-12 items-center justify-center rounded-full bg-muted text-base font-bold text-muted-foreground">
+                                {u.name.charAt(0)}
+                            </div>
+                            <div className="text-center">
+                                <div className="line-clamp-2 text-sm font-medium leading-snug">{u.name}</div>
+                                <div className="mt-0.5 text-xs text-muted-foreground">{u.role}</div>
+                            </div>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+function FaceStep({ errors, selectedStaff, canBackToSelect }) {
     function handleCapture(descriptor) {
         router.post(route('staff.login.face'), { descriptor });
     }
 
     return (
         <div className="flex flex-col items-center gap-3">
+            {selectedStaff?.name && (
+                <p className="text-sm text-muted-foreground">
+                    Verifikasi wajah untuk <span className="font-medium text-foreground">{selectedStaff.name}</span>
+                </p>
+            )}
             <FaceCapture onCapture={handleCapture} buttonLabel="Verifikasi Wajah" />
             {errors.descriptor && <p className="text-sm text-destructive">{errors.descriptor}</p>}
             <button
                 type="button"
                 className="text-sm text-muted-foreground underline underline-offset-2 transition hover:text-foreground"
-                onClick={() => router.post(route('staff.login.reset'))}
+                onClick={() => router.post(route(canBackToSelect ? 'staff.login.back' : 'staff.login.reset'))}
             >
-                Bukan Anda? Ganti akun
+                {canBackToSelect ? 'Ganti staf' : 'Bukan Anda? Ganti akun'}
             </button>
         </div>
     );
 }
 
-export default function Login({ company, step }) {
+export default function Login({ company, step, staffUsers = [], selectedStaff = null, canBackToSelect = false }) {
     const { props } = usePage();
     const errors = props.errors ?? {};
+    const subtitle = {
+        credential: 'Login staf (akun pribadi atau kredensial bersama PT)',
+        select: 'Pilih akun staf perusahaan',
+        face: 'Verifikasi wajah untuk absensi',
+    }[step] ?? 'Login staf';
 
     return (
         <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background p-6">
-            <Card className="w-full max-w-sm">
+            <Card className={step === 'select' ? 'w-full max-w-2xl' : 'w-full max-w-sm'}>
                 <CardHeader className="text-center">
                     <CardTitle>{company.name}</CardTitle>
-                    <CardDescription>
-                        {step === 'credential' ? 'Login staf' : 'Verifikasi wajah untuk absensi'}
-                    </CardDescription>
+                    <CardDescription>{subtitle}</CardDescription>
                 </CardHeader>
                 <CardContent>
                     {step === 'credential' && <CredentialStep errors={errors} />}
-                    {step === 'face' && <FaceStep errors={errors} />}
+                    {step === 'select' && <SelectStaffStep staffUsers={staffUsers} />}
+                    {step === 'face' && (
+                        <FaceStep
+                            errors={errors}
+                            selectedStaff={selectedStaff}
+                            canBackToSelect={canBackToSelect}
+                        />
+                    )}
                 </CardContent>
             </Card>
 

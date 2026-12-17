@@ -4,7 +4,6 @@ namespace Database\Seeders;
 
 use App\Models\Product;
 use App\Models\ProductCategory;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class ProductCatalogSeeder extends Seeder
@@ -15,8 +14,8 @@ class ProductCatalogSeeder extends Seeder
     public function run(): void
     {
         $categories = collect([
-            'Kopi' => ProductCategory::create(['name' => 'Kopi']),
-            'Non-Kopi' => ProductCategory::create(['name' => 'Non-Kopi']),
+            'Kopi' => ProductCategory::firstOrCreate(['name' => 'Kopi']),
+            'Non-Kopi' => ProductCategory::firstOrCreate(['name' => 'Non-Kopi']),
         ]);
 
         $products = [
@@ -30,11 +29,14 @@ class ProductCatalogSeeder extends Seeder
         ];
 
         foreach ($products as $p) {
-            Product::create([
-                'category_id' => $categories[$p['category']]->id,
-                'name' => $p['name'],
-                'price' => $p['price'],
-            ]);
+            Product::firstOrCreate(
+                ['name' => $p['name']],
+                [
+                    'category_id' => $categories[$p['category']]->id,
+                    'price' => $p['price'],
+                    'is_active' => true,
+                ]
+            );
         }
 
         // Master item (bahan baku, kemasan) dimuat ItemMasterSeeder lewat RecipeDummySeeder.

@@ -189,10 +189,25 @@ class AuthController extends Controller
             return redirect()->route('pos.login');
         }
 
+        $sharedOutlet = Outlet::where('is_active', true)
+            ->where('shared_username', $login)
+            ->whereNotNull('shared_password')
+            ->first();
+
+        if ($sharedOutlet && Hash::check($data['password'], $sharedOutlet->shared_password)) {
+            $this->loginSucceeded($request, 'pos');
+            $session->put('pos_outlet_id', $sharedOutlet->id);
+            $session->put('pos_login.role', 'kasir');
+            $session->put('pos_login.credential_verified_at', now()->toIso8601String());
+
+            return redirect()->route('pos.login');
+        }
+
         $credential = DailyCredential::where('valid_date', now()->toDateString())
             ->where('username', $login)
+            ->with('outlet')
             ->get()
-            ->first(fn (DailyCredential $c) => Hash::check($data['password'], $c->password_hash));
+            ->first(fn (DailyCredential $c) => $c->outlet?->is_active && Hash::check($data['password'], $c->password_hash));
 
         if ($credential) {
             $this->loginSucceeded($request, 'pos');

@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\UserCompanyRole;
 use App\Services\ActivityLogger;
 use App\Services\Pos\FaceRecognitionService;
+use App\Services\Sdm\UserAdministrationService;
 use App\Support\ReviewBypass;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -19,26 +20,8 @@ use Inertia\Inertia;
 
 /**
  * Login staf non-kasir (SPV Produksi/Packing/Pengiriman/dll — Fase 8 SCM).
- * Cuma 2 step (kredensial personal + wajah) — beda dari login kasir POS yang
- * 4 step (kredensial harian shared → pilih kasir → wajah → checklist):
- * kredensial di sini personal (identitas sudah pasti dari usernamenya sendiri,
- * sama seperti SPV Regional, jadi tidak perlu step "pilih nama"), dan tidak
- * ada checklist buka booth karena tidak relevan untuk fasilitas produksi/
- * packing/pengiriman.
- *
- * PENGECUALIAN role Filament — Admin Pusat/Manajer Holding/Owner (2026-09-22,
- * diperluas dari admin_pusat-saja ke 3 role sekaligus): step wajah di sini
- * SELALU tercatat sebagai absen (lihat verifyFace()) karena belum ada web app
- * absensi terpisah untuk staf non-kasir. Absensi tidak relevan untuk ketiga
- * role ini (bukan staf lapangan, akses lintas-PT tingkat Holding/Pusat, semua
- * berujung ke panel Filament yang sama — lihat redirectAfterLogin()) — jadi
- * ketiganya di-bypass langsung dari verifyCredential(), tidak lewat step
- * wajah sama sekali. Diperluas dari admin_pusat-saja karena Manajer
- * Holding/Owner sempat kepentok verifikasi wajah dengan wajah yang belum
- * pernah dienroll saat persiapan review klien — sama seperti admin_pusat,
- * keduanya tidak butuh absensi. SPV Produksi/Packing/Pengiriman TETAP 2 step
- * seperti biasa; kalau nanti web app absen terpisah sudah ada, pengecualian
- * ini bisa dicabut lagi.
+ * Mendukung akun pribadi (kredensial personal + wajah) maupun kredensial bersama
+ * perusahaan (kredensial perusahaan → pilih akun staf → wajah bila diperlukan).
  */
 class AuthController extends Controller
 {
@@ -57,26 +40,90 @@ class AuthController extends Controller
             : null;
 
         if (! $company) {
-            $session->forget(['staff_login.user_id', 'staff_login.credential_verified_at', 'staff_login.company_id']);
+            $this->clearStaffLoginSession($request);
             $company = new Company(['name' => 'CBMS']);
             $step = 'credential';
+            $staffUsers = [];
+            $selectedStaff = null;
+        } elseif (! $session->get('staff_login.user_id')) {
+            $step = 'select';
+            $staffUsers = UserCompanyRole::query()
+                ->with('user')
+                ->where('company_id', $company->id)
+                ->where('is_active', true)
+                ->whereHas('user', fn ($q) => $q->where('is_active', true))
+                ->get()
+                ->unique('user_id')
+                ->map(fn ($r) => [
+                    'id' => $r->user->id,
+                    'name' => $r->user->name,
+                    'role' => UserAdministrationService::COMPANY_ROLES[$r->role] ?? $r->role,
+                ])
+                ->values();
+            $selectedStaff = null;
         } else {
             $step = 'face';
+            $staffUsers = [];
+            $selectedStaff = User::find($session->get('staff_login.user_id'))?->only(['id', 'name']);
         }
 
         return Inertia::render('Staff/Login', [
             'company' => ['id' => $company->id, 'name' => $company->name],
             'step' => $step,
+            'staffUsers' => $staffUsers,
+            'selectedStaff' => $selectedStaff,
+            'canBackToSelect' => $session->get('staff_login.mode') === 'shared',
         ]);
     }
 
+    public function pickStaff(Request $request)
+    {
+        $session = $request->session();
+        $companyId = $session->get('staff_login.company_id');
+
+        if (! $companyId || ! $session->has('staff_login.credential_verified_at') || $session->get('staff_login.mode') !== 'shared') {
+            abort(403);
+        }
+
+        $data = $request->validate([
+            'user_id' => ['required', 'exists:users,id'],
+        ]);
+
+        $roleHere = UserCompanyRole::with('user')
+            ->where('user_id', $data['user_id'])
+            ->where('company_id', $companyId)
+            ->where('is_active', true)
+            ->whereHas('user', fn ($q) => $q->where('is_active', true))
+            ->first();
+
+        if (! $roleHere) {
+            abort(403);
+        }
+
+        return $this->completeStaffLoginOrPromptFace($request, $roleHere->user, $roleHere);
+    }
+
     /**
-     * "Bukan Anda? Ganti akun": batalkan langkah wajah yang menggantung (kredensial sudah benar tetapi wajah belum
-     * diverifikasi) supaya bisa masuk dengan akun lain. Tanpa ini, link login langsung menyodorkan kamera lagi.
+     * Kembali dari step "face" ke "select" saat login memakai kredensial bersama perusahaan.
+     */
+    public function backToSelect(Request $request)
+    {
+        if ($request->session()->get('staff_login.mode') !== 'shared') {
+            return $this->resetCredential($request);
+        }
+
+        $request->session()->forget('staff_login.user_id');
+
+        return redirect()->route('staff.login');
+    }
+
+    /**
+     * "Bukan Anda? Ganti akun": batalkan langkah wajah / pilih staf yang menggantung
+     * supaya bisa masuk dengan kredensial lain.
      */
     public function resetCredential(Request $request)
     {
-        $request->session()->forget(['staff_login.user_id', 'staff_login.credential_verified_at', 'staff_login.company_id']);
+        $this->clearStaffLoginSession($request);
 
         return redirect()->route('staff.login');
     }
@@ -92,7 +139,8 @@ class AuthController extends Controller
             return $locked;
         }
 
-        $user = User::findByLogin($data['username']);
+        $login = trim($data['username']);
+        $user = User::findByLogin($login);
 
         $roleHere = ($user && $user->is_active)
             ? UserCompanyRole::where('user_id', $user->id)
@@ -101,46 +149,31 @@ class AuthController extends Controller
                 ->first()
             : null;
 
-        // Akun yang dinonaktifkan Admin Pusat tidak bisa login (pesan sama dengan salah password
-        // agar tidak membocorkan status akun).
-        if (! $user || ! $user->is_active || ! $roleHere || ! Hash::check($data['password'], $user->password)) {
-            ActivityLogger::log('auth.failed', 'Percobaan login gagal untuk username "'.($data['username'] ?? '').'"');
-            $this->loginFailed($request, 'staff');
+        if ($user && $user->is_active && $roleHere && Hash::check($data['password'], $user->password)) {
+            $this->loginSucceeded($request, 'staff');
 
-            return back()->withErrors(['password' => 'Username/email atau password salah, atau akun tidak memiliki peran aktif.']);
+            return $this->completeStaffLoginOrPromptFace($request, $user, $roleHere);
         }
 
-        $this->loginSucceeded($request, 'staff');
+        $sharedCompany = Company::where('is_active', true)
+            ->where('shared_username', $login)
+            ->whereNotNull('shared_password')
+            ->first();
 
-        if (in_array($roleHere->role, ['admin_pusat', 'manajer_holding', 'owner'], true)) {
-            Auth::login($user);
-            $request->session()->regenerate();
+        if ($sharedCompany && Hash::check($data['password'], $sharedCompany->shared_password)) {
+            $this->loginSucceeded($request, 'staff');
+            $this->clearStaffLoginSession($request);
+            $request->session()->put('staff_login.mode', 'shared');
+            $request->session()->put('staff_login.company_id', $sharedCompany->id);
+            $request->session()->put('staff_login.credential_verified_at', now()->toIso8601String());
 
-            return $this->redirectAfterLogin();
+            return redirect()->route('staff.login');
         }
 
-        // Bypass SEMENTARA masa review klien (config('review.demo_face_bypass'),
-        // WAJIB dicabut sebelum go-live) — SPV Produksi/Packing/Pengiriman
-        // normalnya tetap 2 step wajah asli seperti SPV lapangan lain, tapi
-        // akun demo mereka di halaman ringkasan ERP tidak punya wajah
-        // terdaftar. Beda dari pengecualian admin_pusat/manajer_holding/owner
-        // di atas (itu permanen, bukan cuma untuk masa review).
-        if (
-            config('review.demo_face_bypass')
-            && (in_array($roleHere->role, ['spv_produksi', 'spv_packing', 'spv_pengiriman'], true)
-                || ReviewBypass::allows($user))
-        ) {
-            Auth::login($user);
-            $request->session()->regenerate();
+        ActivityLogger::log('auth.failed', 'Percobaan login gagal untuk username "'.($data['username'] ?? '').'"');
+        $this->loginFailed($request, 'staff');
 
-            return $this->redirectAfterLogin();
-        }
-
-        $request->session()->put('staff_login.user_id', $user->id);
-        $request->session()->put('staff_login.company_id', $roleHere->company_id);
-        $request->session()->put('staff_login.credential_verified_at', now()->toIso8601String());
-
-        return redirect()->route('staff.login');
+        return back()->withErrors(['password' => 'Username/email atau password salah, atau akun tidak memiliki peran aktif.']);
     }
 
     public function verifyFace(Request $request, FaceRecognitionService $faceRecognition)
@@ -179,10 +212,49 @@ class AuthController extends Controller
 
         $loggedInUser = User::findOrFail($userId);
         Auth::login($loggedInUser);
-        $session->forget(['staff_login.user_id', 'staff_login.credential_verified_at', 'staff_login.company_id']);
+        $this->clearStaffLoginSession($request);
         $session->regenerate();
 
         return $this->redirectAfterLogin();
+    }
+
+    protected function completeStaffLoginOrPromptFace(Request $request, User $user, UserCompanyRole $roleHere)
+    {
+        if (in_array($roleHere->role, ['admin_pusat', 'manajer_holding', 'owner'], true)) {
+            Auth::login($user);
+            $this->clearStaffLoginSession($request);
+            $request->session()->regenerate();
+
+            return $this->redirectAfterLogin();
+        }
+
+        if (
+            config('review.demo_face_bypass')
+            && (in_array($roleHere->role, ['spv_produksi', 'spv_packing', 'spv_pengiriman'], true)
+                || ReviewBypass::allows($user))
+        ) {
+            Auth::login($user);
+            $this->clearStaffLoginSession($request);
+            $request->session()->regenerate();
+
+            return $this->redirectAfterLogin();
+        }
+
+        $request->session()->put('staff_login.user_id', $user->id);
+        $request->session()->put('staff_login.company_id', $roleHere->company_id);
+        $request->session()->put('staff_login.credential_verified_at', now()->toIso8601String());
+
+        return redirect()->route('staff.login');
+    }
+
+    protected function clearStaffLoginSession(Request $request): void
+    {
+        $request->session()->forget([
+            'staff_login.user_id',
+            'staff_login.credential_verified_at',
+            'staff_login.company_id',
+            'staff_login.mode',
+        ]);
     }
 
     public function logout(Request $request)

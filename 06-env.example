@@ -49,6 +49,7 @@ VITE_APP_NAME="${APP_NAME}"
 REVIEW_BANNER=false
 REVIEW_OPEN_LOGIN=true
 REVIEW_DEMO_FACE_BYPASS=true
+# DEV_SEED_SCALE=1               # faktor pengali integer untuk DevelopmentSeeder (0 = master saja, 1+ = skala data dummy)
 
 # --- Opsional (tidak diset di server demo; ada nilai bawaan di config/) ---
 # POS_PRINTER_DEFAULT=preview    # preview | bluetooth | usb   (go-live: bluetooth/usb bila printer asli ada)
