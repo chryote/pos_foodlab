@@ -120,7 +120,77 @@ The sanitized database dump has **disabled user passwords**, **0 device provisio
 
 ---
 
-## 2. Coolify Production / Staging Deployment
+## 2. Device Provisioning, Daily Credentials & Login Guide
+
+### A. Device Provisioning (PT & Outlets)
+This app gates `/staff/login` (by PT/company) and `/pos/login` (by outlet) using device tokens stored in browser cookies (`company_device_token` and `device_token`).
+
+- **Why you must provision at least once:** Even when `REVIEW_OPEN_LOGIN=true` is enabled, `Staff\AuthController` and `Pos\AuthController` look up an active `device_provisionings` record to resolve the user's PT or outlet. Because the SQL dumps ship with **0 rows** in `device_provisionings`, you must provision each PT and outlet you want to log into.
+- **In production (`APP_ENV=production`):** Open-login is disabled—every physical staff or cashier browser **must** open its activation URL once so the 1-year cookie is saved (visiting `/staff/login` or `/pos/login` without a valid cookie returns `404`).
+
+**Provision PT / Company devices** (for `/staff/login`):
+```bash
+# Company IDs: 1 = PT Penjualan, 5 = PT Holding, 6 = PT Produksi, 7 = PT Packing, 8 = PT Pengiriman
+php artisan pos:provision-company-device 5
+php artisan pos:provision-company-device 6
+php artisan pos:provision-company-device 7
+php artisan pos:provision-company-device 8
+php artisan pos:provision-company-device 1
+```
+Each command prints an activation URL like `https://your-domain.com/staff/login?device_token=<token>`.
+
+**Provision Outlet devices** (for `/pos/login`):
+```bash
+# Outlet IDs: 1 = Kotabaru, 2 = Terban, 3 = Demangan, 4 = Caturtunggal, 5 = Condongcatur, 6 = Maguwoharjo
+php artisan pos:provision-device 1
+php artisan pos:provision-device 2
+php artisan pos:provision-device 3
+php artisan pos:provision-device 4
+php artisan pos:provision-device 5
+php artisan pos:provision-device 6
+```
+Each command prints an activation URL like `https://your-domain.com/pos/login?device_token=<token>`.
+
+### B. Daily Credentials (for Kasir POS)
+Cashiers do **not** sign in on Step 1 of `/pos/login` with a personal password. Instead, each outlet has a **shared daily credential** (`<outlet-slug>-<MMDD>`, e.g. `condongcatur-1217`, plus a random 6-digit PIN) rotated daily at `00:05` WIB by the scheduler.
+
+- **Generate / rotate today's credential for an outlet manually:**
+  ```bash
+  php artisan pos:generate-daily-credential 5   # Condongcatur (outlet_id = 5)
+  ```
+  This prints today's `Username` and 6-digit `Password`.
+- **Where else to view daily credentials:** When logged out, visiting `/` (Module Overview) also displays the generated daily credentials for active outlets during review/staging.
+
+### C. How to Login by Role
+
+> **Tip when testing multiple roles locally:** Log out of `/admin` first or use an **Incognito/Private window** for `/pos/login`. Staying logged in as `admin` and opening `/pos/login` in the same browser session redirects to `/pos` (which returns `404` if no outlet device cookie is present).
+
+#### 1. Login as Admin Pusat / Owner / Manajer Holding / SPV PT (`/staff/login`)
+1. Ensure the user's PT is provisioned (`php artisan pos:provision-company-device 5` for `admin` in PT Holding) and the user has a password (`php artisan pos:set-password admin`).
+2. Open `/staff/login` (or the printed `?device_token=...` URL).
+3. Enter the personal username & password (e.g. `admin`).
+   - `admin_pusat`, `owner`, and `manajer_holding` bypass face verification and redirect straight to `/admin`.
+   - `spv_produksi`, `spv_packing`, and `spv_pengiriman` require face verification (unless `REVIEW_DEMO_FACE_BYPASS=true` in non-production) before redirecting to `/admin`.
+
+#### 2. Login as Kasir (`/pos/login` — 4-Step Flow)
+1. Ensure the cashier's outlet is provisioned (`php artisan pos:provision-device <outlet_id>`) and today's daily credential exists (`php artisan pos:generate-daily-credential <outlet_id>`).
+2. Ensure the cashier has an enrolled face (logged in as `admin` → `/admin/akun-pengguna` → **Daftar Wajah**, or `/pos/dev/enroll-face`), unless using a Wilayah 2 demo account (`w2.*`) with `REVIEW_DEMO_FACE_BYPASS=true`.
+3. Open `/pos/login` (or the outlet's `?device_token=...` activation URL) in a fresh/logged-out browser session:
+   - **Step 1 (Outlet Credential):** Enter the **outlet daily credential** (e.g. `condongcatur-1217` + 6-digit PIN) — **do not** enter the kasir's personal username/password here.
+   - **Step 2 (Select Kasir):** Pick the kasir name from the outlet's active cashier list.
+   - **Step 3 (Face Verification):** Verify via webcam (`https://` or `localhost` required).
+   - **Step 4 (Opening Checklist):** Complete the booth opening checklist (`meja`, `tv`, `mesin`, `alat`) to enter `/pos`.
+
+#### 3. Login as SPV Regional (`/pos/login` or `/staff/login`)
+- **POS / Cashier Supervisor mode (`/pos/login`):**
+  1. Ensure at least one outlet in the SPV's region is provisioned (`php artisan pos:provision-device <outlet_id>`).
+  2. On Step 1 of `/pos/login`, enter the SPV Regional's **personal username and password**.
+  3. Complete Step 2 **Face Verification** (skipped for `tes.spv` while `REVIEW_DEMO_FACE_BYPASS=true` in non-production) → lands on `/pos/spv`.
+- **Admin Panel mode (`/staff/login`):** SPV Regional accounts with a `user_company_roles` entry for `PT Penjualan` (`company_id = 1`) can also sign in at `/staff/login` to access `/admin`.
+
+---
+
+## 3. Coolify Production / Staging Deployment
 
 This repository includes a Coolify-ready Docker setup:
 - [Dockerfile](Dockerfile) — Multi-stage build (`php:8.4-fpm-bookworm`, `node:22-bookworm-slim`, `composer:2`) with Nginx, Supervisor, required PHP extensions (`gd` with freetype/jpeg/webp, `intl`, `zip`, `pdo_mysql`, `bcmath`, `exif`, `pcntl`, `opcache`), Vite asset build, and `HEALTHCHECK` on `/up`
@@ -232,7 +302,7 @@ Run the following once via the **Coolify Terminal** for your deployed container:
 
 ---
 
-## 3. Running Tests
+## 4. Running Tests
 
 Tests require a separate MySQL test database named `erpkopibooth_test` (configured in [phpunit.xml](phpunit.xml)):
 
