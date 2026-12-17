@@ -1,5 +1,11 @@
 <?php
 
+use App\Http\Middleware\EnsureCompanyAuthenticated;
+use App\Http\Middleware\EnsureCompanyDeviceProvisioned;
+use App\Http\Middleware\EnsureDeviceProvisioned;
+use App\Http\Middleware\EnsurePosAuthenticated;
+use App\Http\Middleware\EnsureSpvSessionActive;
+use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -12,16 +18,18 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->trustProxies(at: '*');
+
         $middleware->web(append: [
-            \App\Http\Middleware\HandleInertiaRequests::class,
+            HandleInertiaRequests::class,
         ]);
 
         $middleware->alias([
-            'pos.auth' => \App\Http\Middleware\EnsurePosAuthenticated::class,
-            'spv.active' => \App\Http\Middleware\EnsureSpvSessionActive::class,
-            'device.provisioned' => \App\Http\Middleware\EnsureDeviceProvisioned::class,
-            'company.auth' => \App\Http\Middleware\EnsureCompanyAuthenticated::class,
-            'company.device.provisioned' => \App\Http\Middleware\EnsureCompanyDeviceProvisioned::class,
+            'pos.auth' => EnsurePosAuthenticated::class,
+            'spv.active' => EnsureSpvSessionActive::class,
+            'device.provisioned' => EnsureDeviceProvisioned::class,
+            'company.auth' => EnsureCompanyAuthenticated::class,
+            'company.device.provisioned' => EnsureCompanyDeviceProvisioned::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
