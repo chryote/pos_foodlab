@@ -17,6 +17,7 @@ use App\Models\ProductionSetting;
 use App\Models\ReturnRequest;
 use App\Models\StockMovement;
 use App\Models\StockThreshold;
+use App\Models\User;
 use App\Models\WarehouseStock;
 use App\Models\WarehouseStockLot;
 use App\Models\WarehouseStockMovement;
@@ -35,6 +36,7 @@ class ConsolidatedStockService
         'masuk_manual' => 'Belanja Outlet',
         'keluar_penjualan' => 'Penjualan Kasir',
         'penyesuaian_closing' => 'Penyesuaian Closing',
+        'penyesuaian_admin' => 'Penyesuaian Admin',
         'keluar_retur_rusak' => 'Retur Rusak',
         'keluar_retur_kelebihan' => 'Retur Kelebihan',
         'buang' => 'Dibuang (Susut)',
@@ -559,6 +561,12 @@ class ConsolidatedStockService
         if ($ids = $byType->get('outlet_stock_lots')?->pluck('ref_id')->unique()->filter()) {
             foreach (OutletStockLot::whereIn('id', $ids)->pluck('lot_no', 'id') as $id => $lotNo) {
                 $map['outlet_stock_lots|'.$id] = 'Lot '.$lotNo;
+            }
+        }
+
+        if ($ids = $byType->get('admin_adjustment')?->pluck('ref_id')->unique()->filter()) {
+            foreach (User::whereIn('id', $ids)->pluck('name', 'id') as $id => $name) {
+                $map['admin_adjustment|'.$id] = 'Admin: '.$name;
             }
         }
 

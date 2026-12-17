@@ -148,4 +148,109 @@ class PantauStokTest extends TestCase
         $component->callAction('unduhExcel');
         $this->assertDatabaseHas('activity_logs', ['action' => 'export.table']);
     }
+
+    public function test_admin_pusat_can_input_initial_stock_and_adjust_outlet_stock(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $syrup = Ingredient::create([
+            'code' => 'RM-SYR-001', 'name' => 'Sirup Caramel', 'category' => 'Bahan baku',
+            'unit' => 'ml', 'cost_per_unit' => 30, 'track_expiry' => true, 'is_active' => true,
+        ]);
+        $expiry = now()->addDays(30)->toDateString();
+
+        $this->actingAs($admin);
+
+        // 1. Input stok awal untuk outlet yang belum punya baris ingredient_stocks
+        Livewire::test(PantauStok::class)
+            ->callAction('inputStok', data: [
+                'outlet_id' => $this->outletA->id,
+                'ingredient_id' => $syrup->id,
+                'mode' => 'add',
+                'qty' => 1500,
+                'lot_no' => 'AWAL-01',
+                'expiry_date' => $expiry,
+                'reason' => 'stok_awal',
+                'note' => 'Stok pembukaan outlet',
+            ])
+            ->assertHasNoActionErrors();
+
+        $this->assertEquals(1500.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
+        $this->assertDatabaseHas('outlet_stock_lots', [
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
+            'lot_no' => 'AWAL-01', 'source' => 'stok_awal', 'qty_remaining' => 1500,
+        ]);
+        $this->assertDatabaseHas('stock_movements', [
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
+            'type' => 'masuk_manual', 'qty' => 1500, 'ref_type' => 'admin_adjustment',
+        ]);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'outlet.stock_adjusted', 'user_id' => $admin->id]);
+
+        // 2. Koreksi stok turun via openAdjust (mode = set)
+        Livewire::test(PantauStok::class)
+            ->call('openAdjust', $this->outletA->id, $syrup->id)
+            ->set('mountedActions.0.data.qty', 1100)
+            ->set('mountedActions.0.data.reason', 'stock_opname')
+            ->set('mountedActions.0.data.note', 'Opname mingguan')
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $this->assertEquals(1100.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
+        $this->assertEquals(1100.0, (float) OutletStockLot::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->sum('qty_remaining'));
+        $this->assertDatabaseHas('stock_movements', [
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
+            'type' => 'penyesuaian_admin', 'qty' => -400,
+        ]);
+
+        // Tab mutasi menampilkan Penyesuaian Admin + referensi admin
+        Livewire::test(PantauStok::class)
+            ->set('tab', 'mutasi')
+            ->assertSee('Penyesuaian Admin')
+            ->assertSee('Admin: admin_pusat');
+    }
+
+    public function test_admin_stock_input_validates_expiry_note_and_restricts_read_only_management(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $manager = $this->user('manajer_holding', $this->holding);
+        $milk = Ingredient::create([
+            'code' => 'RM-DAI-009', 'name' => 'Susu Segar', 'category' => 'Bahan baku',
+            'unit' => 'ml', 'cost_per_unit' => 25, 'track_expiry' => true, 'is_active' => true,
+        ]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'current_stock' => 200]);
+
+        $this->actingAs($admin);
+
+        // Wajib tanggal kedaluwarsa saat menambah bahan track_expiry tanpa shelf_life_days
+        Livewire::test(PantauStok::class)
+            ->callAction('inputStok', data: [
+                'outlet_id' => $this->outletA->id,
+                'ingredient_id' => $milk->id,
+                'mode' => 'add',
+                'qty' => 500,
+                'expiry_date' => null,
+                'reason' => 'stok_awal',
+            ])
+            ->assertHasActionErrors(['expiry_date']);
+
+        // Wajib keterangan saat alasan = lainnya
+        Livewire::test(PantauStok::class)
+            ->callAction('inputStok', data: [
+                'outlet_id' => $this->outletA->id,
+                'ingredient_id' => $milk->id,
+                'mode' => 'add',
+                'qty' => 500,
+                'expiry_date' => now()->addDays(7)->toDateString(),
+                'reason' => 'lainnya',
+                'note' => '',
+            ])
+            ->assertHasActionErrors(['note']);
+
+        // Manajer Holding & Owner tetap read-only (tidak melihat tombol & ditolak 403)
+        $this->actingAs($manager);
+        Livewire::test(PantauStok::class)
+            ->assertActionHidden('inputStok')
+            ->assertDontSee('Koreksi')
+            ->call('openAdjust', $this->outletA->id, $milk->id)
+            ->assertForbidden();
+    }
 }

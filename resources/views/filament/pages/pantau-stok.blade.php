@@ -200,7 +200,10 @@
                                     <th class="py-2 pr-4 text-right font-medium">Min / Par</th>
                                     <th class="py-2 pr-4 font-medium">Status</th>
                                     <th class="py-2 pr-4 font-medium">Kedaluwarsa Terdekat</th>
-                                    <th class="py-2 font-medium">Mutasi Terakhir</th>
+                                    <th class="py-2 {{ \App\Filament\Support\AdminPusatAccess::check() ? 'pr-4' : '' }} font-medium">Mutasi Terakhir</th>
+                                    @if (\App\Filament\Support\AdminPusatAccess::check())
+                                        <th class="py-2 text-right font-medium">Aksi</th>
+                                    @endif
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -252,7 +255,7 @@
                                                 <span class="text-gray-400">—</span>
                                             @endif
                                         </td>
-                                        <td class="py-2 text-xs text-gray-500 dark:text-gray-400">
+                                        <td class="py-2 {{ \App\Filament\Support\AdminPusatAccess::check() ? 'pr-4' : '' }} text-xs text-gray-500 dark:text-gray-400">
                                             @if ($r['last_movement_at'])
                                                 <div class="text-gray-700 dark:text-gray-300">
                                                     {{ \App\Services\Dsh\ConsolidatedStockService::MOVEMENT_LABELS[$r['last_movement_type']] ?? $r['last_movement_type'] }}
@@ -263,6 +266,17 @@
                                                 —
                                             @endif
                                         </td>
+                                        @if (\App\Filament\Support\AdminPusatAccess::check())
+                                            <td class="py-2 text-right">
+                                                <button
+                                                    type="button"
+                                                    wire:click="openAdjust({{ $r['outlet_id'] }}, {{ $r['ingredient_id'] }})"
+                                                    class="rounded-md border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+                                                >
+                                                    Koreksi
+                                                </button>
+                                            </td>
+                                        @endif
                                     </tr>
                                 @endforeach
                             </tbody>
