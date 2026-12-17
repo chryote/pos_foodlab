@@ -64,18 +64,21 @@ For deeper handover notes and architecture details, see [README-SERAH-TERIMA.md]
    ```
    *(Use `npm run dev` while actively editing frontend React/CSS files.)*
 
-4. **Create MySQL database & import initial dump**
-   > **Do not** run `php artisan migrate --seed` on an empty database — the fresh-install seeder is currently broken. Import one of the provided SQL dumps instead.
-
+4. **Create MySQL database & migrate/seed (or import initial dump)**
    Create the database:
    ```sql
    CREATE DATABASE pos_foodlab CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
    ```
-   Import `04-database-data-awal.sql.gz` (recommended: master data + initial stock) or `05-database-struktur.sql.gz` (empty schema), then verify migrations:
+   For local development, run migrations and the scalable development seeder directly:
    ```powershell
-   php artisan migrate:status
+   php artisan migrate:fresh --seed
    ```
-   All migrations should show `Ran`.
+   You can control the amount of dummy data with an integer multiplier (`scale >= 1`) via `DEV_SEED_SCALE` in `.env` (default `1` in local/staging, `0` for master-only) or re-seed anytime with:
+   ```powershell
+   php artisan dev:seed 2          # 2x dummy data (60 days, extra outlets/staff, coupons, payroll, etc.)
+   php artisan dev:seed --scale=3  # 3x dummy data
+   ```
+   *(Alternatively, if restoring a client snapshot, import `04-database-data-awal.sql.gz` or `05-database-struktur.sql.gz` and run `php artisan migrate:status`.)*
 
 ### Required Artisan Commands After Importing the Dump
 
