@@ -40,12 +40,31 @@ final class DevSetup
         'zip',
     ];
 
+    private const DEMO_PASSWORD = 'Demo@2026';
+
+    /** @var list<string> */
+    private const DEMO_USERNAMES = [
+        'admin',
+        'manajerholding',
+        'owner',
+        'spvproduksi',
+        'spvpacking',
+        'spvpengiriman',
+        'spv1',
+        'tes.spv',
+        'rangga',
+        'dewi',
+        'yusuf',
+    ];
+
     /** @var array<string, mixed> */
     private array $options = [
         'fresh' => false,
         'seed' => false,
         'scale' => null,
         'reset-env' => false,
+        'reset-passwords' => false,
+        'keep-passwords' => false,
         'skip-install' => false,
         'skip-build' => false,
         'no-test-db' => false,
@@ -115,7 +134,7 @@ final class DevSetup
     private function parseArgs(array $argv): void
     {
         $valueFlags = ['scale', 'url', 'db-host', 'db-port', 'db-name', 'db-user', 'db-password'];
-        $boolFlags = ['fresh', 'seed', 'reset-env', 'skip-install', 'skip-build', 'no-test-db', 'no-interaction', 'help'];
+        $boolFlags = ['fresh', 'seed', 'reset-env', 'reset-passwords', 'keep-passwords', 'skip-install', 'skip-build', 'no-test-db', 'no-interaction', 'help'];
 
         $args = array_slice($argv, 1);
         $count = count($args);
@@ -493,6 +512,8 @@ final class DevSetup
             } else {
                 $this->info("Existing database has {$userCount} user(s); skipping seed to preserve data (use --fresh or --seed to re-seed).");
             }
+
+            $this->ensureDevPasswords($pdo);
         } finally {
             if ($scale !== null) {
                 putenv($restoreEnv === null ? 'DEV_SEED_SCALE' : "DEV_SEED_SCALE={$restoreEnv}");
@@ -559,6 +580,8 @@ Options:
   --seed               Rebuild dummy data via dev:seed even if database already has data
   --scale=<N>          Integer multiplier >= 1 for DevelopmentSeeder (sets DEV_SEED_SCALE)
   --reset-env          Recreate .env from 06-env.example (backs up existing .env to .env.backup)
+  --reset-passwords    Reset all seeded demo & shared passwords to Demo@2026
+  --keep-passwords     Preserve existing admin/user passwords without resetting to Demo@2026
   --skip-install       Skip composer install and npm ci
   --skip-build         Skip npm run build
   --no-test-db         Skip creating the PHPUnit test database (erpkopibooth_test)
@@ -615,6 +638,84 @@ TEXT;
         }
 
         return (int) $pdo->query('SELECT COUNT(*) FROM `users`')->fetchColumn();
+    }
+
+    private function ensureDevPasswords(PDO $pdo): void
+    {
+        if ($this->options['keep-passwords']) {
+            return;
+        }
+
+        $hash = password_hash(self::DEMO_PASSWORD, PASSWORD_BCRYPT, ['cost' => 12]);
+
+        if ($this->options['reset-passwords']) {
+            $placeholders = implode(', ', array_fill(0, count(self::DEMO_USERNAMES), '?'));
+            $stmt = $pdo->prepare(
+                "UPDATE `users` SET `password` = ?, `is_active` = 1, `must_change_password` = 0, `updated_at` = NOW()
+                 WHERE `username` IN ({$placeholders})
+                    OR `username` LIKE 'dm.kasir%'
+                    OR `username` LIKE 'w2.kasir%'
+                    OR `username` LIKE 'dev.kasir%'"
+            );
+            $stmt->execute(array_merge([$hash], self::DEMO_USERNAMES));
+
+            $pdo->prepare('UPDATE `companies` SET `shared_password` = ?, `updated_at` = NOW() WHERE `shared_username` IS NOT NULL')
+                ->execute([$hash]);
+            $pdo->prepare('UPDATE `outlets` SET `shared_password` = ?, `updated_at` = NOW() WHERE `shared_username` IS NOT NULL')
+                ->execute([$hash]);
+
+            $this->ensureAdminRole($pdo);
+            $this->info('Reset all seeded demo & shared passwords to '.self::DEMO_PASSWORD.'.');
+
+            return;
+        }
+
+        $stmt = $pdo->prepare('SELECT `id`, `password`, `is_active`, `must_change_password` FROM `users` WHERE `username` = ? LIMIT 1');
+        $stmt->execute(['admin']);
+        $admin = $stmt->fetch();
+
+        if ($admin === false) {
+            $this->ensureAdminRole($pdo);
+            $this->info("Created missing 'admin' account with password ".self::DEMO_PASSWORD.'.');
+
+            return;
+        }
+
+        $needsPasswordReset = ! password_verify(self::DEMO_PASSWORD, (string) $admin['password']);
+        $needsStatusReset = ! (bool) $admin['is_active'] || (bool) $admin['must_change_password'];
+
+        if ($needsPasswordReset || $needsStatusReset) {
+            $pdo->prepare('UPDATE `users` SET `password` = ?, `is_active` = 1, `must_change_password` = 0, `updated_at` = NOW() WHERE `id` = ?')
+                ->execute([$hash, $admin['id']]);
+            $this->info("Reset local 'admin' password to ".self::DEMO_PASSWORD.' (pass --keep-passwords to preserve custom passwords).');
+        }
+
+        $this->ensureAdminRole($pdo);
+
+        $otherDemo = ['manajerholding', 'owner', 'spvproduksi', 'spvpacking', 'spvpengiriman', 'spv1', 'tes.spv'];
+        $placeholders = implode(', ', array_fill(0, count($otherDemo), '?'));
+        $checkStmt = $pdo->prepare("SELECT `username`, `password` FROM `users` WHERE `username` IN ({$placeholders})");
+        $checkStmt->execute($otherDemo);
+
+        foreach ($checkStmt->fetchAll() as $row) {
+            if (! password_verify(self::DEMO_PASSWORD, (string) $row['password'])) {
+                $this->warn('Some other demo accounts in this DB do not use '.self::DEMO_PASSWORD.' (run php setup-dev.php --reset-passwords to reset them).');
+                break;
+            }
+        }
+    }
+
+    private function ensureAdminRole(PDO $pdo): void
+    {
+        $stmt = $pdo->query(
+            "SELECT COUNT(*) FROM `user_company_roles` ucr
+             INNER JOIN `users` u ON u.`id` = ucr.`user_id`
+             WHERE u.`username` = 'admin' AND ucr.`role` = 'admin_pusat' AND ucr.`is_active` = 1"
+        );
+
+        if ((int) $stmt->fetchColumn() === 0) {
+            $this->runArtisan('db:seed --class=CompanyStructureSeeder --force');
+        }
     }
 
     private function resolveTestDatabaseName(): ?string

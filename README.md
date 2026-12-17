@@ -47,6 +47,8 @@ Pass flags directly to `php setup-dev.php` or after `--` with `composer setup --
 php setup-dev.php --fresh               # Drop & re-create all tables + seeders
 php setup-dev.php --fresh --scale=2     # Fresh database with 2x dummy data volume
 php setup-dev.php --seed --scale=3      # Rebuild dummy data in-place at 3x scale
+php setup-dev.php --reset-passwords     # Reset all seeded demo & shared passwords to Demo@2026
+php setup-dev.php --keep-passwords      # Preserve existing admin/user passwords
 php setup-dev.php --reset-env           # Recreate .env from 06-env.example (backs up to .env.backup)
 php setup-dev.php --skip-install        # Skip composer install / npm ci
 php setup-dev.php --skip-build          # Skip npm run build (when running npm run dev)
