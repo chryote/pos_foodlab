@@ -1,0 +1,72 @@
+@import '../../../../vendor/filament/filament/resources/css/theme.css';
+
+@source '../../../../app/Filament/**/*';
+@source '../../../../resources/views/filament/**/*';
+
+/* AdminPanelProvider (app/Providers/Filament/) punya brand logo inline
+   sebagai string HTML PHP, bukan Blade view — di luar 2 glob di atas, jadi
+   perlu di-scan eksplisit juga supaya class Tailwind-nya ikut ter-compile. */
+@source '../../../../app/Providers/Filament/**/*';
+
+/* ------------------------------------------------------------------
+   Sidebar (2026-10-02): panel putih berpembatas, menu aktif jelas,
+   tombol ciut/luas di baris atas sidebar (lihat sidebar-toggle.blade.php).
+   ------------------------------------------------------------------ */
+
+/* Tombol ciut/luas lama di topbar desktop disembunyikan — digantikan tombol
+   di sidebar. Hamburger mobile (fi-topbar-open-sidebar-btn) tetap. */
+.fi-topbar-collapse-sidebar-btn-ctn,
+.fi-topbar-open-collapse-sidebar-btn,
+.fi-topbar-close-collapse-sidebar-btn {
+    display: none !important;
+}
+
+@media (min-width: 64rem) {
+    .fi-sidebar {
+        @apply border-e border-gray-200 bg-white dark:border-white/10 dark:bg-gray-900;
+    }
+}
+
+.fi-sidebar-nav {
+    @apply gap-y-1;
+}
+
+.cbms-sidebar-toggle {
+    @apply mb-2 min-h-8 px-3;
+}
+
+/* Judul grup menu: kecil, kapital, abu — penanda bagian, bukan menu. */
+.fi-sidebar-group-label {
+    @apply text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400;
+}
+
+/* Item menu */
+.fi-sidebar-item-btn {
+    @apply relative rounded-lg transition-colors;
+}
+
+.fi-sidebar-item:not(.fi-active) > .fi-sidebar-item-btn:hover {
+    @apply bg-gray-100 dark:bg-white/5;
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn {
+    @apply bg-primary-50 dark:bg-primary-500/10;
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn .fi-sidebar-item-label {
+    @apply font-semibold text-primary-700 dark:text-primary-300;
+}
+
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn svg {
+    @apply text-primary-600 dark:text-primary-400;
+}
+
+/* Penanda tipis di sisi kiri menu aktif */
+.fi-sidebar-item.fi-active > .fi-sidebar-item-btn::before {
+    content: '';
+    @apply absolute rounded-full bg-primary-600 dark:bg-primary-400;
+    inset-inline-start: 0;
+    top: 22%;
+    bottom: 22%;
+    width: 3px;
+}

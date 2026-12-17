@@ -1,0 +1,54 @@
+<?php
+
+namespace App\Http\Controllers\Pos\Concerns;
+
+use App\Models\Expense;
+use App\Models\Order;
+use App\Models\Shift;
+
+/**
+ * Rumus kas (konsep kas disetujui 2026-10-02):
+ *   kasSistem   = modal awal + penjualan tunai − pengeluaran bernota
+ *   selisih     = kas fisik − kasSistem
+ *   setoran     = kas fisik − modal awal  (modal tetap di outlet, tidak disetor)
+ *   setoranSistem = penjualan tunai − pengeluaran
+ */
+trait ComputesShiftSummary
+{
+    protected function shiftSummary(Shift $shift): array
+    {
+        $orders = Order::where('shift_id', $shift->id)->get();
+        $nonCancelled = $orders->where('status', '!=', 'dibatalkan');
+
+        // Kupon bukan penerimaan: tidak masuk total penjualan maupun kas (hanya dihitung jumlah transaksinya).
+        $totalPenjualan = (float) $nonCancelled->where('payment_method', '!=', 'kupon')->sum('total');
+        $tunaiSales = (float) $nonCancelled->where('payment_method', 'tunai')->sum('total');
+        $pendingCancellations = \App\Models\CancellationRequest::whereIn('order_id', $orders->pluck('id'))->where('status', 'menunggu')->count();
+        $pengeluaran = (float) Expense::where('shift_id', $shift->id)->sum('nominal');
+        $modal = (float) $shift->modal_awal;
+        $kasSistem = $modal + $tunaiSales - $pengeluaran;
+        $kasFisik = $shift->kas_fisik !== null ? (float) $shift->kas_fisik : null;
+
+        return [
+            'id' => $shift->id,
+            'modalAwal' => $modal,
+            'openedAt' => $shift->opened_at->toIso8601String(),
+            'closedAt' => $shift->closed_at?->toIso8601String(),
+            'kasFisik' => $kasFisik,
+            'selisih' => $shift->selisih !== null ? (float) $shift->selisih : null,
+            'status' => $shift->status,
+            'jumlahTransaksi' => $nonCancelled->count(),
+            'jumlahDibatalkan' => $orders->count() - $nonCancelled->count(),
+            'totalPenjualan' => $totalPenjualan,
+            'tunaiSales' => $tunaiSales,
+            'qrisSales' => 0,
+            'kuponSales' => 0,
+            'kuponCount' => $nonCancelled->where('payment_method', 'kupon')->count(),
+            'pendingCancellations' => $pendingCancellations,
+            'pengeluaran' => $pengeluaran,
+            'kasSistem' => $kasSistem,
+            'setoranSistem' => $tunaiSales - $pengeluaran,
+            'setoran' => $kasFisik !== null ? $kasFisik - $modal : null,
+        ];
+    }
+}

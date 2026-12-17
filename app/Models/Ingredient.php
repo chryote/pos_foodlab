@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+
+#[Fillable([
+    'code', 'name', 'category', 'item_form', 'unit', 'purchase_uom', 'purchase_conversion', 'net_content',
+    'net_content_uom', 'track_batch', 'track_expiry', 'shelf_life_days', 'outlet_purchasable', 'is_active',
+    'needs_confirmation', 'notes', 'cost_per_unit', 'transfer_price',
+])]
+class Ingredient extends Model
+{
+    protected function casts(): array
+    {
+        return [
+            'cost_per_unit' => 'decimal:2',
+            'transfer_price' => 'decimal:2',
+            'purchase_conversion' => 'decimal:4',
+            'net_content' => 'decimal:4',
+            'track_batch' => 'boolean',
+            'track_expiry' => 'boolean',
+            'outlet_purchasable' => 'boolean',
+            'is_active' => 'boolean',
+            'needs_confirmation' => 'boolean',
+        ];
+    }
+
+    public function productIngredients()
+    {
+        return $this->hasMany(ProductIngredient::class);
+    }
+
+    public function productionSetting()
+    {
+        return $this->hasOne(ProductionSetting::class);
+    }
+
+    public function stocks()
+    {
+        return $this->hasMany(IngredientStock::class);
+    }
+}

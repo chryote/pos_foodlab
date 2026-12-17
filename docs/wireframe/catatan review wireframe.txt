@@ -1,0 +1,60 @@
+Catatan aplikasi POS Kopi Booth
+Laravel + Inertia + Vue — build sebagai PWA (installable ke homescreen tablet, terasa seperti app native, bukan buka browser cari alamat)
+
+Login
+- username dan password (di share dari pusat, setiap outlet diacak per hari, supaya tidak bisa di akses dari rumah) 
+- sesinya login open trus tidak logout-logout agar tidak menyulitkan kasir. 
+- Di dalam PWA ini, bisa embed token/config khusus device saat instalasi awal (misal di-provision oleh IT sebelum tablet dibagikan)
+- Publik yang buka domain via browser biasa (tanpa PWA/tanpa token) → kena block di proxy level, dapat halaman "404 Not Found" generic
+- setelah login baru staf melakukan absensi keluar kamera face recognition. (nama2 diatur di aplikasi terpisah oleh kantor pusat).
+- pilih role : kasir (misal rangga, bisa di switch user lain : perkiraan 3 orang per outlet). 
+- ceklist tugas sebelum open booth (bersihkan meja, nyalakan screen tv dsj) (setelah semua ceklist disini, staf klik tombol : SEMUA SIAP, muncul pesan motivasi dan emot)
+
+Open Shift
+- Ketik modal (munculkan notif berhasil). 
+
+Order
+- Level gula hapus
+- Suhu hapus
+- catatan hapus
+- yg dipakai Varian minumannya, (yg set dari pusat). Contoh kopi susu  gula aren (kondiment kopi, susu, gula aren akan mengurangi stok)
+- ketika menambah item(jadikan satu di keranjang) + berikan notif apakah benar mau menambah (untuk pengaman)
+- pembayaran debit hilangkan (ganti dengan kupon + integrasi dengan wa gateway resmi untuk generate). diinformasikan lewat wa terpisah (kritik saran)
+- setelah pembayaran )print struk baru bisa transaksi baru. 
+- setiap transaksi (ada nomor invoice, untuk tracking, kasir dan jam detail + print nota)
+
+Dashboard kasir 
+- tambahi menu pengeluaran, bisa memasukkan nominal + bukti foto nota 
+- menu Stock kecil. saat stock datang, staf input. (contoh kopi  100, susu 100 - integrasi dengan stock kecil di outlet)
+- Staf outlet memasukkan invoice dari pengiriman (bisa scan atau input). Kemudian staf cek dan memasukkan stock real yg diterima. Stock real di approve sm pusat.
+
+Closing Stock
+- tampilkan data yg ada di sistem 
+- memasukkan real stock harian berapa (tdk perlu approval oleh pusat)
+- Jika ada kerugian muncul notif di pusat
+
+Antrian
+- Tambahkan durasi tunggu (tampil di TV). 
+- Setelah klik Tandai siap, sudah diambil (muncul notif popup)  
+- pembatalan request ke pusat, (menunggu persetujuan) tp bisa jalan transaksi yg lain. ketika sudah di approve muncul hijau 
+
+Cuaca 
+- pilihan hanya : Hujan , klik mulai. (muncul kata2 motivasi) Klik berhenti : Pilih hujan berhenti). Riwayat luncul di pusat saja.
+
+Tutup Shift
+- Wajib Closing stock dulu
+- khusus kupon nominalnya menjadi 0. 
+- Kas fisik : Kas tunai = modal + pembayaran tunai
+- Jika selilsih (tetap bisa tutup shift)
+
+Login SPV di apliksi kasir
+- username password
+- Face rocognition
+- Login kasir (tutup shift)
+- Lock nominal modal 
+- Klik ambil total yg diambil SPV
+- tidak perlu approval
+
+
+
+

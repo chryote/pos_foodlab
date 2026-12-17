@@ -1,0 +1,213 @@
+import { useState } from 'react';
+import { router, usePage } from '@inertiajs/react';
+import { ArrowLeftIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import ChangelogFab from '@/components/Pos/ChangelogFab';
+
+function fmt(n) {
+    return 'Rp' + Math.round(n).toLocaleString('id-ID');
+}
+
+export default function TutupShift({ outlet, closingStockDone, shift }) {
+    const { props } = usePage();
+    const [fisik, setFisik] = useState('');
+    const [processing, setProcessing] = useState(false);
+
+    const alreadyClosed = shift.status === 'ditutup';
+    const fisikNum = fisik === '' ? null : Number(fisik);
+    const selisihPreview = fisikNum !== null ? fisikNum - shift.kasSistem : null;
+    const blockedByCancel = shift.pendingCancellations > 0;
+
+    function submit() {
+        setProcessing(true);
+        router.post(
+            route('pos.tutup-shift.store'),
+            { kas_fisik: fisikNum },
+            { onFinish: () => setProcessing(false) }
+        );
+    }
+
+    function selisihLabel(selisih) {
+        if (selisih === 0) return <span className="font-semibold text-success">Sesuai (Rp0)</span>;
+        if (selisih > 0) return <span className="font-semibold text-success">Lebih {fmt(selisih)}</span>;
+        return <span className="font-semibold text-destructive">Kurang {fmt(Math.abs(selisih))}</span>;
+    }
+
+    return (
+        <div className="flex min-h-screen flex-col bg-background">
+            <header className="flex items-center justify-between border-b border-border bg-card px-6 py-4">
+                <div>
+                    <div className="font-semibold">{outlet.name}</div>
+                    <div className="text-sm text-muted-foreground">Tutup Shift</div>
+                </div>
+                <Button variant="outline" onClick={() => router.visit(route('pos.home'))}>
+                    <ArrowLeftIcon className="size-4" />
+                    Kembali ke Transaksi
+                </Button>
+            </header>
+
+            <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-4 p-6">
+                {alreadyClosed ? (
+                    <Card>
+                        <CardContent className="flex flex-col items-center gap-3 pt-6 text-center">
+                            <div className="flex size-14 items-center justify-center rounded-full bg-success/15 text-success">
+                                <CheckIcon className="size-7" />
+                            </div>
+                            <div className="text-lg font-bold">Shift Ditutup</div>
+                            <div className="text-sm text-muted-foreground">
+                                Kas fisik {fmt(shift.kasFisik)} (setoran {fmt(shift.setoran)}) tercatat dengan selisih{' '}
+                                {shift.selisih === 0
+                                    ? 'Rp0'
+                                    : `${shift.selisih > 0 ? 'lebih' : 'kurang'} ${fmt(Math.abs(shift.selisih))}`}
+                                . Menunggu konfirmasi setoran ke bank oleh SPV Regional.
+                            </div>
+                        </CardContent>
+                    </Card>
+                ) : (
+                    <>
+                        {!closingStockDone && (
+                            <div className="flex items-center justify-between rounded-xl bg-amber-500/10 p-4">
+                                <span className="flex items-center gap-2 text-sm font-semibold text-amber-700">
+                                    <TriangleAlertIcon className="size-4" />
+                                    Selesaikan Closing Stock terlebih dahulu sebelum menutup shift.
+                                </span>
+                                <Button
+                                    size="sm"
+                                    onClick={() => router.visit(route('pos.closing-stock'))}
+                                >
+                                    Ke Closing Stock
+                                </Button>
+                            </div>
+                        )}
+
+                        {blockedByCancel && (
+                            <div className="flex items-center justify-between rounded-xl bg-amber-500/10 p-4">
+                                <span className="flex items-center gap-2 text-sm font-semibold text-amber-700">
+                                    <TriangleAlertIcon className="size-4" />
+                                    Masih ada {shift.pendingCancellations} permintaan pembatalan yang menunggu keputusan SPV. Selesaikan dulu sebelum menutup shift.
+                                </span>
+                                <Button size="sm" onClick={() => router.visit(route('pos.antrian'))}>
+                                    Ke Antrian
+                                </Button>
+                            </div>
+                        )}
+
+                        <div className="flex flex-col gap-4 md:flex-row">
+                            <div className="flex flex-1 flex-col gap-4">
+                                <Card>
+                                    <CardContent className="flex flex-col gap-3 pt-4">
+                                        <div className="text-base font-semibold">Ringkasan Shift</div>
+                                        <div className="text-[13px] text-muted-foreground">
+                                            {new Date(shift.openedAt).toLocaleTimeString('id-ID', {
+                                                hour: '2-digit',
+                                                minute: '2-digit',
+                                            })}{' '}
+                                            &ndash; sekarang
+                                        </div>
+                                        <div className="flex flex-col divide-y divide-border">
+                                            {[
+                                                ['Jumlah Transaksi', `${shift.jumlahTransaksi} transaksi`],
+                                                ['Transaksi Dibatalkan', `${shift.jumlahDibatalkan} transaksi`],
+                                                ['Total Penjualan', fmt(shift.totalPenjualan)],
+                                            ].map(([label, value]) => (
+                                                <div key={label} className="flex justify-between py-2 text-sm">
+                                                    <span className="text-muted-foreground">{label}</span>
+                                                    <span className="font-semibold">{value}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                                <Card>
+                                    <CardContent className="flex flex-col gap-2 pt-4">
+                                        <div className="text-base font-semibold">Rincian Metode Bayar</div>
+                                        {[
+                                            ['Tunai', shift.tunaiSales],
+                                            ['QRIS', shift.qrisSales],
+                                            ['Kupon', shift.kuponSales],
+                                        ].map(([label, value]) => (
+                                            <div key={label} className="flex justify-between text-sm">
+                                                <span className="text-muted-foreground">{label}</span>
+                                                <span className="font-semibold">
+                                                    {fmt(value)}
+                                                    {label === 'Kupon' && shift.kuponCount > 0 ? ` (${shift.kuponCount} transaksi)` : ''}
+                                                </span>
+                                            </div>
+                                        ))}
+                                        <p className="text-[13px] text-muted-foreground">
+                                            Kupon ditampilkan Rp0 di rekap kas — bukan kas fisik yang diterima.
+                                        </p>
+                                    </CardContent>
+                                </Card>
+                            </div>
+                            <div className="w-full md:w-80">
+                                <Card>
+                                    <CardContent className="flex flex-col gap-3 pt-4">
+                                        <div className="text-base font-semibold">Serah Terima Kas Tunai</div>
+                                        <div className="flex justify-between text-sm">
+                                            <span className="text-muted-foreground">Modal awal</span>
+                                            <span className="font-semibold">{fmt(shift.modalAwal)}</span>
+                                        </div>
+                                        <div className="flex justify-between text-sm">
+                                            <span className="text-muted-foreground">Penjualan tunai</span>
+                                            <span className="font-semibold">+ {fmt(shift.tunaiSales)}</span>
+                                        </div>
+                                        <div className="flex justify-between text-sm">
+                                            <span className="text-muted-foreground">Pengeluaran dari laci</span>
+                                            <span className="font-semibold">&minus; {fmt(shift.pengeluaran)}</span>
+                                        </div>
+                                        <div className="flex justify-between border-t border-border pt-2 text-sm">
+                                            <span className="text-muted-foreground">Kas seharusnya di laci</span>
+                                            <span className="font-semibold">{fmt(shift.kasSistem)}</span>
+                                        </div>
+                                        <div className="flex flex-col gap-1">
+                                            <Label htmlFor="fisik">Kas fisik dihitung</Label>
+                                            <Input
+                                                id="fisik"
+                                                inputMode="numeric"
+                                                value={fisik}
+                                                onChange={(e) => setFisik(e.target.value.replace(/\D/g, ''))}
+                                            />
+                                        </div>
+                                        <div className="flex justify-between border-t border-border pt-2 text-sm">
+                                            <span className="text-muted-foreground">Selisih</span>
+                                            {selisihPreview === null ? (
+                                                <span className="text-muted-foreground">-</span>
+                                            ) : (
+                                                selisihLabel(selisihPreview)
+                                            )}
+                                        </div>
+                                        {fisikNum !== null && (
+                                            <div className="flex justify-between text-sm">
+                                                <span className="text-muted-foreground">
+                                                    Setoran (modal {fmt(shift.modalAwal)} tetap di laci)
+                                                </span>
+                                                <span className="font-semibold">{fmt(fisikNum - shift.modalAwal)}</span>
+                                            </div>
+                                        )}
+                                        <p className="text-[13px] text-muted-foreground">
+                                            Ada selisih pun shift tetap bisa ditutup — selisih otomatis tercatat
+                                            untuk ditinjau Pusat.
+                                        </p>
+                                        {props.errors?.kas_fisik && <p className="text-sm text-destructive">{props.errors.kas_fisik}</p>}
+                                        <Button
+                                            disabled={fisikNum === null || !closingStockDone || blockedByCancel || processing}
+                                            onClick={submit}
+                                        >
+                                            <DoorClosedIcon className="size-4" />
+                                            Konfirmasi Tutup Shift
+                                        </Button>
+                                    </CardContent>
+                                </Card>
+                            </div>
+                        </div>
+                    </>
+                )}
+            </div>
+            <ChangelogFab />
+        </div>
+    );
+}

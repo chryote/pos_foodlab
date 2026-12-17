@@ -1,0 +1,216 @@
+<?php
+
+namespace App\Http\Controllers\Pos;
+
+use App\Http\Controllers\Controller;
+use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\Payment;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Models\Shift;
+use App\Models\WeatherLog;
+use App\Models\CancellationRequest;
+use App\Services\Pos\CouponService;
+use App\Services\Pos\InsufficientStockException;
+use App\Services\Pos\StockDeductionService;
+use Illuminate\Http\Request;
+use RuntimeException;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Inertia\Inertia;
+
+class OrderController extends Controller
+{
+    use ResolvesCurrentOutlet;
+
+    public function index(Request $request)
+    {
+        $outlet = $this->currentOutlet();
+
+        $shift = Shift::where('outlet_id', $outlet->id)
+            ->where('kasir_id', Auth::id())
+            ->where('status', 'berjalan')
+            ->first();
+
+        // Porsi yang masih bisa dibuat per menu menurut stok bahan outlet ini (null = menu tanpa resep).
+        $availability = app(StockDeductionService::class)->availability($outlet->id);
+
+        $categories = ProductCategory::with(['products' => fn ($q) => $q->where('is_active', true)->orderBy('name')])
+            ->get()
+            ->filter(fn ($c) => $c->products->isNotEmpty())
+            ->map(fn ($c) => [
+                'id' => $c->id,
+                'name' => $c->name,
+                'products' => $c->products->map(fn ($p) => [
+                    'id' => $p->id,
+                    'name' => $p->name,
+                    'price' => (float) $p->price,
+                    'portions' => $availability[$p->id]['portions'] ?? null,
+                    'shortage' => $availability[$p->id]['shortage'] ?? null,
+                ]),
+            ])->values();
+
+        $latestWeather = WeatherLog::where('outlet_id', $outlet->id)->latest('changed_at')->first();
+
+        return Inertia::render('Pos/Transaksi', [
+            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'initials' => \App\Support\OutletInitials::for($outlet->name)],
+            'kasir' => Auth::user()->only(['id', 'name']),
+            'shift' => $shift ? [
+                'id' => $shift->id,
+                'modal_awal' => (float) $shift->modal_awal,
+                'opened_at' => $shift->opened_at->toIso8601String(),
+            ] : null,
+            'categories' => $categories,
+            'weather' => $latestWeather->status ?? 'normal',
+            'stockMode' => config('pos.out_of_stock_mode'),
+            // Nilai tak dikenal jatuh ke 'preview' (aman: tanpa printer, tidak mengunci alur).
+            'printerDefault' => in_array(config('pos.printer_default'), ['preview', 'bluetooth', 'usb', 'browser'], true) ? config('pos.printer_default') : 'preview',
+            'serverNow' => now()->getTimestampMs(),
+            'cancelBadge' => fn () => CancellationRequest::badgeFor($outlet->id),
+            'queueCount' => fn () => Order::activeQueueCount($outlet->id),
+        ]);
+    }
+
+    public function store(Request $request, StockDeductionService $stockDeduction, CouponService $coupons)
+    {
+        $data = $request->validate([
+            'items' => ['required', 'array', 'min:1'],
+            'items.*.product_id' => ['required', 'exists:products,id'],
+            'items.*.qty' => ['required', 'integer', 'min:1'],
+            'payment_method' => ['required', 'in:tunai,kupon'],
+            'tunai_dibayar' => ['required_if:payment_method,tunai', 'nullable', 'numeric', 'min:0'],
+            'coupon_code' => ['required_if:payment_method,kupon', 'nullable', 'string', 'max:30'],
+        ]);
+
+        $outlet = $this->currentOutlet();
+
+        $shift = Shift::where('outlet_id', $outlet->id)
+            ->where('kasir_id', Auth::id())
+            ->where('status', 'berjalan')
+            ->first();
+
+        if (! $shift) {
+            return redirect()->route('pos.home')->withErrors([
+                'items' => 'Shift belum dibuka.',
+            ]);
+        }
+
+        $productIds = collect($data['items'])->pluck('product_id')->unique();
+        $products = Product::whereIn('id', $productIds)->where('is_active', true)->get()->keyBy('id');
+
+        if ($products->count() !== $productIds->count()) {
+            return back()->withErrors(['items' => 'Ada menu yang sudah tidak aktif. Muat ulang halaman kasir.']);
+        }
+
+        $total = collect($data['items'])->sum(
+            fn ($item) => $products[$item['product_id']]->price * $item['qty']
+        );
+
+        $isKupon = $data['payment_method'] === 'kupon';
+
+        if (! $isKupon && $data['tunai_dibayar'] < $total) {
+            return back()->withErrors(['tunai_dibayar' => 'Tunai dibayar kurang dari total belanja.']);
+        }
+
+        if ($isKupon) {
+            try {
+                $coupons->check($data['coupon_code'], $outlet->id);
+            } catch (RuntimeException $e) {
+                return back()->withErrors(['coupon_code' => $e->getMessage()]);
+            }
+        }
+
+        try {
+            $order = DB::transaction(function () use ($data, $products, $total, $outlet, $shift, $isKupon, $coupons, $stockDeduction) {
+            $queueNo = Order::where('outlet_id', $outlet->id)->whereDate('created_at', today())->count() + 1;
+            // invoice_no unik GLOBAL sedangkan queue_no dihitung per outlet —
+            // tanpa kode outlet, order pertama outlet ke-2 di hari yang sama
+            // bentrok dengan outlet ke-1 (unique violation).
+            $invoiceNo = 'INV-'.now()->format('Ymd').'-'.str_pad($outlet->id, 2, '0', STR_PAD_LEFT).'-'.str_pad($queueNo, 4, '0', STR_PAD_LEFT);
+
+            $order = Order::create([
+                'outlet_id' => $outlet->id,
+                'shift_id' => $shift->id,
+                'kasir_id' => Auth::id(),
+                'invoice_no' => $invoiceNo,
+                'queue_no' => $queueNo,
+                'total' => $total,
+                'payment_method' => $data['payment_method'],
+                'status' => 'diproses',
+                'created_at' => now(),
+            ]);
+
+            foreach ($data['items'] as $item) {
+                $product = $products[$item['product_id']];
+                OrderItem::create([
+                    'order_id' => $order->id,
+                    'product_id' => $product->id,
+                    'qty' => $item['qty'],
+                    'price' => $product->price,
+                ]);
+            }
+
+            Payment::create([
+                'order_id' => $order->id,
+                'method' => $data['payment_method'],
+                'amount' => $total,
+                'tunai_dibayar' => $isKupon ? null : $data['tunai_dibayar'],
+                'kembalian' => $isKupon ? null : $data['tunai_dibayar'] - $total,
+                'status' => 'berhasil',
+                'paid_at' => now(),
+            ]);
+
+            if ($isKupon) {
+                $coupons->redeem($data['coupon_code'], $order);
+            }
+
+            // Cek stok + kurangi stok dalam transaksi yang sama (baris stok dikunci): pesanan yang kekurangan bahan batal seluruhnya.
+            $stockDeduction->assertAvailable($outlet->id, $data['items']);
+            $stockDeduction->deductForOrder($order->load('items'));
+
+            return $order;
+            });
+        } catch (InsufficientStockException $e) {
+            return back()->withErrors(['items' => $e->getMessage()]);
+        } catch (RuntimeException $e) {
+            // Kupon dipakai kasir lain / dibatalkan Pusat di antara pengecekan dan pembayaran: order dibatalkan otomatis (rollback).
+            return back()->withErrors(['coupon_code' => $e->getMessage()]);
+        }
+
+        $order->load('items.product', 'coupon');
+
+        return redirect()->route('pos.home')->with('receipt', [
+            'invoiceNo' => $order->invoice_no,
+            'queueNo' => $order->queue_no,
+            'kasir' => Auth::user()->name,
+            'createdAt' => $order->created_at->toIso8601String(),
+            'items' => $order->items->map(fn ($i) => [
+                'name' => $i->product->name,
+                'qty' => $i->qty,
+                'price' => (float) $i->price,
+            ]),
+            'total' => (float) $order->total,
+            'paymentMethod' => $order->payment_method,
+            'tunaiDibayar' => (float) $order->payment->tunai_dibayar,
+            'kembalian' => (float) $order->payment->kembalian,
+            'couponCode' => $order->coupon?->displayCode(),
+        ]);
+    }
+
+    /** Kasir melanjutkan tanpa struk karena printer bermasalah: dicatat di log aktivitas agar Pusat bisa meninjau. */
+    public function printSkipped(Request $request)
+    {
+        $data = $request->validate([
+            'invoice_no' => ['required', 'string', 'max:40'],
+            'reason' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $order = Order::where('invoice_no', $data['invoice_no'])->where('outlet_id', $this->currentOutlet()->id)->first();
+
+        \App\Services\ActivityLogger::log('pos.print_skipped', "Struk {$data['invoice_no']} tidak tercetak (printer bermasalah), kasir lanjut tanpa struk", $order, ['alasan' => $data['reason'] ?? null]);
+
+        return back();
+    }
+}

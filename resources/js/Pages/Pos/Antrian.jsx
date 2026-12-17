@@ -1,0 +1,297 @@
+import { useEffect, useState } from 'react';
+import { router, usePage } from '@inertiajs/react';
+import { TriangleAlertIcon, TvIcon, CheckIcon, XIcon, CheckCheckIcon, ArrowLeftIcon, CircleCheckIcon, InfoIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogDescription,
+    DialogFooter,
+} from '@/components/ui/dialog';
+import ChangelogFab from '@/components/Pos/ChangelogFab';
+
+function fmt(n) {
+    return 'Rp' + Math.round(n).toLocaleString('id-ID');
+}
+
+function waitMinutes(createdAt) {
+    return Math.max(0, Math.floor((Date.now() - new Date(createdAt).getTime()) / 60000));
+}
+
+// Batas tunggu (menit) sebelum durasi ditandai merah — angka visual saja, bukan SLA resmi.
+const WAIT_WARN_MINUTES = 10;
+
+function OrderCard({ order, children, showWait = true }) {
+    const wait = waitMinutes(order.createdAt);
+
+    return (
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4">
+            <div className="flex items-center gap-4">
+                <div className="flex size-16 flex-shrink-0 items-center justify-center rounded-xl bg-muted text-xl font-extrabold">
+                    #{String(order.queueNo).padStart(3, '0')}
+                </div>
+                <div className="min-w-0 flex-1">
+                    <div className="line-clamp-2 text-[15px] font-semibold leading-snug">{order.itemsSummary || order.invoiceNo}</div>
+                    <div className="mt-0.5 text-[13px] text-muted-foreground">
+                        {order.invoiceNo} &middot; {fmt(order.total)} &middot; {order.paymentMethod.toUpperCase()}
+                    </div>
+                    {showWait && (
+                        <div className={`mt-1 text-base font-bold ${wait >= WAIT_WARN_MINUTES ? 'text-destructive' : 'text-primary'}`}>
+                            ⏱ Menunggu {wait} menit
+                        </div>
+                    )}
+                </div>
+            </div>
+            {children && <div className="flex gap-2 [&>*]:flex-1">{children}</div>}
+        </div>
+    );
+}
+
+function StatusDialog({ confirm, onClose, onConfirm }) {
+    const siap = confirm.type === 'siap';
+    const no = '#' + String(confirm.order.queueNo).padStart(3, '0');
+
+    return (
+        <Dialog open onOpenChange={(o) => !o && onClose()}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>{siap ? 'Tandai pesanan siap?' : 'Pesanan sudah diambil?'}</DialogTitle>
+                    <DialogDescription>
+                        Nomor antrian {no} &middot; {confirm.order.itemsSummary}
+                    </DialogDescription>
+                </DialogHeader>
+                <p className="text-sm text-muted-foreground">
+                    {siap
+                        ? 'Pesanan akan pindah ke "Siap Diambil" dan tampil di layar TV untuk pelanggan.'
+                        : 'Pastikan pelanggan sudah menerima pesanannya. Pesanan akan masuk riwayat dan tidak bisa dikembalikan ke antrian.'}
+                </p>
+                <DialogFooter>
+                    <Button variant="outline" onClick={onClose}>
+                        Batal
+                    </Button>
+                    <Button
+                        onClick={() => {
+                            onConfirm(confirm);
+                            onClose();
+                        }}
+                    >
+                        {siap ? <CheckIcon className="size-4" /> : <CheckCheckIcon className="size-4" />}
+                        {siap ? 'Ya, Siap' : 'Ya, Sudah Diambil'}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function CancelDialog({ order, onClose, onConfirm }) {
+    return (
+        <Dialog open onOpenChange={(o) => !o && onClose()}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Ajukan Pembatalan Transaksi</DialogTitle>
+                    <DialogDescription>Nomor Antrian #{String(order.queueNo).padStart(3, '0')}</DialogDescription>
+                </DialogHeader>
+                <p className="text-sm text-muted-foreground">
+                    Transaksi ini sudah dibayar. Permintaan pembatalan akan dikirim ke SPV Regional untuk
+                    disetujui dari jarak jauh sebelum benar-benar dibatalkan. Transaksi lain tetap bisa
+                    berjalan seperti biasa.
+                </p>
+                <DialogFooter>
+                    <Button variant="outline" onClick={onClose}>
+                        Batal
+                    </Button>
+                    <Button
+                        className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive dark:hover:bg-destructive/90"
+                        onClick={() => {
+                            onConfirm(order);
+                            onClose();
+                        }}
+                    >
+                        <TriangleAlertIcon className="size-4" />
+                        Ajukan ke SPV
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat, decisions = [] }) {
+    const { props } = usePage();
+    const [cancelTarget, setCancelTarget] = useState(null);
+    const [statusConfirm, setStatusConfirm] = useState(null);
+
+    useEffect(() => {
+        const interval = setInterval(() => {
+            router.reload({ only: ['diproses', 'siap', 'pendingCancel', 'riwayat', 'decisions'] });
+        }, 7000);
+        return () => clearInterval(interval);
+    }, []);
+
+    function requestCancel(order) {
+        router.post(route('pos.antrian.cancel', order.id));
+    }
+
+    function applyStatus({ type, order }) {
+        router.post(route(type === 'siap' ? 'pos.antrian.siap' : 'pos.antrian.diambil', order.id));
+    }
+
+    function acknowledge() {
+        router.post(route('pos.antrian.decisions.ack'), {}, { preserveScroll: true });
+    }
+
+    return (
+        <div className="flex min-h-screen flex-col bg-background">
+            <header className="flex items-center justify-between border-b border-border bg-card px-6 py-4">
+                <div>
+                    <div className="font-semibold">{outlet.name}</div>
+                    <div className="text-sm text-muted-foreground">Antrian Pesanan</div>
+                </div>
+                <div className="flex gap-2">
+                    <Button variant="outline" onClick={() => window.open(route('pos.tv-board', { outlet: outlet.id }), '_blank')}>
+                        <TvIcon className="size-4" />
+                        Tampilan Layar TV
+                    </Button>
+                    <Button variant="outline" onClick={() => router.visit(route('pos.home'))}>
+                        <ArrowLeftIcon className="size-4" />
+                        Kembali ke Transaksi
+                    </Button>
+                </div>
+            </header>
+            <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 overflow-y-auto p-6">
+                {props.errors?.cancel && <p className="text-sm text-destructive">{props.errors.cancel}</p>}
+
+                {decisions.length > 0 && (
+                    <section className="flex flex-col gap-2">
+                        {decisions.map((d) => (
+                            <div
+                                key={d.id}
+                                className={`flex items-center gap-3 rounded-xl border p-4 ${
+                                    d.status === 'disetujui'
+                                        ? 'border-green-300 bg-green-50 text-green-900'
+                                        : 'border-border bg-muted text-foreground'
+                                }`}
+                            >
+                                {d.status === 'disetujui' ? <CircleCheckIcon className="size-5 flex-shrink-0" /> : <InfoIcon className="size-5 flex-shrink-0" />}
+                                <div className="flex-1 text-sm font-medium">
+                                    {d.status === 'disetujui'
+                                        ? `Pembatalan #${String(d.queueNo).padStart(3, '0')} disetujui SPV — pesanan dibatalkan.`
+                                        : `Pembatalan #${String(d.queueNo).padStart(3, '0')} ditolak SPV — pesanan dilanjutkan.`}
+                                </div>
+                            </div>
+                        ))}
+                        <Button size="sm" variant="outline" className="self-end" onClick={acknowledge}>
+                            Mengerti
+                        </Button>
+                    </section>
+                )}
+
+                <div className="grid items-start gap-6 md:grid-cols-2">
+                <section>
+                    <div className="mb-2 text-lg font-bold">Sedang Diproses</div>
+                    <div className="flex flex-col gap-2">
+                        {diproses.length === 0 && (
+                            <p className="text-sm text-muted-foreground">Tidak ada pesanan diproses.</p>
+                        )}
+                        {diproses.map((o) => (
+                            <OrderCard key={o.id} order={o}>
+                                <Button size="sm" onClick={() => setStatusConfirm({ type: 'siap', order: o })}>
+                                    <CheckIcon className="size-4" />
+                                    Tandai Siap
+                                </Button>
+                                <Button size="sm" variant="outline" onClick={() => setCancelTarget(o)}>
+                                    <XIcon className="size-4" />
+                                    Batalkan
+                                </Button>
+                            </OrderCard>
+                        ))}
+                    </div>
+                </section>
+
+                <section>
+                    <div className="mb-2 text-lg font-bold">Siap Diambil</div>
+                    <div className="flex flex-col gap-2">
+                        {siap.length === 0 && (
+                            <p className="text-sm text-muted-foreground">Tidak ada pesanan siap diambil.</p>
+                        )}
+                        {siap.map((o) => (
+                            <OrderCard key={o.id} order={o}>
+                                <Button size="sm" onClick={() => setStatusConfirm({ type: 'diambil', order: o })}>
+                                    <CheckCheckIcon className="size-4" />
+                                    Sudah Diambil
+                                </Button>
+                                <Button size="sm" variant="outline" onClick={() => setCancelTarget(o)}>
+                                    <XIcon className="size-4" />
+                                    Batalkan
+                                </Button>
+                            </OrderCard>
+                        ))}
+                    </div>
+                </section>
+
+                </div>
+
+                <div className="grid items-start gap-6 md:grid-cols-2">
+                <section>
+                    <div className="mb-1 text-lg font-bold">Menunggu Persetujuan Pembatalan</div>
+                    <p className="mb-2 text-[13px] text-muted-foreground">
+                        Permintaan sudah dikirim ke SPV Regional untuk disetujui dari jarak jauh.
+                    </p>
+                    <div className="flex flex-col gap-2">
+                        {pendingCancel.length === 0 && (
+                            <p className="text-sm text-muted-foreground">Tidak ada permintaan pembatalan menunggu.</p>
+                        )}
+                        {pendingCancel.map((o) => (
+                            <OrderCard key={o.id} order={o} showWait={false}>
+                                <span className="max-w-48 text-right text-[13px] italic text-muted-foreground">
+                                    Menunggu keputusan SPV — SPV login lewat halaman login (dari perangkat
+                                    lain) untuk menyetujui/menolak.
+                                </span>
+                            </OrderCard>
+                        ))}
+                    </div>
+                </section>
+
+                <section>
+                    <div className="mb-2 text-lg font-bold">Riwayat Hari Ini</div>
+                    <div className="flex flex-col divide-y divide-border">
+                        {riwayat.length === 0 && (
+                            <p className="text-sm text-muted-foreground">Belum ada riwayat.</p>
+                        )}
+                        {riwayat.map((o) => (
+                            <div key={o.id} className="flex items-center justify-between py-2 text-sm">
+                                <span>
+                                    #{String(o.queueNo).padStart(3, '0')} &middot; {fmt(o.total)}
+                                </span>
+                                <span
+                                    className={`font-semibold ${
+                                        o.status === 'dibatalkan' ? 'text-destructive' : 'text-success'
+                                    }`}
+                                >
+                                    {o.status === 'dibatalkan' ? 'Dibatalkan' : 'Diambil'}
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                </section>
+                </div>
+            </div>
+
+            {statusConfirm && (
+                <StatusDialog confirm={statusConfirm} onClose={() => setStatusConfirm(null)} onConfirm={applyStatus} />
+            )}
+
+            {cancelTarget && (
+                <CancelDialog
+                    order={cancelTarget}
+                    onClose={() => setCancelTarget(null)}
+                    onConfirm={requestCancel}
+                />
+            )}
+            <ChangelogFab />
+        </div>
+    );
+}

@@ -1,0 +1,838 @@
+import { useEffect, useRef, useState } from 'react';
+import { router, usePage } from '@inertiajs/react';
+import { toast } from 'sonner';
+import {
+    CloudRainIcon,
+    SunIcon,
+    PrinterIcon,
+    ClipboardListIcon,
+    LayoutDashboardIcon,
+    ArchiveIcon,
+    DoorClosedIcon,
+    LogOutIcon,
+    BanknoteIcon,
+    CircleCheckIcon,
+    CoffeeIcon,
+    CupSodaIcon,
+    SandwichIcon,
+    UtensilsIcon,
+    TicketIcon,
+    SettingsIcon,
+    EllipsisIcon,
+    UserIcon,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogHeader,
+    DialogTitle,
+    DialogDescription,
+    DialogFooter,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import HeaderClock from '@/components/Pos/HeaderClock';
+import PrinterSettings from '@/components/Pos/PrinterSettings';
+import StrukPaper from '@/components/Pos/StrukPaper';
+import { loadPrinterSettings, printReceipt } from '@/lib/printer';
+import ChangelogFab from '@/components/Pos/ChangelogFab';
+
+function fmt(n) {
+    return 'Rp' + Math.round(n).toLocaleString('id-ID');
+}
+
+/**
+ * Placeholder visual per kategori — bukan foto acak, karena klien belum kirim
+ * foto produk asli. Tile ikon+tint ini jujur soal statusnya sebagai placeholder
+ * dan gampang diganti nanti (tinggal render <img> kalau `product.imageUrl` ada,
+ * fallback ke sini kalau kosong).
+ */
+function categoryVisual(categoryName = '') {
+    const name = categoryName.toLowerCase();
+    if (name.includes('non')) {
+        return { Icon: CupSodaIcon, className: 'bg-primary/10 text-primary' };
+    }
+    if (name.includes('kopi')) {
+        return { Icon: CoffeeIcon, className: 'bg-amber-500/15 text-amber-700' };
+    }
+    if (name.includes('snack')) {
+        // CookieIcon terlihat seperti stopwatch di ukuran kecil (titik-titik choco
+        // chip-nya hilang) — SandwichIcon siluetnya lebih jelas di size-5.
+        return { Icon: SandwichIcon, className: 'bg-success/10 text-success' };
+    }
+    return { Icon: UtensilsIcon, className: 'bg-muted text-muted-foreground' };
+}
+
+function BukaShiftDialog() {
+    const [modal, setModal] = useState('');
+    const [processing, setProcessing] = useState(false);
+
+    function submit() {
+        const value = Number(modal);
+        if (!value || value <= 0) return;
+        setProcessing(true);
+        router.post(
+            route('pos.shift.store'),
+            { modal_awal: value },
+            { onFinish: () => setProcessing(false) }
+        );
+    }
+
+    return (
+        <Dialog open onOpenChange={() => {}}>
+            <DialogContent showCloseButton={false}>
+                <DialogHeader>
+                    <DialogTitle>Buka Shift</DialogTitle>
+                    <DialogDescription>Masukkan modal kas awal untuk memulai shift.</DialogDescription>
+                </DialogHeader>
+                <div className="flex gap-2">
+                    <Button variant="outline" className="flex-1" onClick={() => setModal('300000')}>
+                        Rp300.000
+                    </Button>
+                    <Button variant="outline" className="flex-1" onClick={() => setModal('500000')}>
+                        Rp500.000
+                    </Button>
+                </div>
+                <div className="flex flex-col gap-2">
+                    <Label htmlFor="modal">Atau nominal lain</Label>
+                    <Input
+                        id="modal"
+                        inputMode="numeric"
+                        value={modal}
+                        onChange={(e) => setModal(e.target.value.replace(/\D/g, ''))}
+                    />
+                </div>
+                <DialogFooter>
+                    <Button disabled={!modal || Number(modal) <= 0 || processing} onClick={submit}>
+                        Mulai Shift
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function AddConfirmDialog({ product, maxQty = null, onConfirm, onClose }) {
+    const [qty, setQty] = useState(1);
+
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>Konfirmasi Tambah Item</DialogTitle>
+                    <DialogDescription>
+                        {product.name} &middot; {fmt(product.price)}
+                    </DialogDescription>
+                </DialogHeader>
+                <div className="flex items-center justify-between">
+                    <span className="text-sm text-muted-foreground">Jumlah</span>
+                    <div className="flex items-center gap-3">
+                        <Button variant="outline" size="icon-touch" onClick={() => setQty((q) => Math.max(1, q - 1))}>
+                            -
+                        </Button>
+                        <span className="w-6 text-center font-semibold">{qty}</span>
+                        <Button variant="outline" size="icon-touch" disabled={maxQty !== null && qty >= maxQty} onClick={() => setQty((q) => q + 1)}>
+                            +
+                        </Button>
+                    </div>
+                </div>
+                {maxQty !== null && (
+                    <p className="text-[13px] text-muted-foreground">Stok bahan cukup untuk {maxQty} porsi lagi.</p>
+                )}
+                <DialogFooter>
+                    <Button variant="outline" onClick={onClose}>
+                        Batal
+                    </Button>
+                    <Button
+                        onClick={() => {
+                            onConfirm(product, qty);
+                            onClose();
+                        }}
+                    >
+                        Ya, Tambahkan &mdash; {fmt(product.price * qty)}
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/**
+ * Numpad besar khusus layar sentuh — dipakai untuk nominal tunai (input paling
+ * sering diketik tiap transaksi) supaya kasir tidak bolak-balik ke keyboard OS.
+ */
+function Numpad({ value, onChange }) {
+    function press(key) {
+        if (key === 'back') {
+            onChange(value.slice(0, -1));
+        } else if (key === 'clear') {
+            onChange('');
+        } else {
+            onChange((value + key).replace(/^0+(?=\d)/, ''));
+        }
+    }
+
+    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'clear', '0', 'back'];
+
+    return (
+        <div className="grid grid-cols-3 gap-2 short:gap-1.5">
+            {keys.map((k) => (
+                <Button
+                    key={k}
+                    type="button"
+                    variant="outline"
+                    className="h-12 text-lg short:h-10"
+                    onClick={() => press(k)}
+                >
+                    {k === 'back' ? '⌫' : k === 'clear' ? 'C' : k}
+                </Button>
+            ))}
+        </div>
+    );
+}
+
+function PaymentDialog({ open, total, onClose, onSubmit, errors, processing }) {
+    const [method, setMethod] = useState('tunai');
+    const [tunai, setTunai] = useState('');
+    const [kupon, setKupon] = useState('');
+
+    const paid = tunai === '' ? null : Number(tunai);
+    const kembalian = paid !== null ? paid - total : null;
+    const canPay = method === 'kupon' ? kupon.replace(/[^A-Za-z0-9]/g, '').length >= 8 : paid !== null && paid >= total;
+    const quickAmounts = [50000, 100000, 150000, 200000].filter((v) => v > total).slice(0, 3);
+
+    return (
+        <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+            {/*
+              * Tinggi dialog ini ~768 px: di layar pendek (tablet landscape + bilah peramban, 540-720 px) dulu terpotong atas-bawah tanpa
+              * bisa digulir. Kini: isi bisa digulir, tombol "Selesaikan Pembayaran" menempel di dasar (selalu terlihat), jarak/tombol
+              * dipadatkan di `short:` (<=760 px), dan di `tiny:` (<=620 px) disusun dua kolom (ringkasan kiri, numpad kanan).
+              */}
+            <DialogContent data-testid="dialog-bayar" className="flex flex-col gap-0 overflow-hidden p-0 tiny:sm:max-w-2xl">
+                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 short:gap-2 short:p-3">
+                    <DialogHeader>
+                        <DialogTitle>{method === 'kupon' ? 'Pembayaran Kupon' : 'Pembayaran Tunai'}</DialogTitle>
+                        <DialogDescription className="sr-only">Total belanja {fmt(total)}</DialogDescription>
+                    </DialogHeader>
+                    <div className="flex flex-col gap-3 short:gap-2 tiny:flex-row">
+                        {/* Kolom kiri: di layar biasa "contents" (anak-anaknya ikut urutan `order-*` di kolom tunggal). */}
+                        <div className="contents tiny:flex tiny:flex-1 tiny:flex-col tiny:gap-2">
+                            <div className="order-1 flex items-baseline justify-between rounded-xl bg-primary/10 px-4 py-3 short:py-2">
+                                <span className="text-sm font-medium text-primary">Total belanja</span>
+                                <span className="text-3xl font-extrabold tracking-tight text-primary short:text-2xl">{fmt(total)}</span>
+                            </div>
+                            <div className="order-2 grid grid-cols-2 gap-2">
+                                <Button className="short:h-10" variant={method === 'tunai' ? 'default' : 'outline'} onClick={() => setMethod('tunai')}>
+                                    <BanknoteIcon className="size-4" />
+                                    Tunai
+                                </Button>
+                                <Button className="short:h-10" variant={method === 'kupon' ? 'default' : 'outline'} onClick={() => setMethod('kupon')}>
+                                    <TicketIcon className="size-4" />
+                                    Kupon
+                                </Button>
+                            </div>
+                            {method === 'tunai' ? (
+                                <>
+                                    <div className="order-3 grid grid-cols-2 gap-2 short:grid-cols-4 tiny:grid-cols-2">
+                                        <Button className="short:h-10" variant="outline" onClick={() => setTunai(String(total))}>
+                                            Uang Pas
+                                        </Button>
+                                        {quickAmounts.map((v) => (
+                                            <Button className="short:h-10" key={v} variant="outline" onClick={() => setTunai(String(v))}>
+                                                {fmt(v)}
+                                            </Button>
+                                        ))}
+                                    </div>
+                                    <div className="order-4 flex flex-col gap-2 short:gap-1">
+                                        <Label htmlFor="tunai">Atau nominal lain</Label>
+                                        <Input
+                                            id="tunai"
+                                            className="short:h-10"
+                                            inputMode="numeric"
+                                            value={tunai}
+                                            onChange={(e) => setTunai(e.target.value.replace(/\D/g, ''))}
+                                            readOnly
+                                            autoFocus
+                                        />
+                                    </div>
+                                    <div className="order-6 flex items-baseline justify-between border-t border-border pt-3 short:pt-2">
+                                        <span className="text-sm text-muted-foreground">Kembalian</span>
+                                        <span className={`text-2xl font-bold short:text-xl ${paid !== null && kembalian < 0 ? 'text-destructive' : 'text-success'}`}>
+                                            {paid === null ? '-' : kembalian < 0 ? `Kurang ${fmt(Math.abs(kembalian))}` : fmt(kembalian)}
+                                        </span>
+                                    </div>
+                                    {errors.tunai_dibayar && <p className="order-7 text-sm text-destructive">{errors.tunai_dibayar}</p>}
+                                </>
+                            ) : (
+                                <div className="order-3 flex flex-col gap-2">
+                                    <Label htmlFor="kupon">Kode kupon</Label>
+                                    <Input
+                                        id="kupon"
+                                        autoFocus
+                                        autoCapitalize="characters"
+                                        autoComplete="off"
+                                        placeholder="KPN-XXXX-XXXX"
+                                        value={kupon}
+                                        onChange={(e) => setKupon(e.target.value.toUpperCase())}
+                                    />
+                                    <p className="text-[13px] text-muted-foreground">
+                                        Kupon berlaku untuk semua produk dan menggantikan seluruh total ({fmt(total)}). Kupon dipakai satu kali dan tampil Rp0 di kas.
+                                    </p>
+                                    {errors.coupon_code && <p className="text-sm text-destructive">{errors.coupon_code}</p>}
+                                </div>
+                            )}
+                        </div>
+                        {method === 'tunai' && (
+                            <div className="order-5 tiny:w-5/12 tiny:shrink-0">
+                                <Numpad value={tunai} onChange={setTunai} />
+                            </div>
+                        )}
+                    </div>
+                </div>
+                <div className="flex shrink-0 flex-col-reverse gap-2 rounded-b-xl border-t bg-muted/50 p-4 sm:flex-row sm:justify-end short:p-3">
+                    <Button variant="outline" onClick={onClose}>
+                        Batal
+                    </Button>
+                    <Button size="lg" className="flex-1 sm:flex-none" disabled={!canPay || processing} onClick={() => (method === 'kupon' ? onSubmit({ method, coupon: kupon }) : onSubmit({ method, tunai: paid }))}>
+                        <CircleCheckIcon className="size-4" />
+                        Selesaikan Pembayaran
+                    </Button>
+                </div>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function ReceiptDialog({ receipt, outletName, printerDefault, onNewTransaction, onOpenPrinterSettings }) {
+    const [printed, setPrinted] = useState(false);
+    const [printing, setPrinting] = useState(false);
+    const [printError, setPrintError] = useState(null);
+    const [showPreview, setShowPreview] = useState(false);
+
+    if (!receipt) return null;
+
+    // Dibaca ulang tiap render: pilihan bisa berubah lewat Pengaturan Printer saat dialog ini terbuka.
+    const settings = loadPrinterSettings(printerDefault);
+    // Tanpa printer (masa review): struk tampil di layar dan "Transaksi Baru" langsung aktif; aturan "cetak dulu" hanya untuk printer asli.
+    const preview = settings.mode === 'preview';
+
+    async function doPrint() {
+        setPrinting(true);
+        setPrintError(null);
+        try {
+            await printReceipt(receipt, outletName, settings);
+            setPrinted(true);
+            toast.success('Struk dicetak.');
+        } catch (e) {
+            // Dialog cetak yang dibatalkan bukan kegagalan printer; selain itu tampilkan pesannya.
+            setPrintError(e?.message || 'Struk gagal dicetak.');
+        } finally {
+            setPrinting(false);
+        }
+    }
+
+    function skipPrint() {
+        // Printer rusak/habis kertas: boleh lanjut, tetapi tercatat di log agar bisa ditinjau Pusat.
+        router.post(route('pos.print-skip'), { invoice_no: receipt.invoiceNo, reason: printError ?? '' }, { preserveScroll: true, preserveState: true, only: [] });
+        setPrinted(true);
+    }
+
+    return (
+        <>
+        <Dialog open onOpenChange={() => {}}>
+            <DialogContent showCloseButton={false}>
+                <DialogHeader>
+                    <DialogTitle>Pembayaran Berhasil</DialogTitle>
+                    <DialogDescription>{receipt.invoiceNo}</DialogDescription>
+                </DialogHeader>
+                <div className="flex flex-col items-center gap-1 rounded-xl bg-primary/10 py-3">
+                    <span className="text-[13px] font-medium text-primary">Nomor Antrian</span>
+                    <span className="text-3xl font-extrabold text-primary">
+                        #{String(receipt.queueNo).padStart(3, '0')}
+                    </span>
+                </div>
+                <div className="flex flex-col gap-0.5 text-[13px] text-muted-foreground">
+                    <div>
+                        {new Date(receipt.createdAt).toLocaleDateString('id-ID', {
+                            day: 'numeric',
+                            month: 'long',
+                            year: 'numeric',
+                        })}{' '}
+                        &middot;{' '}
+                        {new Date(receipt.createdAt).toLocaleTimeString('id-ID', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                        })}{' '}
+                        &middot; Kasir: {receipt.kasir}
+                    </div>
+                </div>
+                <div className="flex flex-col gap-1 border-t border-dashed border-border pt-3 text-sm">
+                    {receipt.items.map((it, idx) => (
+                        <div key={idx} className="flex justify-between">
+                            <span className="text-muted-foreground">
+                                {it.name} &times;{it.qty}
+                            </span>
+                            <span className="font-medium">{fmt(it.price * it.qty)}</span>
+                        </div>
+                    ))}
+                </div>
+                <div className="flex flex-col gap-1 border-t border-dashed border-border pt-3 text-sm">
+                    <div className="flex justify-between font-semibold">
+                        <span>Total</span>
+                        <span>{fmt(receipt.total)}</span>
+                    </div>
+                    {receipt.paymentMethod === 'kupon' ? (
+                        <div className="flex justify-between text-muted-foreground">
+                            <span>Kupon {receipt.couponCode}</span>
+                            <span>Rp0 tunai</span>
+                        </div>
+                    ) : (
+                        <>
+                            <div className="flex justify-between text-muted-foreground">
+                                <span>Tunai Dibayar</span>
+                                <span>{fmt(receipt.tunaiDibayar)}</span>
+                            </div>
+                            <div className="flex justify-between font-semibold">
+                                <span>Kembalian</span>
+                                <span>{fmt(receipt.kembalian)}</span>
+                            </div>
+                        </>
+                    )}
+                </div>
+                {!preview && printError && (
+                    <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+                        {printError}
+                        <div className="mt-2 flex flex-wrap gap-2">
+                            <Button size="sm" variant="outline" onClick={onOpenPrinterSettings}>
+                                Pengaturan Printer
+                            </Button>
+                            <Button size="sm" variant="outline" onClick={skipPrint}>
+                                Printer bermasalah — lanjut tanpa struk
+                            </Button>
+                        </div>
+                    </div>
+                )}
+                {preview && (
+                    <p className="text-[13px] text-muted-foreground" data-testid="preview-note">
+                        Printer belum terhubung: struk ditampilkan sebagai pratinjau di layar.
+                    </p>
+                )}
+                {!preview && !printed && !printError && (
+                    <p className="text-[13px] text-muted-foreground">Cetak struk dulu sebelum transaksi baru.</p>
+                )}
+                <DialogFooter>
+                    {preview ? (
+                        <Button variant="outline" data-testid="lihat-struk" onClick={() => setShowPreview(true)}>
+                            <PrinterIcon className="size-4" />
+                            Lihat Struk
+                        </Button>
+                    ) : (
+                        <Button variant="outline" disabled={printing} onClick={doPrint}>
+                            <PrinterIcon className="size-4" />
+                            {printing ? 'Mencetak…' : printed ? 'Cetak Ulang' : 'Cetak Struk'}
+                        </Button>
+                    )}
+                    <Button disabled={!preview && !printed} onClick={onNewTransaction}>
+                        Transaksi Baru
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+
+        <Dialog open={showPreview} onOpenChange={setShowPreview}>
+            <DialogContent data-testid="struk-preview" className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Pratinjau Struk</DialogTitle>
+                    <DialogDescription>Seperti inilah struk yang akan tercetak di printer thermal {settings.width} mm.</DialogDescription>
+                </DialogHeader>
+                <StrukPaper receipt={receipt} outletName={outletName} width={settings.width} />
+                <DialogFooter>
+                    <Button onClick={() => setShowPreview(false)}>Tutup</Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
+        </>
+    );
+}
+
+/**
+ * Menu "Lainnya" (tombol ikon) di header: pengaturan printer dan keluar akun, dipisah dari tombol harian supaya
+ * aksi berisiko (Keluar) tidak berdampingan dengan Antrian/Cuaca. Item "danger" tampil merah di bagian bawah.
+ */
+function MoreMenu({ items }) {
+    const [open, setOpen] = useState(false);
+    const ref = useRef(null);
+
+    useEffect(() => {
+        if (!open) return undefined;
+        const close = (e) => {
+            if (e.type === 'keydown' ? e.key === 'Escape' : !ref.current?.contains(e.target)) setOpen(false);
+        };
+        document.addEventListener('pointerdown', close);
+        document.addEventListener('keydown', close);
+
+        return () => {
+            document.removeEventListener('pointerdown', close);
+            document.removeEventListener('keydown', close);
+        };
+    }, [open]);
+
+    return (
+        <div ref={ref} className="relative">
+            <Button variant="outline" size="icon" aria-label="Lainnya" title="Lainnya" data-sorot="menu-lainnya" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+                <EllipsisIcon className="size-5" />
+            </Button>
+            {open && (
+                <div role="menu" className="absolute right-0 top-full z-40 mt-2 w-64 rounded-xl border border-border bg-card p-1.5 shadow-lg">
+                    {items.map((it, idx) => (
+                        <div key={it.label}>
+                            {it.danger && idx > 0 && <div className="my-1.5 border-t border-border" />}
+                            <button
+                                role="menuitem"
+                                type="button"
+                                onClick={() => {
+                                    setOpen(false);
+                                    it.onSelect();
+                                }}
+                                className={`flex h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-[15px] font-medium hover:bg-muted ${it.danger ? 'text-destructive' : ''}`}
+                            >
+                                <it.icon className="size-5 shrink-0" />
+                                {it.label}
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+}
+
+export default function Transaksi({ outlet, kasir, shift, categories, weather, cancelBadge, queueCount = 0, serverNow, stockMode = 'block', printerDefault = 'preview' }) {
+    const { props } = usePage();
+    const [activeCategory, setActiveCategory] = useState(categories[0]?.id);
+    const [cart, setCart] = useState([]);
+    const [addConfirmProduct, setAddConfirmProduct] = useState(null);
+    const [paymentOpen, setPaymentOpen] = useState(false);
+    const [processing, setProcessing] = useState(false);
+    const [printerOpen, setPrinterOpen] = useState(false);
+    const [flashId, setFlashId] = useState(null);   // baris keranjang yang baru bertambah (disorot sebentar, pengganti toast)
+
+    // Keputusan SPV atas permintaan pembatalan dan jumlah antrian (dari perangkat lain di outlet yang sama) datang
+    // kapan saja: perbarui lencana tombol Antrian secara berkala.
+    useEffect(() => {
+        const t = setInterval(() => router.reload({ only: ['cancelBadge', 'queueCount'] }), 10000);
+
+        return () => clearInterval(t);
+    }, []);
+
+    // Dibaca ChangelogFab: pindah halaman dari tombol "Tunjukkan" saat keranjang terisi perlu konfirmasi
+    // (keranjang hanya hidup di memori halaman ini).
+    useEffect(() => {
+        window.__posCartCount = cart.length;
+
+        return () => {
+            window.__posCartCount = 0;
+        };
+    }, [cart]);
+
+    // Pesan penolakan dari server (stok bahan tidak cukup, menu nonaktif, shift belum dibuka) tampil sebagai notifikasi.
+    useEffect(() => {
+        if (props.errors?.items) toast.error(props.errors.items, { duration: 9000 });
+    }, [props.errors?.items]);
+
+    const receipt = props.flash?.receipt ?? null;
+    const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
+
+    function addToCart(product, qty) {
+        setFlashId(product.id);
+        setTimeout(() => setFlashId((cur) => (cur === product.id ? null : cur)), 700);
+        setCart((prev) => {
+            const existing = prev.find((i) => i.productId === product.id);
+            if (existing) {
+                return prev.map((i) =>
+                    i.productId === product.id ? { ...i, qty: i.qty + qty } : i
+                );
+            }
+            return [...prev, { productId: product.id, name: product.name, price: product.price, qty }];
+        });
+    }
+
+    /**
+     * Item yang belum ada di keranjang langsung masuk (tanpa dialog konfirmasi).
+     * Dialog konfirmasi cuma muncul kalau menambah item yang SUDAH ada di
+     * keranjang — supaya kasir tidak salah tambah qty tanpa sadar.
+     */
+    // Porsi yang masih bisa ditambahkan: stok bahan (portions) dikurangi yang sudah di keranjang. null = tanpa batas (menu tanpa resep / mode peringatan).
+    function remainingFor(product) {
+        if (stockMode !== 'block' || product.portions === null || product.portions === undefined) return null;
+
+        return Math.max(0, product.portions - (cart.find((i) => i.productId === product.id)?.qty ?? 0));
+    }
+
+    function handleProductClick(product) {
+        if (remainingFor(product) === 0) {
+            toast.error(`${product.name}: stok ${product.shortage ?? 'bahan'} tidak cukup`);
+
+            return;
+        }
+
+        const alreadyInCart = cart.some((i) => i.productId === product.id);
+        if (alreadyInCart) {
+            setAddConfirmProduct(product);
+            return;
+        }
+        addToCart(product, 1);
+    }
+
+    function confirmAddFromDialog(product, qty) {
+        addToCart(product, qty);
+    }
+
+    function changeQty(productId, delta) {
+        if (delta > 0) {
+            const product = categories.flatMap((c) => c.products).find((p) => p.id === productId);
+            if (product && remainingFor(product) === 0) {
+                toast.error(`${product.name}: stok ${product.shortage ?? 'bahan'} tidak cukup untuk porsi tambahan`);
+
+                return;
+            }
+        }
+
+        setCart((prev) =>
+            prev
+                .map((i) => (i.productId === productId ? { ...i, qty: i.qty + delta } : i))
+                .filter((i) => i.qty > 0)
+        );
+    }
+
+    function submitPayment(payment) {
+        setProcessing(true);
+        router.post(
+            route('pos.orders.store'),
+            {
+                items: cart.map((i) => ({ product_id: i.productId, qty: i.qty })),
+                payment_method: payment.method,
+                ...(payment.method === 'kupon' ? { coupon_code: payment.coupon } : { tunai_dibayar: payment.tunai }),
+            },
+            {
+                onSuccess: () => {
+                    setCart([]);
+                    setPaymentOpen(false);
+                },
+                onFinish: () => setProcessing(false),
+            }
+        );
+    }
+
+    if (!shift) {
+        return <BukaShiftDialog />;
+    }
+
+    const activeCategoryObj = categories.find((c) => c.id === activeCategory);
+    const activeProducts = activeCategoryObj?.products ?? [];
+    const { Icon: CategoryIcon, className: categoryTint } = categoryVisual(activeCategoryObj?.name);
+
+    return (
+        <div className="flex min-h-screen flex-col bg-background">
+            <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-card px-4 py-4 xl:px-6">
+                <div className="flex shrink-0 items-center gap-3">
+                    <div
+                        className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-base font-bold tracking-wide text-primary-foreground"
+                        aria-hidden="true"
+                    >
+                        {outlet.initials}
+                    </div>
+                    <div className="flex flex-col items-start gap-1">
+                        <div className="font-semibold leading-none">{outlet.name}</div>
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-2.5 py-0.5 text-sm font-medium leading-5 text-sky-900 dark:bg-sky-900 dark:text-sky-100">
+                            <UserIcon className="size-3.5" />
+                            {kasir.name}
+                        </span>
+                    </div>
+                </div>
+                <div className="flex flex-wrap items-center justify-end gap-1.5 xl:gap-2">
+                    <HeaderClock serverNow={serverNow} />
+                    <Button variant="outline" onClick={() => router.visit(route('pos.cuaca'))}>
+                        {weather === 'hujan' ? <CloudRainIcon className="size-5" /> : <SunIcon className="size-5" />}
+                        {weather === 'hujan' ? 'Hujan' : 'Normal'}
+                    </Button>
+                    <Button variant="outline" className="relative" data-sorot="tombol-antrian" onClick={() => router.visit(route('pos.antrian'))}>
+                        <ClipboardListIcon className="hidden size-5 xl:block" />
+                        Antrian
+                        {queueCount > 0 && (
+                            <span
+                                data-testid="queue-count"
+                                aria-label={`${queueCount} pesanan sedang diproses`}
+                                title="Pesanan sedang diproses"
+                                className="absolute -top-2 -right-2 flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-blue-600 px-1.5 text-[13px] font-semibold leading-none text-white ring-2 ring-background"
+                            >
+                                {queueCount > 99 ? '99+' : queueCount}
+                            </span>
+                        )}
+                        {cancelBadge?.approved > 0 && (
+                            <span className="ml-1 rounded-full bg-green-600 px-2 text-[13px] font-semibold text-white" title="Pembatalan disetujui SPV">
+                                {cancelBadge.approved}
+                            </span>
+                        )}
+                        {cancelBadge?.rejected > 0 && (
+                            <span className="ml-1 rounded-full bg-gray-500 px-2 text-[13px] font-semibold text-white" title="Pembatalan ditolak SPV">
+                                {cancelBadge.rejected}
+                            </span>
+                        )}
+                        {cancelBadge?.pending > 0 && (
+                            <span className="ml-1 rounded-full bg-amber-500 px-2 text-[13px] font-semibold text-white" title="Menunggu keputusan SPV">
+                                {cancelBadge.pending}
+                            </span>
+                        )}
+                    </Button>
+                    <Button variant="outline" onClick={() => router.visit(route('pos.dashboard'))}>
+                        <LayoutDashboardIcon className="hidden size-5 xl:block" />
+                        <span>Dashboard<span className="hidden xl:inline"> Kasir</span></span>
+                    </Button>
+                    <Button className="bg-amber-500 text-amber-950 hover:bg-amber-600" onClick={() => router.visit(route('pos.closing-stock'))}>
+                        <ArchiveIcon className="hidden size-5 xl:block" />
+                        Closing Stock
+                    </Button>
+                    <Button className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => router.visit(route('pos.tutup-shift'))}>
+                        <DoorClosedIcon className="hidden size-5 xl:block" />
+                        Tutup Shift
+                    </Button>
+                    <MoreMenu
+                        items={[
+                            { label: 'Pengaturan Printer', icon: SettingsIcon, onSelect: () => setPrinterOpen(true) },
+                            { label: 'Keluar', icon: LogOutIcon, danger: true, onSelect: () => router.post(route('pos.logout')) },
+                        ]}
+                    />
+                </div>
+            </header>
+            <div className="flex flex-1 overflow-hidden">
+                <div className="flex flex-1 flex-col overflow-hidden">
+                    <div className="flex gap-2 p-3">
+                        {categories.map((c) => (
+                            <Button
+                                key={c.id}
+                                size="lg"
+                                variant={c.id === activeCategory ? 'default' : 'outline'}
+                                className="flex-1 text-base"
+                                onClick={() => setActiveCategory(c.id)}
+                            >
+                                {c.name}
+                            </Button>
+                        ))}
+                    </div>
+                    <div className="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 overflow-y-auto p-3 pt-0 pb-20">
+                        {activeProducts.map((p) => {
+                            const out = p.portions === 0;
+                            const blocked = out && stockMode === 'block';
+                            const low = !out && p.portions !== null && p.portions <= 5;
+
+                            return (
+                                <button
+                                    key={p.id}
+                                    onClick={() => handleProductClick(p)}
+                                    aria-disabled={blocked}
+                                    className={`relative h-28 rounded-xl border border-border bg-card p-3 text-left ${blocked ? 'cursor-not-allowed bg-muted/40' : 'hover:bg-muted active:scale-[0.98]'}`}
+                                >
+                                    <div className={`flex h-full flex-col justify-between ${blocked ? 'opacity-45' : ''}`}>
+                                        <div className={`flex size-9 items-center justify-center rounded-lg ${categoryTint}`}>
+                                            <CategoryIcon className="size-4" />
+                                        </div>
+                                        <div>
+                                            <div className="line-clamp-2 text-[15px] font-semibold leading-tight">{p.name}</div>
+                                            <div className="mt-0.5 text-sm text-muted-foreground">{fmt(p.price)}</div>
+                                        </div>
+                                    </div>
+                                    {out && (
+                                        <span className="absolute right-2 top-2 rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-white" title={p.shortage ? `Bahan habis: ${p.shortage}` : undefined}>
+                                            {stockMode === 'block' ? 'Stok habis' : 'Stok kurang'}
+                                        </span>
+                                    )}
+                                    {low && (
+                                        <span className="absolute right-2 top-2 rounded-full bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white">
+                                            Sisa {p.portions}
+                                        </span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+                <div className="flex w-80 flex-shrink-0 flex-col border-l border-border bg-muted/30">
+                    <div className="p-4 font-semibold">Keranjang</div>
+                    <div className="flex-1 overflow-y-auto px-4">
+                        {cart.length === 0 && (
+                            <p className="text-sm text-muted-foreground">Belum ada item.</p>
+                        )}
+                        {cart.map((i) => (
+                            <div
+                                key={i.productId}
+                                className={`mb-2 flex items-center justify-between gap-2 rounded-lg border bg-card p-2 transition-shadow ${flashId === i.productId ? 'border-primary ring-2 ring-primary/30' : 'border-border'}`}
+                            >
+                                <div className="min-w-0">
+                                    <div className="line-clamp-2 text-[15px] font-semibold leading-tight">{i.name}</div>
+                                    <div className="mt-0.5 text-[13px] text-muted-foreground">{fmt(i.price)} &times; {i.qty}</div>
+                                    <div className="text-[15px] font-bold">{fmt(i.price * i.qty)}</div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                    <Button size="icon-touch" variant="outline" aria-label={`Kurangi ${i.name}`} onClick={() => changeQty(i.productId, -1)}>
+                                        &minus;
+                                    </Button>
+                                    <span className="w-6 text-center text-base font-semibold">{i.qty}</span>
+                                    <Button size="icon-touch" variant="outline" aria-label={`Tambah ${i.name}`} onClick={() => changeQty(i.productId, 1)}>
+                                        +
+                                    </Button>
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+                    <div className="flex flex-col gap-3 border-t border-border p-4">
+                        <div className="flex justify-between font-semibold">
+                            <span>Total</span>
+                            <span>{fmt(total)}</span>
+                        </div>
+                        <Button variant="outline" disabled className="opacity-50">
+                            QRIS (menunggu Fase 2)
+                        </Button>
+                        <Button disabled={cart.length === 0} onClick={() => setPaymentOpen(true)}>
+                            <BanknoteIcon className="size-4" />
+                            Bayar {fmt(total)}
+                        </Button>
+                    </div>
+                </div>
+            </div>
+
+            {addConfirmProduct && (
+                <AddConfirmDialog
+                    product={addConfirmProduct}
+                    maxQty={remainingFor(addConfirmProduct)}
+                    onConfirm={confirmAddFromDialog}
+                    onClose={() => setAddConfirmProduct(null)}
+                />
+            )}
+
+            {paymentOpen && (
+                <PaymentDialog
+                    open
+                    total={total}
+                    onClose={() => setPaymentOpen(false)}
+                    onSubmit={submitPayment}
+                    errors={props.errors}
+                    processing={processing}
+                />
+            )}
+
+            <ReceiptDialog
+                key={receipt?.invoiceNo ?? 'none'}
+                receipt={receipt}
+                outletName={outlet.name}
+                printerDefault={printerDefault}
+                onNewTransaction={() => router.reload({ only: ['flash'] })}
+                onOpenPrinterSettings={() => setPrinterOpen(true)}
+            />
+
+            {printerOpen && <PrinterSettings open onClose={() => setPrinterOpen(false)} outletName={outlet.name} printerDefault={printerDefault} />}
+            <ChangelogFab />
+        </div>
+    );
+}

@@ -1,0 +1,29 @@
+{
+    "domain": "blue-sardine-285717.hostingersite.com",
+    "appDir": "cbms",
+    "baselineTagPattern": "deployed-*",
+    "fallbackTagPattern": "review-*",
+    "phpBin": "php",
+    "smokeUrls": ["/", "/staff/login", "/pos/login"],
+    "neverDeploy": [
+        "^tests/",
+        "^docs/",
+        "^deploy/",
+        "^\\.git",
+        "^\\.editorconfig$",
+        "^\\.npmrc$",
+        "\\.md$",
+        "^phpunit\\.xml$",
+        "^vite\\.config\\.js$",
+        "^package(-lock)?\\.json$",
+        "^jsconfig\\.json$",
+        "^components\\.json$",
+        "^resources/(js|css)/",
+        "^public/index\\.php$",
+        "^public/\\.htaccess$",
+        "^public/robots\\.txt$"
+    ],
+    "needsBuild": ["^resources/(js|css)/", "^vite\\.config\\.js$", "^package(-lock)?\\.json$"],
+    "needsComposer": ["^composer\\.(json|lock)$"],
+    "needsMigrate": ["^database/migrations/"]
+}

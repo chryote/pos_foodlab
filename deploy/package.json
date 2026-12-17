@@ -1,0 +1,13 @@
+{
+    "name": "cbms-deploy",
+    "private": true,
+    "type": "commonjs",
+    "description": "Skrip deploy per-file ke server review (Hostinger shared). Tidak ikut di-deploy.",
+    "scripts": {
+        "plan": "node deploy.cjs",
+        "run": "node deploy.cjs --run"
+    },
+    "dependencies": {
+        "ssh2": "^1.16.0"
+    }
+}

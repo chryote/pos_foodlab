@@ -1,0 +1,43 @@
+﻿item_code,item_name,category,item_form,purchase_uom,stock_uom,recipe_uom,net_content,net_content_uom,conversion_note,batch_tracking,expiry_tracking,notes
+RM-COF-001,NESCAFÉ Classic Sachet 2 g,Bahan baku,Sachet,case,sachet,sachet,2,g,600 sachet/case*,Ya,Ya,Kopi single serving; jumlah isi case wajib dikonfirmasi
+RM-COF-002,NESCAFÉ Classic 120 g,Bahan baku,Pack,pack,g,g,120,g,1 pack = 120 g,Ya,Ya,Foodservice; gunakan sesuai SKU aktual
+RM-COF-003,NESCAFÉ Selezione,Bahan baku,Biji kopi sangrai,pack,g,g,500,g,1 pack = 500 g*,Ya,Ya,Takaran resep mengikuti kalibrasi mesin
+RM-MIX-001,NESCAFÉ Latte Premix,Bahan baku,Pouch/pack,pouch,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Premix; simpan formula supplier
+RM-MIX-002,NESCAFÉ Vanilla Latte Premix,Bahan baku,Pouch/pack,pouch,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Premix; simpan formula supplier
+RM-MIX-003,NESCAFÉ Cappuccino Caramel Premix,Bahan baku,Pouch/pack,pouch,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Premix; simpan formula supplier
+RM-DAI-001,Susu UHT full cream,Bahan baku,Kotak/botol,karton/pcs,ml,ml,sesuai label,ml,sesuai kemasan,Ya,Ya,Catat isi bersih kemasan
+RM-DAI-002,Susu evaporasi,Bahan baku,Kaleng,karton/pcs,ml,ml,sesuai label,ml,sesuai kemasan,Ya,Ya,Catat isi bersih kemasan
+RM-DAI-003,Oat milk,Bahan baku,Kotak,karton/pcs,ml,ml,sesuai label,ml,sesuai kemasan,Ya,Ya,Untuk menu oat latte
+RM-CRM-001,Coffee-mate/krimer nabati,Bahan baku,Pack,pack,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Takaran referensi dapat diuji di SOP
+RM-CRM-002,Krimer kental manis,Bahan baku,Sachet/pouch/kaleng,pcs/karton,g,g/ml,sesuai label,g,sesuai kemasan,Ya,Ya,Simpan sesuai bentuk SKU
+RM-WAT-001,Air produksi,Bahan baku,Tangki/galon,liter,ml,ml,sesuai SOP,ml,1 liter = 1.000 ml,Tidak,Tidak,Pisahkan dari air sanitasi
+RM-SUG-001,Gula pasir,Bahan baku,Karung/pack,kg/pack,g,g,sesuai label,g,1 kg = 1.000 g,Tidak,Ya,Gunakan gram untuk costing
+RM-SUG-002,Gula aren padat,Bahan baku,Pack/blok,kg/pcs,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Catat batch bila produk segar
+RM-SUG-003,Gula aren cair,Bahan baku,Botol/pouch,botol/pouch,ml,ml,sesuai label,ml,sesuai kemasan,Ya,Ya,Dapat dijadikan produk antara
+RM-SYR-001,Sirup karamel,Bahan baku,Botol,botol,ml,ml,sesuai label,ml,sesuai kemasan,Ya,Ya,Catat ukuran botol
+RM-SYR-002,Sirup vanila,Bahan baku,Botol,botol,ml,ml,sesuai label,ml,sesuai kemasan,Ya,Ya,Catat ukuran botol
+RM-SYR-003,Sirup hazelnut,Bahan baku,Botol,botol,ml,ml,sesuai label,ml,sesuai kemasan,Ya,Ya,Catat ukuran botol
+RM-SYR-004,Perisa kelapa,Bahan baku,Botol,botol,ml,ml,sesuai label,ml,sesuai kemasan,Ya,Ya,Opsional sesuai menu
+RM-CHO-001,Bubuk cokelat,Bahan baku,Pack,kg/pack,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Menu cokelat
+RM-CHO-002,MILO bubuk,Bahan baku,Pack,kg/pack,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Menu non-kopi
+RM-TEA-001,NESTEA/bubuk teh,Bahan baku,Pack,kg/pack,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Menu non-kopi
+RM-FLV-001,Bubuk matcha,Bahan baku,Pack,g/kg,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Opsional
+RM-TOP-001,Whipped cream,Bahan baku,Kaleng/pouch,pcs,g/ml,g/ml,sesuai label,g/ml,sesuai kemasan,Ya,Ya,Catat yield aktual
+RM-TOP-002,Foam susu,Produk antara,Batch,batch,ml,ml,sesuai resep,ml,hasil batch,Ya,Ya,Dibuat di outlet
+RM-TOP-003,Saus karamel,Bahan baku,Botol,botol,ml,ml,sesuai label,ml,sesuai kemasan,Ya,Ya,Topping opsional
+RM-ICE-001,Es batu,Bahan baku,Kantong/balok,kg/kantong,g,g,sesuai SOP,g,1 kg = 1.000 g,Tidak,Tidak,Timbang saat uji resep
+RM-TOP-010,Kelapa parut,Bahan baku,Pack/bahan segar,kg/pack,g,g,sesuai resep,g,sesuai kemasan,Ya,Ya,Bahan segar
+RM-TOP-011,Bubuk kelapa,Bahan baku,Pack,g/kg,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Opsional
+RM-TOP-012,Biskuit/remukan,Bahan baku,Pack,pack,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Topping
+RM-TOP-013,Jelly/boba,Bahan baku,Pack/batch,kg/batch,g,g,sesuai resep,g,sesuai kemasan,Ya,Ya,Dapat dikelola sebagai batch
+RM-TOP-014,Cokelat serut,Bahan baku,Pack,g/kg,g,g,sesuai label,g,sesuai kemasan,Ya,Ya,Topping
+PK-CUP-008,Cup 8 oz,Kemasan,Cup,sleeve/karton,pcs,pcs,1,pcs,sesuai isi kemasan,Tidak,Tidak,Satu cup per minuman
+PK-CUP-012,Cup 12 oz,Kemasan,Cup,sleeve/karton,pcs,pcs,1,pcs,sesuai isi kemasan,Tidak,Tidak,Satu cup per minuman
+PK-CUP-016,Cup 16 oz,Kemasan,Cup,sleeve/karton,pcs,pcs,1,pcs,sesuai isi kemasan,Tidak,Tidak,Satu cup per minuman
+PK-LID-008,Tutup cup 8 oz,Kemasan,Tutup,sleeve/karton,pcs,pcs,1,pcs,sesuai isi kemasan,Tidak,Tidak,Sesuaikan tipe cup
+PK-LID-012,Tutup cup 12 oz,Kemasan,Tutup,sleeve/karton,pcs,pcs,1,pcs,sesuai isi kemasan,Tidak,Tidak,Sesuaikan tipe cup
+PK-LID-016,Tutup cup 16 oz,Kemasan,Tutup,sleeve/karton,pcs,pcs,1,pcs,sesuai isi kemasan,Tidak,Tidak,Sesuaikan tipe cup
+PK-STR-001,Sedotan,Kemasan,Sedotan,pack/karton,pcs,pcs,1,pcs,sesuai isi kemasan,Tidak,Tidak,Satu per cup
+PK-NAP-001,Tisu,Operasional,Tisu,pack,pcs,pcs,1-2,pcs,sesuai isi pack,Tidak,Tidak,Pemakaian dapat bervariasi
+PK-BAG-001,Kantong takeaway,Kemasan,Kantong,pack/karton,pcs,pcs,1,pcs,sesuai isi kemasan,Tidak,Tidak,Satu per order
+PK-SEAL-001,Seal cup,Kemasan,Seal,roll/pack,pcs,pcs,1,pcs,sesuai isi kemasan,Tidak,Tidak,Untuk cup yang memakai mesin seal
