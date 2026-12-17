@@ -10,8 +10,11 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
 
+/**
+ * @deprecated Device-provisioning is deprecated; login no longer uses device tokens.
+ */
 #[Signature('pos:provision-device {outlet? : Outlet ID (default: outlet pertama)}')]
-#[Description('Provisioning token device baru untuk tablet outlet — dilakukan tim IT sebelum tablet dikirim (lihat Keputusan Arsitektur Dokumen 2 Bagian 4.1)')]
+#[Description('[DEPRECATED] Provisioning token device baru untuk tablet outlet')]
 class ProvisionDevice extends Command
 {
     /**
@@ -38,7 +41,7 @@ class ProvisionDevice extends Command
         $activationUrl = config('app.url')."/pos/login?device_token={$token}";
 
         $this->info("Device berhasil di-provision untuk outlet \"{$outlet->name}\" (ID provisioning: {$provisioning->id}).");
-        $this->line("Buka URL berikut SEKALI di tablet untuk mengaktifkan (setelah itu token tersimpan otomatis):");
+        $this->line('Buka URL berikut SEKALI di tablet untuk mengaktifkan (setelah itu token tersimpan otomatis):');
         $this->line($activationUrl);
 
         return self::SUCCESS;

@@ -33,6 +33,23 @@ class User extends Authenticatable implements FilamentUser
         ];
     }
 
+    public static function findByLogin(string $login): ?self
+    {
+        $normalized = trim($login);
+
+        if ($normalized === '') {
+            return null;
+        }
+
+        return static::query()
+            ->where('username', $normalized)
+            ->orWhere(function ($query) use ($normalized): void {
+                $query->whereNotNull('email')
+                    ->where('email', $normalized);
+            })
+            ->first();
+    }
+
     public function outletRoles()
     {
         return $this->hasMany(UserOutletRole::class);

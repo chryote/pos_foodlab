@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Pos;
 
+use App\Http\Controllers\Concerns\ThrottlesLogins;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\CashHandover;
@@ -11,6 +12,7 @@ use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\Kas\CashHandoverService;
 use App\Services\Pos\FaceRecognitionService;
+use App\Support\ReviewBypass;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Inertia;
@@ -19,7 +21,7 @@ use RuntimeException;
 class SpvController extends Controller
 {
     use ResolvesCurrentOutlet;
-    use \App\Http\Controllers\Concerns\ThrottlesLogins;
+    use ThrottlesLogins;
 
     /**
      * Halaman SPV berdiri sendiri — dipakai kalau SPV login lewat pintu depan
@@ -53,7 +55,7 @@ class SpvController extends Controller
 
         $outlet = $this->currentOutlet();
 
-        $user = User::where('username', $data['username'])->first();
+        $user = User::findByLogin($data['username']);
 
         $isSpvHere = $user && $user->is_active && UserOutletRole::where('user_id', $user->id)
             ->where('outlet_id', $outlet->id)
@@ -71,7 +73,7 @@ class SpvController extends Controller
         $request->session()->put('spv_session.user_id', $user->id);
 
         // Akun uji (config review.face_bypass_usernames, hanya non-produksi) melewati langkah wajah — sama seperti kasir uji.
-        if (\App\Support\ReviewBypass::allows($user)) {
+        if (ReviewBypass::allows($user)) {
             $request->session()->put('spv_session.active', true);
         }
 

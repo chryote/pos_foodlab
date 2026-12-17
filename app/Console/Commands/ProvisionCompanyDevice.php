@@ -10,8 +10,11 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
 
+/**
+ * @deprecated Device-provisioning is deprecated; login no longer uses device tokens.
+ */
 #[Signature('pos:provision-company-device {company : Company ID}')]
-#[Description('Provisioning token device baru untuk staf non-kasir (PT Produksi/Packing/Pengiriman/dll) — varian company dari pos:provision-device.')]
+#[Description('[DEPRECATED] Provisioning token device baru untuk staf non-kasir')]
 class ProvisionCompanyDevice extends Command
 {
     public function handle(): int
@@ -33,7 +36,7 @@ class ProvisionCompanyDevice extends Command
         $activationUrl = config('app.url')."/staff/login?device_token={$token}";
 
         $this->info("Device berhasil di-provision untuk \"{$company->name}\" (ID provisioning: {$provisioning->id}).");
-        $this->line("Buka URL berikut SEKALI di device staf untuk mengaktifkan (setelah itu token tersimpan otomatis):");
+        $this->line('Buka URL berikut SEKALI di device staf untuk mengaktifkan (setelah itu token tersimpan otomatis):');
         $this->line($activationUrl);
 
         return self::SUCCESS;

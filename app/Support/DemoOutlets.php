@@ -3,12 +3,10 @@
 namespace App\Support;
 
 use App\Models\Company;
-use App\Models\DeviceProvisioning;
 use App\Models\Outlet;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * Menyiapkan 6 outlet demo (lihat config/demo_outlets.php): mengganti nama outlet lama, membuat outlet baru + perangkat,
@@ -23,23 +21,15 @@ class DemoOutlets
     public static function ensure(): Collection
     {
         $penjualan = Company::where('type', 'penjualan')->firstOrFail();
-        $admin = User::where('username', 'admin')->first() ?? User::first();
         $cfg = config('demo_outlets.outlets');
         $original = Outlet::where('company_id', $penjualan->id)->orderBy('id')->limit(3)->get()->values();
 
-        $outlets = collect($cfg)->map(function (array $c, int $i) use ($penjualan, $original, $admin) {
+        $outlets = collect($cfg)->map(function (array $c, int $i) use ($penjualan, $original) {
             $outlet = $i < 3
                 ? ($original[$i] ?? Outlet::create(['company_id' => $penjualan->id, 'name' => $c['name'], 'address' => $c['address']]))
                 : Outlet::firstOrCreate(['company_id' => $penjualan->id, 'name' => $c['name']], ['address' => $c['address']]);
 
             $outlet->update(['name' => $c['name'], 'address' => $c['address'], 'is_active' => true]);
-
-            if (! DeviceProvisioning::where('outlet_id', $outlet->id)->where('status', 'aktif')->exists()) {
-                DeviceProvisioning::create([
-                    'outlet_id' => $outlet->id, 'device_token' => Str::random(48), 'provisioned_by' => $admin->id,
-                    'provisioned_at' => now(), 'status' => 'aktif',
-                ]);
-            }
 
             return $outlet;
         })->values();

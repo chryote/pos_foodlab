@@ -20,6 +20,7 @@ class TvBoardTest extends TestCase
     use RefreshDatabase;
 
     private Outlet $a;
+
     private Outlet $b;
 
     protected function setUp(): void
@@ -65,9 +66,9 @@ class TvBoardTest extends TestCase
         $this->assertSame([], $props['diproses']);
     }
 
-    public function test_a_cashier_device_cookie_opens_its_own_outlet(): void
+    public function test_an_active_pos_session_opens_its_own_outlet(): void
     {
-        $props = $this->props($this->withCookie('device_token', 'tok-b')->get('/pos/tv-board'));
+        $props = $this->props($this->withSession(['pos_outlet_id' => $this->b->id])->get('/pos/tv-board'));
 
         $this->assertSame('Terban', $props['outlet']['name']);
         $this->assertSame([7], collect($props['diproses'])->pluck('queueNo')->all());

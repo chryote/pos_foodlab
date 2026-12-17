@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Company;
-use App\Models\DeviceProvisioning;
+use App\Models\DailyCredential;
 use App\Models\Outlet;
 use App\Models\User;
 use App\Services\Pos\DailyCredentialGenerator;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 
@@ -45,13 +45,9 @@ class ErpOverviewController extends Controller
             return redirect()->route('filament.admin.pages.dashboard');
         }
 
-        $outlet = Outlet::firstOrFail();
-        $outletToken = $this->tokenForOutlet($outlet->id);
-        $holdingToken = $this->tokenForCompany('PT Holding');
-
         // Urutan tampilan: bagian "Holding" (Manajer Holding / Owner, lalu Admin Pusat), bagian "Perusahaan Afiliasi" (SPV Produksi,
         // Packing, Pengiriman), lalu satu bagian per wilayah (SPV Regional + kasir tiap outlet wilayah itu).
-        $central = collect($this->reviewModules($holdingToken));
+        $central = collect($this->reviewModules());
         $holding = collect(['Manajer Holding / Owner', 'Admin Pusat'])->map(fn ($title) => $central->firstWhere('title', $title))->filter()->values()->all();
         $affiliates = $central->reject(fn ($m) => in_array($m['title'], ['Manajer Holding / Owner', 'Admin Pusat'], true))->values()->all();
 
@@ -79,7 +75,7 @@ class ErpOverviewController extends Controller
             $modules = [$this->spvRegionalCard($rc, $outlets)];
 
             foreach ($outlets as $o) {
-                $modules[] = $this->kasirCard($o, $generator, $this->tokenForOutlet($o->id), true, ! $rc['face']);
+                $modules[] = $this->kasirCard($o, $generator, true, ! $rc['face']);
             }
 
             $sections[] = [
@@ -117,13 +113,15 @@ class ErpOverviewController extends Controller
             ->exists();
     }
 
-    protected function reviewModules(?string $holdingToken): array
+    protected function reviewModules(): array
     {
+        $staffLoginUrl = route('staff.login');
+
         return [
             [
                 'title' => 'Admin Pusat',
                 'features' => ['Kelola Pegawai & Penggajian', 'Approve Kas & Invoice Pengiriman', 'Laporan Keuangan konsolidasi semua PT', 'Dashboard analitik real-time'],
-                'url' => route('staff.login', ['device_token' => $holdingToken]),
+                'url' => $staffLoginUrl,
                 'username' => 'admin',
                 'password' => self::DEMO_PASSWORD,
                 'icon' => 'squares-2x2',
@@ -132,7 +130,7 @@ class ErpOverviewController extends Controller
             [
                 'title' => 'Manajer Holding / Owner',
                 'features' => ['Ringkasan keuangan konsolidasi & per PT', 'Dashboard penjualan & KPI real-time', 'Akses read-only, tidak bisa ubah data'],
-                'url' => route('staff.login', ['device_token' => $holdingToken]),
+                'url' => $staffLoginUrl,
                 'username' => 'manajerholding',
                 'password' => self::DEMO_PASSWORD,
                 'icon' => 'eye',
@@ -141,7 +139,7 @@ class ErpOverviewController extends Controller
             [
                 'title' => 'SPV Produksi',
                 'features' => self::MODULE_FEATURES['spv_produksi'],
-                'url' => route('staff.login', ['device_token' => $this->tokenForCompany('PT Produksi')]),
+                'url' => $staffLoginUrl,
                 'username' => 'spvproduksi',
                 'password' => self::DEMO_PASSWORD,
                 'icon' => 'building-office-2',
@@ -150,7 +148,7 @@ class ErpOverviewController extends Controller
             [
                 'title' => 'SPV Packing',
                 'features' => self::MODULE_FEATURES['spv_packing'],
-                'url' => route('staff.login', ['device_token' => $this->tokenForCompany('PT Packing')]),
+                'url' => $staffLoginUrl,
                 'username' => 'spvpacking',
                 'password' => self::DEMO_PASSWORD,
                 'icon' => 'archive-box',
@@ -159,7 +157,7 @@ class ErpOverviewController extends Controller
             [
                 'title' => 'SPV Pengiriman',
                 'features' => self::MODULE_FEATURES['spv_pengiriman'],
-                'url' => route('staff.login', ['device_token' => $this->tokenForCompany('PT Pengiriman')]),
+                'url' => $staffLoginUrl,
                 'username' => 'spvpengiriman',
                 'password' => self::DEMO_PASSWORD,
                 'icon' => 'truck',
@@ -176,29 +174,15 @@ class ErpOverviewController extends Controller
             'badge' => $region['face'] ? null : 'Mode demo — tanpa verifikasi wajah',
             'note' => 'Mencakup: '.$outlets->pluck('name')->implode(', ').'.',
             'features' => self::MODULE_FEATURES['spv_regional'],
-            'url' => route('pos.login', ['device_token' => $this->tokenForOutlet($outlets->first()->id)]),
+            'url' => route('pos.login'),
             'primaryLabel' => 'Masuk Aplikasi Kasir (ambil kas)',
-            'secondaryUrl' => route('staff.login', ['device_token' => $this->tokenForCompany('PT Penjualan')]),
+            'secondaryUrl' => route('staff.login'),
             'secondaryLabel' => 'Masuk Panel Approval',
             'username' => $region['spv'],
             'password' => self::DEMO_PASSWORD,
             'icon' => 'building-storefront',
             'accent' => 'neutral',
         ];
-    }
-
-    protected function tokenForCompany(string $name): ?string
-    {
-        $companyId = Company::where('name', $name)->value('id');
-
-        return $companyId
-            ? DeviceProvisioning::where('company_id', $companyId)->where('status', 'aktif')->value('device_token')
-            : null;
-    }
-
-    protected function tokenForOutlet(int $outletId): ?string
-    {
-        return DeviceProvisioning::where('outlet_id', $outletId)->where('status', 'aktif')->value('device_token');
     }
 
     /**
@@ -218,7 +202,7 @@ class ErpOverviewController extends Controller
      * dihapus dari kartu ini atas permintaan user (2026-09-23) — cukup
      * ditampilkan sebagai kartu biasa seperti yang lain.
      */
-    protected function kasirCard(Outlet $outlet, DailyCredentialGenerator $generator, ?string $outletToken, bool $withOutletName = false, bool $faceFree = false): array
+    protected function kasirCard(Outlet $outlet, DailyCredentialGenerator $generator, bool $withOutletName = false, bool $faceFree = false): array
     {
         $cacheKey = "erp-overview.kasir-credential.{$outlet->id}.".now()->toDateString();
         $cached = Cache::get($cacheKey);
@@ -226,9 +210,9 @@ class ErpOverviewController extends Controller
         // Kredensial harian dirotasi setiap `pos:generate-daily-credential` / generate ulang: salinan di cache bisa jadi basi
         // dan klien melihat password yang sudah tidak berlaku. Bandingkan waktu pembuatannya dengan baris di basis data.
         if ($cached && isset($cached['generated_at'])) {
-            $current = \App\Models\DailyCredential::where('outlet_id', $outlet->id)->where('valid_date', now()->toDateString())->value('generated_at');
+            $current = DailyCredential::where('outlet_id', $outlet->id)->where('valid_date', now()->toDateString())->value('generated_at');
 
-            if (! $current || \Illuminate\Support\Carbon::parse($current)->toIso8601String() !== $cached['generated_at']) {
+            if (! $current || Carbon::parse($current)->toIso8601String() !== $cached['generated_at']) {
                 $cached = null;
             }
         }
@@ -245,7 +229,7 @@ class ErpOverviewController extends Controller
                 ? ['Transaksi harian & pembayaran tunai', 'Cetak struk & panggil antrian', 'Tanpa verifikasi wajah (mode demo): pilih nama kasir mana pun setelah kredensial harian']
                 : self::MODULE_FEATURES['kasir'],
             'badge' => $faceFree ? 'Mode demo — tanpa verifikasi wajah' : null,
-            'url' => route('pos.login', ['device_token' => $outletToken]),
+            'url' => route('pos.login'),
             'primaryLabel' => 'Masuk Kasir',
             'username' => $cached['username'],
             'password' => $cached['password'],

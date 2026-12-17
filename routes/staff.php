@@ -13,11 +13,9 @@ use Illuminate\Support\Facades\Route;
  * spv_pengiriman), bukan cuma milik Staff/Home yang sudah tidak ada.
  */
 Route::prefix('staff')->name('staff.')->group(function () {
-    Route::middleware('company.device.provisioned')->group(function () {
-        Route::get('/login', [AuthController::class, 'create'])->name('login');
-        Route::post('/login/credential', [AuthController::class, 'verifyCredential'])->name('login.credential');
-        Route::post('/login/reset', [AuthController::class, 'resetCredential'])->name('login.reset');
-        Route::post('/login/face', [AuthController::class, 'verifyFace'])->name('login.face');
-        Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
-    });
+    Route::get('/login', [AuthController::class, 'create'])->name('login');
+    Route::post('/login/credential', [AuthController::class, 'verifyCredential'])->name('login.credential');
+    Route::post('/login/reset', [AuthController::class, 'resetCredential'])->name('login.reset');
+    Route::post('/login/face', [AuthController::class, 'verifyFace'])->name('login.face');
+    Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
 });

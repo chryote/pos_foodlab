@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 #[Fillable(['company_id', 'name', 'address', 'is_active'])]
 class Outlet extends Model
@@ -13,6 +15,42 @@ class Outlet extends Model
         return [
             'is_active' => 'boolean',
         ];
+    }
+
+    public static function resolveForPos(?Request $request = null): self
+    {
+        $request ??= request();
+        $outletId = $request->session()->get('pos_outlet_id');
+
+        if ($outletId && ($outlet = static::find($outletId))) {
+            return $outlet;
+        }
+
+        if (Auth::check()) {
+            $roleOutletId = UserOutletRole::where('user_id', Auth::id())
+                ->where('role', 'kasir')
+                ->where('is_active', true)
+                ->orderBy('outlet_id')
+                ->value('outlet_id');
+
+            if ($roleOutletId && ($outlet = static::find($roleOutletId))) {
+                return $outlet;
+            }
+        }
+
+        if ($spvUserId = $request->session()->get('spv_session.user_id')) {
+            $spvOutletId = UserOutletRole::where('user_id', $spvUserId)
+                ->where('role', 'spv_regional')
+                ->where('is_active', true)
+                ->orderBy('outlet_id')
+                ->value('outlet_id');
+
+            if ($spvOutletId && ($outlet = static::find($spvOutletId))) {
+                return $outlet;
+            }
+        }
+
+        return static::firstOrFail();
     }
 
     public function company()

@@ -2,13 +2,17 @@
 
 namespace App\Http\Controllers\Pos;
 
+use App\Http\Controllers\Concerns\ThrottlesLogins;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\AttendanceLog;
+use App\Models\DailyCredential;
 use App\Models\FaceEnrollment;
+use App\Models\Outlet;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\Pos\FaceRecognitionService;
+use App\Support\ReviewBypass;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -17,7 +21,7 @@ use Inertia\Inertia;
 class AuthController extends Controller
 {
     use ResolvesCurrentOutlet;
-    use \App\Http\Controllers\Concerns\ThrottlesLogins;
+    use ThrottlesLogins;
 
     protected const CHECKLIST_ITEMS = ['meja', 'tv', 'mesin', 'alat'];
 
@@ -30,10 +34,10 @@ class AuthController extends Controller
             return redirect()->route('pos.spv.dashboard');
         }
 
-        $outlet = $this->currentOutlet();
-        // Login terbuka masa review tanpa token: outlet belum diketahui (ditentukan dari username saat login).
-        $unresolved = ! $request->attributes->get('device_outlet_id');
         $session = $request->session();
+        $outletId = $session->get('pos_outlet_id');
+        $outlet = $outletId ? Outlet::find($outletId) : null;
+        $unresolved = ! $outlet;
 
         $role = $session->get('pos_login.role');
         $kasirId = $session->get('pos_login.kasir_id');
@@ -85,10 +89,11 @@ class AuthController extends Controller
             abort(403);
         }
 
+        $request->session()->put('pos_outlet_id', $outlet->id);
         $request->session()->put('pos_login.kasir_id', $data['kasir_id']);
 
         // Akun uji (config review.face_bypass_usernames) melewati langkah wajah — tanpa log absensi.
-        if (\App\Support\ReviewBypass::allows(User::find($data['kasir_id']))) {
+        if (ReviewBypass::allows(User::find($data['kasir_id']))) {
             $request->session()->put('pos_login.face_verified_at', now()->toIso8601String());
         }
 
@@ -118,6 +123,7 @@ class AuthController extends Controller
     public function restart(Request $request)
     {
         $request->session()->forget([
+            'pos_outlet_id',
             'pos_login.role',
             'pos_login.kasir_id',
             'pos_login.spv_user_id',
@@ -129,47 +135,12 @@ class AuthController extends Controller
     }
 
     /**
-     * Kredensial dicek terhadap DUA kemungkinan role — SPV (akun personal)
-     * dicek duluan karena identitasnya sudah pasti dari usernamenya sendiri;
+     * Kredensial dicek terhadap DUA kemungkinan role — SPV (akun personal,
+     * username atau email) dicek duluan karena identitasnya sudah pasti;
      * kalau tidak cocok, baru dicek sebagai kredensial harian kasir (shared
      * satu outlet, makanya masih perlu step "select" sesudahnya untuk tahu
      * siapa spesifiknya yang login).
      */
-    /**
-     * Login terbuka masa review: outlet ditentukan dari username — kredensial harian kasir memuat nama outlet
-     * (`kotabaru-1004`), akun SPV Regional dari outlet wilayahnya — lalu cookie token perangkat outlet itu dipasang.
-     */
-    protected function openLoginOutlet(Request $request, string $username): ?\App\Models\Outlet
-    {
-        if (! \App\Support\ReviewBypass::openLogin()) {
-            return null;
-        }
-
-        $current = $request->attributes->get('device_outlet_id');
-        $target = \App\Models\DailyCredential::where('valid_date', now()->toDateString())->where('username', $username)->value('outlet_id');
-
-        if (! $target) {
-            $spv = User::where('username', $username)->first();
-            $ids = $spv ? UserOutletRole::where('user_id', $spv->id)->where('role', 'spv_regional')->where('is_active', true)->orderBy('outlet_id')->pluck('outlet_id') : collect();
-            $target = $ids->contains($current) ? $current : $ids->first();
-        }
-
-        if (! $target || (int) $target === (int) $current) {
-            return null;
-        }
-
-        $token = \App\Models\DeviceProvisioning::where('outlet_id', $target)->where('status', 'aktif')->value('device_token');
-
-        if (! $token) {
-            return null;
-        }
-
-        $request->attributes->set('device_outlet_id', $target);
-        \Illuminate\Support\Facades\Cookie::queue(\Illuminate\Support\Facades\Cookie::make('device_token', $token, 60 * 24 * 365));
-
-        return \App\Models\Outlet::find($target);
-    }
-
     public function verifyCredential(Request $request)
     {
         $data = $request->validate([
@@ -182,52 +153,52 @@ class AuthController extends Controller
             return $locked;
         }
 
-        $outlet = $this->openLoginOutlet($request, $data['username']) ?? $this->currentOutlet();
+        $login = trim($data['username']);
+        $session = $request->session();
+        $currentOutletId = $session->get('pos_outlet_id');
 
-        $spvUser = User::where('username', $data['username'])->first();
-        $isSpvHere = $spvUser && $spvUser->is_active && UserOutletRole::where('user_id', $spvUser->id)
-            ->where('outlet_id', $outlet->id)
-            ->where('role', 'spv_regional')
-            ->where('is_active', true)
-            ->exists();
+        $spvUser = User::findByLogin($login);
+        $spvOutletIds = ($spvUser && $spvUser->is_active)
+            ? UserOutletRole::where('user_id', $spvUser->id)
+                ->where('role', 'spv_regional')
+                ->where('is_active', true)
+                ->orderBy('outlet_id')
+                ->pluck('outlet_id')
+            : collect();
 
-        if ($spvUser && $isSpvHere && Hash::check($data['password'], $spvUser->password)) {
+        if ($spvUser && $spvOutletIds->isNotEmpty() && Hash::check($data['password'], $spvUser->password)) {
             $this->loginSucceeded($request, 'pos');
+            $targetOutletId = ($currentOutletId && $spvOutletIds->contains($currentOutletId))
+                ? $currentOutletId
+                : $spvOutletIds->first();
 
-            // Bypass SEMENTARA masa review klien (config('review.demo_face_bypass'),
-            // WAJIB dicabut sebelum go-live) — akun demo SPV Regional di
-            // halaman ringkasan ERP tidak punya wajah terdaftar, jadi step
-            // wajah dilewati total (sama seperti bypass admin_pusat di
-            // Staff\AuthController), bukan cuma dilonggarkan pencocokannya.
-            // Kasir POS TIDAK ikut dibypass — itu memang mau didemokan
-            // sungguhan ke klien lewat /pos/dev/enroll-face.
-            if (\App\Support\ReviewBypass::allows($spvUser)) {   // hanya akun uji (tes.spv); spv1 tetap wajib wajah
-                $request->session()->put('spv_session.user_id', $spvUser->id);
-                $request->session()->put('spv_session.active', true);
-                $request->session()->regenerate();
+            $session->put('pos_outlet_id', $targetOutletId);
+
+            if (ReviewBypass::allows($spvUser)) {   // hanya akun uji (tes.spv); spv1 tetap wajib wajah
+                $session->put('spv_session.user_id', $spvUser->id);
+                $session->put('spv_session.active', true);
+                $session->regenerate();
 
                 return redirect()->route('pos.spv.dashboard');
             }
 
-            $request->session()->put('pos_login.role', 'spv');
-            $request->session()->put('pos_login.spv_user_id', $spvUser->id);
-            $request->session()->put('pos_login.credential_verified_at', now()->toIso8601String());
+            $session->put('pos_login.role', 'spv');
+            $session->put('pos_login.spv_user_id', $spvUser->id);
+            $session->put('pos_login.credential_verified_at', now()->toIso8601String());
 
             return redirect()->route('pos.login');
         }
 
-        $credential = $outlet->dailyCredentials()
-            ->where('valid_date', now()->toDateString())
-            ->first();
+        $credential = DailyCredential::where('valid_date', now()->toDateString())
+            ->where('username', $login)
+            ->get()
+            ->first(fn (DailyCredential $c) => Hash::check($data['password'], $c->password_hash));
 
-        if (
-            $credential
-            && $credential->username === $data['username']
-            && Hash::check($data['password'], $credential->password_hash)
-        ) {
+        if ($credential) {
             $this->loginSucceeded($request, 'pos');
-            $request->session()->put('pos_login.role', 'kasir');
-            $request->session()->put('pos_login.credential_verified_at', now()->toIso8601String());
+            $session->put('pos_outlet_id', $credential->outlet_id);
+            $session->put('pos_login.role', 'kasir');
+            $session->put('pos_login.credential_verified_at', now()->toIso8601String());
 
             return redirect()->route('pos.login');
         }
@@ -235,7 +206,7 @@ class AuthController extends Controller
         $this->loginFailed($request, 'pos');
 
         return back()->withErrors([
-            'password' => 'Username atau password salah, atau kredensial hari ini belum di-generate.',
+            'password' => 'Username/email atau password salah, atau kredensial hari ini belum di-generate.',
         ]);
     }
 

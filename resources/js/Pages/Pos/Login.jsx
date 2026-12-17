@@ -49,11 +49,12 @@ function CredentialStep({ errors }) {
                 </p>
             </div>
             <div className="flex flex-col gap-2">
-                <Label htmlFor="username">Username</Label>
+                <Label htmlFor="username">Username atau Email</Label>
                 <Input
                     id="username"
                     value={data.username}
                     onChange={(e) => setData('username', e.target.value)}
+                    autoComplete="username"
                     autoFocus
                 />
             </div>

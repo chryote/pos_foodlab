@@ -13,10 +13,10 @@ use Illuminate\Support\Str;
  */
 class ReviewBypass
 {
-    /** Login terbuka masa review (tanpa token perangkat di URL) — lihat config/review.php `open_login`. */
+    /** @deprecated Device-provisioning is deprecated; login pages are always accessible without device tokens. */
     public static function openLogin(): bool
     {
-        return (bool) config('review.open_login') && ! app()->isProduction();
+        return true;
     }
 
     public static function allows(?User $user): bool

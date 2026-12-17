@@ -5,8 +5,8 @@ namespace Tests\Feature;
 use App\Models\Company;
 use App\Models\DeliveryInvoice;
 use App\Models\DeliveryInvoiceItem;
-use App\Models\DeviceProvisioning;
 use App\Models\Ingredient;
+use App\Models\Order;
 use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\ProductCategory;
@@ -20,6 +20,8 @@ use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\PurchaseOrderService;
 use App\Services\Scm\ShipmentService;
+use App\Services\Scm\WarehouseStockService;
+use App\Support\QcChecklist;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use RuntimeException;
 use Tests\TestCase;
@@ -34,7 +36,9 @@ class ScmAndMultiOutletTest extends TestCase
     use RefreshDatabase;
 
     private Company $penjualan;
+
     private Company $produksi;
+
     private User $spv;
 
     protected function setUp(): void
@@ -90,7 +94,7 @@ class ScmAndMultiOutletTest extends TestCase
         $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'gram']);
         [, $packing] = $this->poReadyToPack($outlet, $ing, 100);
         // stok gudang "hilang" setelah batch selesai (opname, dikonfirmasi) → mengemas harus gagal & dibatalkan seluruhnya
-        app(\App\Services\Scm\WarehouseStockService::class)->adjust($ing, 20, 'stock_opname', null, $this->spv, null, true);
+        app(WarehouseStockService::class)->adjust($ing, 20, 'stock_opname', null, $this->spv, null, true);
 
         $this->expectException(RuntimeException::class);
 
@@ -110,7 +114,7 @@ class ScmAndMultiOutletTest extends TestCase
         [$po, $packing] = $this->poReadyToPack($outlet, $ing, 500);
 
         app(PackingOrderService::class)->pack($packing, [['ingredient_id' => $ing->id, 'qty_dikemas' => 500]]);
-        app(PackingOrderService::class)->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], \App\Support\QcChecklist::allChecked());
+        app(PackingOrderService::class)->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], QcChecklist::allChecked());
         $this->assertSame('dikemas', $po->fresh()->status);
 
         $shipment = app(ShipmentService::class)->dispatch($packing->fresh(), $this->spv, 'JNE');
@@ -133,17 +137,16 @@ class ScmAndMultiOutletTest extends TestCase
         $outlet = $this->makeOutlet($name);
         $kasir = User::create(['name' => 'Kasir '.$name, 'username' => 'k'.$outlet->id, 'password' => 'secret']);
         UserOutletRole::create(['user_id' => $kasir->id, 'outlet_id' => $outlet->id, 'role' => 'kasir', 'is_active' => true]);
-        DeviceProvisioning::create(['outlet_id' => $outlet->id, 'device_token' => 'tok-'.$outlet->id, 'provisioned_by' => $kasir->id, 'provisioned_at' => now(), 'status' => 'aktif']);
         Shift::create(['outlet_id' => $outlet->id, 'kasir_id' => $kasir->id, 'modal_awal' => 100000, 'opened_at' => now(), 'status' => 'berjalan']);
 
-        return [$outlet, $kasir, 'tok-'.$outlet->id];
+        return [$outlet, $kasir];
     }
 
-    private function sell(User $kasir, string $token)
+    private function sell(User $kasir, array $session = [])
     {
         $product = Product::first();
 
-        return $this->actingAs($kasir)->post('/pos/orders?device_token='.$token, [
+        return $this->actingAs($kasir)->withSession($session)->post('/pos/orders', [
             'items' => [['product_id' => $product->id, 'qty' => 1]],
             'payment_method' => 'tunai',
             'tunai_dibayar' => 50000,
@@ -159,44 +162,42 @@ class ScmAndMultiOutletTest extends TestCase
     public function test_two_outlets_can_sell_on_same_day_without_invoice_no_collision(): void
     {
         $this->seedProduct();
-        [$o1, $k1, $t1] = $this->outletWithKasirAndShift('A');
-        [$o2, $k2, $t2] = $this->outletWithKasirAndShift('B');
+        [$o1, $k1] = $this->outletWithKasirAndShift('A');
+        [$o2, $k2] = $this->outletWithKasirAndShift('B');
 
-        $this->sell($k1, $t1)->assertSessionHasNoErrors();
-        $this->sell($k2, $t2)->assertSessionHasNoErrors(); // dulu: unique violation orders.invoice_no
+        $this->sell($k1, ['pos_outlet_id' => $o1->id])->assertSessionHasNoErrors();
+        $this->sell($k2, ['pos_outlet_id' => $o2->id])->assertSessionHasNoErrors(); // dulu: unique violation orders.invoice_no
 
         $this->assertDatabaseCount('orders', 2);
-        $this->assertSame(2, \App\Models\Order::distinct('invoice_no')->count('invoice_no'));
+        $this->assertSame(2, Order::distinct('invoice_no')->count('invoice_no'));
         $this->assertDatabaseHas('orders', ['outlet_id' => $o1->id, 'queue_no' => 1]);
         $this->assertDatabaseHas('orders', ['outlet_id' => $o2->id, 'queue_no' => 1]);
     }
 
-    public function test_order_is_recorded_in_the_outlet_of_the_device_not_the_first_outlet(): void
+    public function test_order_is_recorded_in_the_kasirs_outlet_not_the_first_outlet(): void
     {
         $this->seedProduct();
         $this->outletWithKasirAndShift('A');
-        [$o2, $k2, $t2] = $this->outletWithKasirAndShift('B');
+        [$o2, $k2] = $this->outletWithKasirAndShift('B');
 
-        $this->sell($k2, $t2);
+        $this->sell($k2);
 
         $this->assertDatabaseHas('orders', ['outlet_id' => $o2->id, 'kasir_id' => $k2->id]);
     }
 
-    public function test_kasir_session_from_another_outlet_is_ended_on_wrong_device(): void
+    public function test_kasir_session_is_ended_when_session_outlet_does_not_match_kasir_role(): void
     {
         $this->seedProduct();
         [, $k1] = $this->outletWithKasirAndShift('A');
-        [, , $t2] = $this->outletWithKasirAndShift('B');
+        [$o2] = $this->outletWithKasirAndShift('B');
 
-        $this->sell($k1, $t2)->assertRedirect(route('pos.login'));
+        $this->sell($k1, ['pos_outlet_id' => $o2->id])->assertRedirect(route('pos.login'));
         $this->assertDatabaseCount('orders', 0);
         $this->assertGuest();
     }
 
-    public function test_company_device_token_cannot_open_pos(): void
+    public function test_pos_login_page_opens_directly_without_device_token(): void
     {
-        DeviceProvisioning::create(['company_id' => $this->penjualan->id, 'device_token' => 'company-tok', 'provisioned_by' => $this->spv->id, 'provisioned_at' => now(), 'status' => 'aktif']);
-
-        $this->get('/pos/login?device_token=company-tok')->assertNotFound();
+        $this->get('/pos/login')->assertOk();
     }
 }

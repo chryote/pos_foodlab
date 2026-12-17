@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Outlet;
 use App\Services\Pos\SpvPanelData;
+use App\Support\Changelog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Middleware;
@@ -41,7 +42,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             // Daftar "Yang Baru" untuk tombol kiri bawah layar kasir (hanya rute POS; lihat App\Support\Changelog).
-            'changelog' => fn () => $request->routeIs('pos.*') ? \App\Support\Changelog::for('pos') : [],
+            'changelog' => fn () => $request->routeIs('pos.*') ? Changelog::for('pos') : [],
             'flash' => [
                 'success' => fn () => $request->session()->get('success'),
                 'receipt' => fn () => $request->session()->get('receipt'),
@@ -52,9 +53,7 @@ class HandleInertiaRequests extends Middleware
                 'pendingFace' => fn () => $request->session()->has('spv_session.user_id')
                     && ! $request->session()->get('spv_session.active'),
                 'panel' => fn () => $request->session()->get('spv_session.active')
-                    ? app(SpvPanelData::class)->build(
-                        Outlet::find($request->attributes->get('device_outlet_id')) ?? Outlet::firstOrFail()
-                    )
+                    ? app(SpvPanelData::class)->build(Outlet::resolveForPos($request))
                     : null,
             ],
             // Dipakai Sidebar back-office (Staff/SDM/KEU/DSH) — di-share global
