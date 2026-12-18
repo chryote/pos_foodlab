@@ -2,20 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\Dashboard;
 use App\Filament\Widgets\KasRecapWidget;
 use App\Filament\Widgets\OutletComparisonChart;
 use App\Filament\Widgets\PackingQueueWidget;
 use App\Filament\Widgets\PeakHoursChart;
 use App\Filament\Widgets\PeriodKpiWidget;
-use App\Filament\Widgets\QuickActionsWidget;
-use App\Filament\Widgets\SalesTrendChart;
-use App\Filament\Widgets\TopProductsChart;
 use App\Filament\Widgets\ProductionQueueWidget;
 use App\Filament\Widgets\ProductionTargetWidget;
+use App\Filament\Widgets\QuickActionsWidget;
 use App\Filament\Widgets\RegionApprovalWidget;
 use App\Filament\Widgets\SalesTodayWidget;
+use App\Filament\Widgets\SalesTrendChart;
 use App\Filament\Widgets\ScmPipelineWidget;
 use App\Filament\Widgets\ShippingQueueWidget;
+use App\Filament\Widgets\TopProductsChart;
 use App\Filament\Widgets\WarehouseStockWidget;
 use App\Filament\Widgets\WeatherVsRevenueWidget;
 use App\Models\Company;
@@ -24,8 +25,11 @@ use App\Models\Outlet;
 use App\Models\ProductionSetting;
 use App\Models\User;
 use App\Services\Dsh\ScmInsightsService;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -37,7 +41,9 @@ class RoleDashboardTest extends TestCase
     use RefreshDatabase;
 
     private Company $holding;
+
     private Company $produksi;
+
     private Company $penjualan;
 
     protected function setUp(): void
@@ -82,8 +88,7 @@ class RoleDashboardTest extends TestCase
         ];
     }
 
-    /** @dataProvider visibilityMatrix */
-    #[\PHPUnit\Framework\Attributes\DataProvider('visibilityMatrix')]
+    #[DataProvider('visibilityMatrix')]
     public function test_each_role_sees_exactly_its_own_widgets(string $role, array $expected): void
     {
         $all = [
@@ -103,17 +108,17 @@ class RoleDashboardTest extends TestCase
 
     public function test_filter_form_is_rendered_only_for_management_so_spv_dashboards_have_no_blank_gap(): void
     {
-        \Filament\Facades\Filament::setCurrentPanel('admin');
+        Filament::setCurrentPanel('admin');
 
         // SPV: tidak ada wadah filter sama sekali (dulu tetap dirender kosong → dasbor turun ±24 px).
         $this->actingAs($this->userWithRole('spv_produksi', $this->produksi));
-        \Livewire\Livewire::test(\App\Filament\Pages\Dashboard::class)
+        Livewire::test(Dashboard::class)
             ->assertDontSee('Semua outlet')
             ->assertDontSee('30 hari terakhir');
 
         // Manajemen: filter periode & outlet tampil.
         $this->actingAs($this->userWithRole('admin_pusat'));
-        \Livewire\Livewire::test(\App\Filament\Pages\Dashboard::class)
+        Livewire::test(Dashboard::class)
             ->assertSee('Semua outlet')
             ->assertSee('30 hari terakhir');
     }

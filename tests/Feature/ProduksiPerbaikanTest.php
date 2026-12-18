@@ -13,8 +13,12 @@ use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Outlet;
 use App\Models\PackingOrder;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Models\ProductIngredient;
 use App\Models\ProductionBatch;
 use App\Models\PurchaseOrder;
+use App\Models\ReturnRequest;
 use App\Models\User;
 use App\Models\WarehouseStock;
 use App\Models\WarehouseStockLot;
@@ -23,6 +27,8 @@ use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\ReturnRequestService;
 use App\Services\Scm\WarehouseLotService;
 use App\Services\Scm\WarehouseStockService;
+use Database\Seeders\DevelopmentSeeder;
+use Database\Seeders\ItemMasterSeeder;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -40,8 +46,11 @@ class ProduksiPerbaikanTest extends TestCase
     use RefreshDatabase;
 
     private Company $produksi;
+
     private Outlet $outlet;
+
     private User $spv;
+
     private Ingredient $milk;
 
     protected function setUp(): void
@@ -216,7 +225,7 @@ class ProduksiPerbaikanTest extends TestCase
         $this->expectFailure(fn () => $this->claim($kasir, $invoice, 200), 'sudah diklaim di retur lain');   // 300 + 200 > 480
         $this->claim($kasir, $invoice, 180);                                                                    // pas 480
 
-        $this->assertSame(2, \App\Models\ReturnRequest::count());
+        $this->assertSame(2, ReturnRequest::count());
         $this->expectFailure(fn () => $this->claim($kasir, $invoice, 1), 'sudah diklaim di retur lain');
     }
 
@@ -439,7 +448,7 @@ class ProduksiPerbaikanTest extends TestCase
 
             $code = array_combine($header, $row)['item_code'];
 
-            if (empty(\Database\Seeders\ItemMasterSeeder::COST[$code])) {
+            if (empty(ItemMasterSeeder::COST[$code])) {
                 $missing[] = $code;
             }
         }
@@ -450,14 +459,14 @@ class ProduksiPerbaikanTest extends TestCase
 
     public function test_seeding_the_master_sets_cost_and_transfer_price_but_never_overwrites_admin_edits(): void
     {
-        $this->seed(\Database\Seeders\ItemMasterSeeder::class);
+        $this->seed(ItemMasterSeeder::class);
 
         $latte = Ingredient::where('code', 'RM-MIX-001')->firstOrFail();
         $this->assertEquals(150, $latte->cost_per_unit);
         $this->assertEquals(180, $latte->transfer_price);                                                       // biaya x 1,2
 
         $latte->update(['cost_per_unit' => 200, 'transfer_price' => 260]);                                      // koreksi admin
-        $this->seed(\Database\Seeders\ItemMasterSeeder::class);
+        $this->seed(ItemMasterSeeder::class);
 
         $this->assertEquals(200, $latte->fresh()->cost_per_unit);
         $this->assertEquals(260, $latte->fresh()->transfer_price);
@@ -465,7 +474,7 @@ class ProduksiPerbaikanTest extends TestCase
 
     public function test_the_cost_migration_only_fills_items_that_are_still_zero(): void
     {
-        $this->seed(\Database\Seeders\ItemMasterSeeder::class);
+        $this->seed(ItemMasterSeeder::class);
         Ingredient::where('code', 'RM-MIX-001')->update(['cost_per_unit' => 0, 'transfer_price' => 0]);          // belum diisi
         Ingredient::where('code', 'RM-MIX-002')->update(['cost_per_unit' => 999, 'transfer_price' => 1200]);     // sudah diisi admin
 
@@ -479,12 +488,28 @@ class ProduksiPerbaikanTest extends TestCase
 
     public function test_dummy_rebuild_keeps_master_items_and_recipes(): void
     {
-        $tables = (new \ReflectionClassConstant(\App\Console\Commands\RebuildDummyData::class, 'TABLES'))->getValue();
+        $category = ProductCategory::create(['name' => 'Kopi']);
+        $product = Product::create([
+            'category_id' => $category->id,
+            'name' => 'Kopi Susu',
+            'price' => 10000,
+            'is_active' => true,
+        ]);
+        $recipe = ProductIngredient::create([
+            'product_id' => $product->id,
+            'ingredient_id' => $this->milk->id,
+            'qty_per_unit' => 20,
+        ]);
+        $purchaseOrder = $this->po(10);
 
-        $this->assertNotContains('ingredients', $tables);
-        $this->assertNotContains('product_ingredients', $tables);
-        $this->assertContains('warehouse_stock_lots', $tables);                                                 // stok & transaksi tetap dibangun ulang
-        $this->assertContains('purchase_orders', $tables);
-        $this->assertContains('receiving_claims', $tables);                                                     // tagihan yatim memblokir tagihan baru
+        app(DevelopmentSeeder::class)->resetDummyState();
+
+        $this->assertDatabaseHas('ingredients', ['id' => $this->milk->id]);
+        $this->assertDatabaseHas('product_ingredients', [
+            'id' => $recipe->id,
+            'product_id' => $product->id,
+            'ingredient_id' => $this->milk->id,
+        ]);
+        $this->assertDatabaseMissing('purchase_orders', ['id' => $purchaseOrder->id]);
     }
 }

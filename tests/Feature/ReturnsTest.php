@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Models\WarehouseStock;
 use App\Models\WarehouseStockLot;
+use App\Services\Dsh\ProductionReportService;
 use App\Services\Dsh\TaskInboxService;
 use App\Services\Scm\ReturnRequestService;
 use Filament\Actions\Testing\TestAction;
@@ -34,13 +35,21 @@ class ReturnsTest extends TestCase
     use RefreshDatabase;
 
     private Company $penjualan;
+
     private Company $produksi;
+
     private Outlet $outlet;
+
     private User $kasir;
+
     private User $regional;
+
     private User $spvProduksi;
+
     private User $spvPengiriman;
+
     private Ingredient $milk;
+
     private Ingredient $cup;
 
     protected function setUp(): void
@@ -87,13 +96,13 @@ class ReturnsTest extends TestCase
         return (float) IngredientStock::where('outlet_id', $this->outlet->id)->where('ingredient_id', $i->id)->value('current_stock');
     }
 
-    private function damaged(array $items = null, array $photos = ['returns/a.png']): ReturnRequest
+    private function damaged(?array $items = null, array $photos = ['returns/a.png']): ReturnRequest
     {
         return $this->svc()->submit($this->outlet, $this->kasir, 'barang_rusak', null, 'Kardus basah',
             $items ?? [['ingredient_id' => $this->milk->id, 'qty' => 100, 'reason' => 'kemasan_bocor'], ['ingredient_id' => $this->cup->id, 'qty' => 20, 'reason' => 'rusak']], $photos);
     }
 
-    private function surplus(array $items = null): ReturnRequest
+    private function surplus(?array $items = null): ReturnRequest
     {
         return $this->svc()->submit($this->outlet, $this->kasir, 'kelebihan_stok', null, null,
             $items ?? [['ingredient_id' => $this->milk->id, 'qty' => 300, 'reason' => null], ['ingredient_id' => $this->cup->id, 'qty' => 50, 'reason' => null]]);
@@ -365,8 +374,8 @@ class ReturnsTest extends TestCase
             [['qty_layak' => 10, 'expiry_date' => now()->addDays(10)->toDateString()], ['qty_layak' => 5]],
         ));
 
-        [$from, $to] = \App\Services\Dsh\ProductionReportService::range('7_hari');
-        $k = app(\App\Services\Dsh\ProductionReportService::class)->build($from, $to)['kpi'];
+        [$from, $to] = ProductionReportService::range('7_hari');
+        $k = app(ProductionReportService::class)->build($from, $to)['kpi'];
 
         $this->assertSame(4, $k['returRusak']);
         $this->assertSame(1, $k['returGanti']);
