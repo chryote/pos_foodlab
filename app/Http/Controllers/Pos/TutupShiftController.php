@@ -13,8 +13,8 @@ use Inertia\Inertia;
 
 class TutupShiftController extends Controller
 {
-    use ResolvesCurrentOutlet;
     use ComputesShiftSummary;
+    use ResolvesCurrentOutlet;
 
     public function index()
     {
@@ -39,6 +39,7 @@ class TutupShiftController extends Controller
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name],
             'closingStockDone' => $closingStockDone,
             'shift' => $this->shiftSummary($shift),
+            'printerDefault' => in_array(config('pos.printer_default'), ['preview', 'bluetooth', 'usb', 'browser'], true) ? config('pos.printer_default') : 'preview',
         ]);
     }
 
