@@ -29,7 +29,7 @@ Aplikasi tidak menyimpan berkas unggahan penting di dalam paket: foto bukti dibu
 - **Database:** MySQL 8 / MariaDB 11. **Wajib MySQL/MariaDB** — migrasi memakai SQL khusus MySQL, sqlite tidak bisa.
 - **Antrean/cache/sesi:** `QUEUE_CONNECTION=database`, `CACHE_STORE=database`, `SESSION_DRIVER=file`.
 - **Zona waktu:** Asia/Jakarta (`APP_TIMEZONE` dan `DB_TIMEZONE=+07:00`) — jangan diubah, batas "hari ini" dan antrean bergantung padanya.
-- **Tes:** 483 test (`php artisan test`), memakai DB MySQL terpisah `erpkopibooth_test` (lihat `phpunit.xml`). Jangan arahkan `RefreshDatabase` ke DB kerja.
+- **Tes:** 495 test case terdeteksi (`php artisan test`); 51 file Feature dan 1 file Unit (saat ini masih tes contoh). Menggunakan DB MySQL terpisah `erpkopibooth_test` (lihat `phpunit.xml`). Jangan arahkan `RefreshDatabase` ke DB kerja.
 
 ## 3. Menjalankan di komputer developer (ringkas)
 
@@ -112,14 +112,19 @@ Alamat penting: `/` (Ringkasan Modul — kartu per peran/outlet), `/staff/login`
 
 ## 10. Status pekerjaan dan item terbuka (per 4 Des 2026)
 
-**Selesai** (rincian di `CHANGELOG.md` dan `docs/Rekap_Progress_2026-10-0*.md`): modul POS kasir, SCM (Produksi/Packing/Pengiriman/Penerimaan/Retur/Tagihan Selisih), kas dan pengeluaran, gaji, laporan, dasbor per peran, akun pengguna, log aktivitas, "Yang Baru" + "Tunjukkan", pratinjau struk, foto privat, `data:kosongkan-transaksi`, efek pindai wajah (rilis terakhir 10 Okt 2026).
+**Fitur yang sudah diimplementasikan** (rincian di `CHANGELOG.md` dan `docs/CATATAN-TEKNIS.md`):
+- **POS outlet:** login kasir/SPV, penjualan tunai dan kupon, resep dan pengurangan stok, antrean + layar TV, pratinjau/cetak struk, shift, closing stock, pengeluaran/pembelian bahan, penerimaan barang, retur.
+- **Rantai pasok:** PO dan approval Regional, produksi per batch dan stok lot/FEFO, packing + QC/foto/kemas ulang, pengiriman + bukti/kendala, invoice penerimaan + pemeriksaan selisih/tagihan.
+- **Keuangan & SDM:** kas/setoran dan rekonsiliasi, payroll, laporan penjualan/produksi/pengiriman/region/keuangan, konsolidasi antar-PT.
+- **Admin & operasional:** dasbor berbasis peran, akun/role, device provisioning, task inbox/SLA, log aktivitas, feedback, ekspor Excel/CSV, PDF, foto bukti privat, pembersihan transaksi dummy.
+- **Lintas modul:** verifikasi wajah, pembatasan sesi/login, fasilitas review, PWA/static asset caching, "Yang Baru" + "Tunjukkan".
 
-**Masih terbuka:**
-- Uji cabang yang belum diuji: Musnahkan (BA Pemusnahan), Retur Kelebihan Stok, Retur Kredit.
-- Perbaiki seeder instalasi baru (bagian 7 butir 1).
-- Hosting dan domain produksi; model printer klien; item printer/WhatsApp/menu final yang menunggu klien (lihat `docs/Rekap_Progress_*`).
-- Pertanyaan/asumsi untuk klien: `docs/Asumsi_Sementara.md`.
-- Belum ada: kolom "kardus diterima" di invoice outlet, alur sanggah PT atas tagihan selisih, jurnal piutang/utang antar-PT (hanya pencatatan).
+**Yang perlu dilanjutkan, diprioritaskan:**
+1. **Validasi data bisnis dengan klien:** resep final, harga/biaya serah, masa simpan, kemasan, target dan SLA masih memakai asumsi di `docs/Asumsi_Sementara.md`.
+2. **Tutup blocker instalasi/go-live:** perbaiki fresh-install seeder; tentukan hosting/domain; siapkan password dan device provisioning produksi, enrollment wajah, scheduler, backup DB + `storage/`, serta matikan flag review dan akun uji.
+3. **Uji alur yang belum terverifikasi end-to-end:** Musnahkan/BA Pemusnahan, Retur Kelebihan Stok, dan Retur Kredit.
+4. **Tentukan kebutuhan bisnis yang masih terbuka:** jumlah kardus diterima di invoice; mekanisme sanggah tagihan selisih; jurnal piutang/utang antar-PT; apakah kelebihan penerimaan besar butuh approval.
+5. **Konfirmasi integrasi/perangkat dan kapasitas:** uji model printer fisik; keputusan QRIS/VA, pengiriman kupon/laporan WhatsApp, QR/barcode paket, mode offline dan uji volume besar. Ini belum atau belum sepenuhnya aktif; service worker hanya menyimpan aset statis.
 
 ## 11. Dokumen yang ada di dalam kode sumber
 
