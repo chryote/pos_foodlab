@@ -35,7 +35,7 @@ import { Label } from '@/components/ui/label';
 import HeaderClock from '@/components/Pos/HeaderClock';
 import PrinterSettings from '@/components/Pos/PrinterSettings';
 import StrukPaper from '@/components/Pos/StrukPaper';
-import { loadPrinterSettings, printReceipt } from '@/lib/printer';
+import { loadPrinterSettings, openCashDrawer, printReceipt, restoreUsbPrinter } from '@/lib/printer';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
 function fmt(n) {
@@ -81,7 +81,7 @@ function BukaShiftDialog() {
 
     return (
         <Dialog open onOpenChange={() => {}}>
-            <DialogContent showCloseButton={false}>
+            <DialogContent showCloseButton={false} className={!preview ? 'sm:max-w-md' : undefined}>
                 <DialogHeader>
                     <DialogTitle>Buka Shift</DialogTitle>
                     <DialogDescription>Masukkan modal kas awal untuk memulai shift.</DialogDescription>
@@ -332,6 +332,19 @@ function ReceiptDialog({ receipt, outletName, printerDefault, onNewTransaction, 
         }
     }
 
+    async function doOpenDrawer() {
+        setPrinting(true);
+        setPrintError(null);
+        try {
+            await openCashDrawer(settings);
+            toast.success('Perintah buka laci dikirim.');
+        } catch (e) {
+            if (e?.name !== 'NotFoundError') setPrintError(e?.message || 'Gagal membuka laci kas.');
+        } finally {
+            setPrinting(false);
+        }
+    }
+
     function skipPrint() {
         // Printer rusak/habis kertas: boleh lanjut, tetapi tercatat di log agar bisa ditinjau Pusat.
         router.post(route('pos.print-skip'), { invoice_no: receipt.invoiceNo, reason: printError ?? '' }, { preserveScroll: true, preserveState: true, only: [] });
@@ -341,7 +354,7 @@ function ReceiptDialog({ receipt, outletName, printerDefault, onNewTransaction, 
     return (
         <>
         <Dialog open onOpenChange={() => {}}>
-            <DialogContent showCloseButton={false}>
+            <DialogContent showCloseButton={false} className={!preview ? 'sm:max-w-md' : undefined}>
                 <DialogHeader>
                     <DialogTitle>Pembayaran Berhasil</DialogTitle>
                     <DialogDescription>{receipt.invoiceNo}</DialogDescription>
@@ -421,17 +434,23 @@ function ReceiptDialog({ receipt, outletName, printerDefault, onNewTransaction, 
                 {!preview && !printed && !printError && (
                     <p className="text-[13px] text-muted-foreground">Cetak struk dulu sebelum transaksi baru.</p>
                 )}
-                <DialogFooter>
+                <DialogFooter className={!preview ? 'flex-wrap' : undefined}>
                     {preview ? (
                         <Button variant="outline" data-testid="lihat-struk" onClick={() => setShowPreview(true)}>
                             <PrinterIcon className="size-4" />
                             Lihat Struk
                         </Button>
                     ) : (
-                        <Button variant="outline" disabled={printing} onClick={doPrint}>
-                            <PrinterIcon className="size-4" />
-                            {printing ? 'Mencetak…' : printed ? 'Cetak Ulang' : 'Cetak Struk'}
-                        </Button>
+                        <>
+                            <Button variant="outline" disabled={printing} onClick={doOpenDrawer}>
+                                <BanknoteIcon className="size-4" />
+                                Buka Laci
+                            </Button>
+                            <Button variant="outline" disabled={printing} onClick={doPrint}>
+                                <PrinterIcon className="size-4" />
+                                {printing ? 'Mencetak…' : printed ? 'Cetak Ulang' : 'Cetak Struk'}
+                            </Button>
+                        </>
                     )}
                     <Button disabled={!preview && !printed} onClick={onNewTransaction}>
                         Transaksi Baru
@@ -517,6 +536,27 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     const [processing, setProcessing] = useState(false);
     const [printerOpen, setPrinterOpen] = useState(false);
     const [flashId, setFlashId] = useState(null);   // baris keranjang yang baru bertambah (disorot sebentar, pengganti toast)
+
+    // Pulihkan izin printer USB yang sebelumnya sudah dipilih di perangkat ini.
+    useEffect(() => {
+        restoreUsbPrinter();
+    }, []);
+
+    async function handleOpenDrawer() {
+        const settings = loadPrinterSettings(printerDefault);
+        if (settings.mode === 'preview') {
+            toast.error('Hubungkan printer di Pengaturan Printer terlebih dahulu.');
+            setPrinterOpen(true);
+
+            return;
+        }
+        try {
+            await openCashDrawer(settings);
+            toast.success('Perintah buka laci dikirim.');
+        } catch (e) {
+            if (e?.name !== 'NotFoundError') toast.error(e?.message || 'Gagal membuka laci kas.');
+        }
+    }
 
     // Keputusan SPV atas permintaan pembatalan dan jumlah antrian (dari perangkat lain di outlet yang sama) datang
     // kapan saja: perbarui lencana tombol Antrian secara berkala.
@@ -700,6 +740,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                     </Button>
                     <MoreMenu
                         items={[
+                            { label: 'Buka Laci Kas', icon: BanknoteIcon, onSelect: handleOpenDrawer },
                             { label: 'Pengaturan Printer', icon: SettingsIcon, onSelect: () => setPrinterOpen(true) },
                             { label: 'Keluar', icon: LogOutIcon, danger: true, onSelect: () => router.post(route('pos.logout')) },
                         ]}

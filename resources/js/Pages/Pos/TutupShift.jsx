@@ -1,20 +1,40 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
-import { ArrowLeftIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon } from 'lucide-react';
+import { toast } from 'sonner';
+import { ArrowLeftIcon, BanknoteIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { loadPrinterSettings, openCashDrawer, restoreUsbPrinter } from '@/lib/printer';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
 function fmt(n) {
     return 'Rp' + Math.round(n).toLocaleString('id-ID');
 }
 
-export default function TutupShift({ outlet, closingStockDone, shift }) {
+export default function TutupShift({ outlet, closingStockDone, shift, printerDefault = 'preview' }) {
     const { props } = usePage();
     const [fisik, setFisik] = useState('');
     const [processing, setProcessing] = useState(false);
+    const [drawerBusy, setDrawerBusy] = useState(false);
+    const printerSettings = loadPrinterSettings(printerDefault);
+
+    useEffect(() => {
+        restoreUsbPrinter();
+    }, []);
+
+    async function handleOpenDrawer() {
+        setDrawerBusy(true);
+        try {
+            await openCashDrawer(printerSettings);
+            toast.success('Perintah buka laci dikirim.');
+        } catch (e) {
+            if (e?.name !== 'NotFoundError') toast.error(e?.message || 'Gagal membuka laci kas.');
+        } finally {
+            setDrawerBusy(false);
+        }
+    }
 
     const alreadyClosed = shift.status === 'ditutup';
     const fisikNum = fisik === '' ? null : Number(fisik);
@@ -146,7 +166,15 @@ export default function TutupShift({ outlet, closingStockDone, shift }) {
                             <div className="w-full md:w-80">
                                 <Card>
                                     <CardContent className="flex flex-col gap-3 pt-4">
-                                        <div className="text-base font-semibold">Serah Terima Kas Tunai</div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="text-base font-semibold">Serah Terima Kas Tunai</div>
+                                            {printerSettings.mode !== 'preview' && (
+                                                <Button size="sm" variant="outline" disabled={drawerBusy} onClick={handleOpenDrawer}>
+                                                    <BanknoteIcon className="size-4" />
+                                                    Buka Laci
+                                                </Button>
+                                            )}
+                                        </div>
                                         <div className="flex justify-between text-sm">
                                             <span className="text-muted-foreground">Modal awal</span>
                                             <span className="font-semibold">{fmt(shift.modalAwal)}</span>

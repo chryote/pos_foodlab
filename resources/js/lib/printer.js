@@ -9,6 +9,7 @@
  */
 
 const SETTINGS_KEY = 'pos.printer';
+const USB_DEVICE_KEY = 'pos.printer.usb';
 
 export const PRINTER_MODES = {
     preview: 'Pratinjau di layar (tanpa printer)',
@@ -37,9 +38,11 @@ export function loadPrinterSettings(defaultMode = 'preview') {
         return {
             mode: chosen ? raw.mode : fallback,
             width: [58, 80].includes(Number(raw.width)) ? Number(raw.width) : 58,
+            cashDrawer: raw.cashDrawer !== false,
+            drawerPin: [0, 1].includes(Number(raw.drawerPin)) ? Number(raw.drawerPin) : 0,
         };
     } catch {
-        return { mode: fallback, width: 58 };
+        return { mode: fallback, width: 58, cashDrawer: true, drawerPin: 0 };
     }
 }
 
@@ -137,8 +140,13 @@ export function receiptLines(receipt, outletName, cols) {
     return rows;
 }
 
+/** Perintah ESC/POS buka laci kas (RJ11): ESC p m t1 t2 (m: 0 = pin 2, 1 = pin 5; pulsa ~50ms). */
+export function buildCashDrawerKick(pin = 0) {
+    return new Uint8Array([ESC, 0x70, pin === 1 ? 1 : 0, 0x19, 0xfa]);
+}
+
 /** Byte ESC/POS untuk struk. */
-export function buildEscPos(receipt, outletName, width = 58) {
+export function buildEscPos(receipt, outletName, width = 58, { openDrawer = false, drawerPin = 0 } = {}) {
     const cols = width === 80 ? 48 : 32;
     const bytes = [ESC, 0x40]; // inisialisasi
     const push = (...b) => bytes.push(...b);
@@ -157,6 +165,9 @@ export function buildEscPos(receipt, outletName, width = 58) {
     push(ESC, 0x45, 0, GS, 0x21, 0x00, ESC, 0x61, 0);
     push(LF, LF, LF); // tarik kertas
     push(GS, 0x56, 0x42, 0x00); // potong (diabaikan printer tanpa pemotong)
+    if (openDrawer) {
+        push(...buildCashDrawerKick(drawerPin));
+    }
 
     return new Uint8Array(bytes);
 }
@@ -216,12 +227,58 @@ async function btWrite(data) {
 let usbDevice = null;
 let usbEndpoint = null;
 
+function saveUsbDeviceInfo(device) {
+    if (!device) return;
+    try {
+        localStorage.setItem(
+            USB_DEVICE_KEY,
+            JSON.stringify({
+                vendorId: device.vendorId,
+                productId: device.productId,
+                serialNumber: device.serialNumber ?? null,
+            })
+        );
+    } catch {
+        /* abaikan bila localStorage diblokir */
+    }
+}
+
+/** Pulihkan izin perangkat USB yang sebelumnya sudah dipilih di perangkat ini (tanpa popup baru). */
+export async function restoreUsbPrinter() {
+    if (usbDevice) return usbDevice.productName || 'Printer USB';
+    if (typeof navigator === 'undefined' || !navigator.usb?.getDevices) return null;
+
+    try {
+        const saved = JSON.parse(localStorage.getItem(USB_DEVICE_KEY) || 'null');
+        if (!saved?.vendorId || !saved?.productId) return null;
+
+        const devices = await navigator.usb.getDevices();
+        const match = devices.find(
+            (d) =>
+                d.vendorId === saved.vendorId &&
+                d.productId === saved.productId &&
+                (!saved.serialNumber || d.serialNumber === saved.serialNumber)
+        );
+        if (!match) return null;
+
+        usbDevice = match;
+        return usbDevice.productName || 'Printer USB';
+    } catch {
+        return null;
+    }
+}
+
 async function usbConnect(forcePick = false) {
     if (usbDevice && usbDevice.opened && usbEndpoint && !forcePick) return;
+
+    if (!usbDevice && !forcePick) {
+        await restoreUsbPrinter();
+    }
 
     if (!usbDevice || forcePick) {
         usbDevice = await navigator.usb.requestDevice({ filters: [] });
         usbEndpoint = null;
+        saveUsbDeviceInfo(usbDevice);
     }
 
     if (!usbDevice.opened) await usbDevice.open();
@@ -230,7 +287,14 @@ async function usbConnect(forcePick = false) {
     for (const iface of usbDevice.configuration.interfaces) {
         const alt = iface.alternates.find((a) => a.endpoints.some((e) => e.direction === 'out' && e.type === 'bulk'));
         if (alt) {
-            await usbDevice.claimInterface(iface.interfaceNumber);
+            try {
+                await usbDevice.claimInterface(iface.interfaceNumber);
+            } catch (e) {
+                if (e?.name === 'NetworkError' || e?.name === 'SecurityError') {
+                    throw new Error('Port USB sedang dipakai driver printer sistem. Gunakan mode "Dialog cetak peramban" untuk mencetak lewat driver USB tersebut.');
+                }
+                throw e;
+            }
             usbEndpoint = alt.endpoints.find((e) => e.direction === 'out' && e.type === 'bulk').endpointNumber;
             return;
         }
@@ -249,16 +313,8 @@ async function usbWrite(data) {
 
 // ---------------------------------------------------------------- Dialog cetak peramban
 
-function browserPrint(receipt, outletName, width) {
+function printHtmlViaIframe(html) {
     return new Promise((resolve, reject) => {
-        const cols = width === 80 ? 48 : 32;
-        const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-        const body = receiptLines(receipt, outletName, cols)
-            .map((r) => `<div style="text-align:${r.align ?? 'left'};font-weight:${r.bold ? 700 : 400};font-size:${r.big ? '1.3em' : '1em'}">${esc(r.text) || '&nbsp;'}</div>`)
-            .join('');
-        const html = `<!doctype html><html><head><meta charset="utf-8"><title>Struk ${esc(receipt.invoiceNo)}</title>
-<style>@page{size:${width}mm auto;margin:2mm}body{margin:0;width:${width - 4}mm;font-family:'Courier New',monospace;font-size:11px;line-height:1.25;white-space:pre}</style></head><body>${body}</body></html>`;
-
         const frame = document.createElement('iframe');
         frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
         document.body.appendChild(frame);
@@ -281,6 +337,30 @@ function browserPrint(receipt, outletName, width) {
         };
         frame.srcdoc = html;
     });
+}
+
+function browserPrint(receipt, outletName, width) {
+    const cols = width === 80 ? 48 : 32;
+    const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const body = receiptLines(receipt, outletName, cols)
+        .map((r) => `<div style="text-align:${r.align ?? 'left'};font-weight:${r.bold ? 700 : 400};font-size:${r.big ? '1.3em' : '1em'}">${esc(r.text) || '&nbsp;'}</div>`)
+        .join('');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Struk ${esc(receipt.invoiceNo)}</title>
+<style>@page{size:${width}mm auto;margin:2mm}body{margin:0;width:${width - 4}mm;font-family:'Courier New',monospace;font-size:11px;line-height:1.25;white-space:pre}</style></head><body>${body}</body></html>`;
+
+    return printHtmlViaIframe(html);
+}
+
+/**
+ * Mode dialog cetak peramban tidak bisa mengirim byte ESC/POS mentah tanpa mencetak:
+ * cetak slip singkat agar driver printer USB sistem memicu pembukaan laci kas.
+ */
+function browserPrintDrawerSlip(width) {
+    const now = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Buka Laci Kas</title>
+<style>@page{size:${width}mm auto;margin:2mm}body{margin:0;width:${width - 4}mm;font-family:'Courier New',monospace;font-size:10px;text-align:center}</style></head><body>Buka Laci Kas &middot; ${now}</body></html>`;
+
+    return printHtmlViaIframe(html);
 }
 
 // ---------------------------------------------------------------- API
@@ -313,19 +393,43 @@ export async function printReceipt(receipt, outletName, settings = loadPrinterSe
     // Mode pratinjau tidak mencetak: tampilan struk ditangani pemanggil (ReceiptDialog / Pengaturan Printer).
     if (settings.mode === 'preview') return;
 
+    const openDrawer = Boolean(settings.cashDrawer) && receipt?.paymentMethod !== 'kupon';
+    const escPosOptions = { openDrawer, drawerPin: settings.drawerPin };
+
     if (settings.mode === 'bluetooth') {
         if (!printerSupport().bluetooth) throw new Error('Peramban ini tidak mendukung Bluetooth. Gunakan Chrome/Edge atau pilih mode lain.');
-        await btWrite(buildEscPos(receipt, outletName, settings.width));
+        await btWrite(buildEscPos(receipt, outletName, settings.width, escPosOptions));
         return;
     }
 
     if (settings.mode === 'usb') {
         if (!printerSupport().usb) throw new Error('Peramban ini tidak mendukung USB. Gunakan Chrome/Edge atau pilih mode lain.');
-        await usbWrite(buildEscPos(receipt, outletName, settings.width));
+        await usbWrite(buildEscPos(receipt, outletName, settings.width, escPosOptions));
         return;
     }
 
     await browserPrint(receipt, outletName, settings.width);
+}
+
+/** Kirim perintah buka laci kas (cash drawer) sesuai mode printer yang aktif. */
+export async function openCashDrawer(settings = loadPrinterSettings()) {
+    if (settings.mode === 'preview') {
+        throw new Error('Printer belum dipilih. Pilih USB, Bluetooth, atau Dialog cetak peramban di Pengaturan Printer.');
+    }
+
+    if (settings.mode === 'bluetooth') {
+        if (!printerSupport().bluetooth) throw new Error('Peramban ini tidak mendukung Bluetooth. Gunakan Chrome/Edge atau pilih mode lain.');
+        await btWrite(buildCashDrawerKick(settings.drawerPin));
+        return;
+    }
+
+    if (settings.mode === 'usb') {
+        if (!printerSupport().usb) throw new Error('Peramban ini tidak mendukung USB. Gunakan Chrome/Edge atau pilih mode lain.');
+        await usbWrite(buildCashDrawerKick(settings.drawerPin));
+        return;
+    }
+
+    await browserPrintDrawerSlip(settings.width);
 }
 
 /** Contoh struk untuk uji cetak. */

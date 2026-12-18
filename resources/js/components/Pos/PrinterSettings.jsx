@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { PrinterIcon } from 'lucide-react';
+import { BanknoteIcon, PrinterIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -10,6 +11,7 @@ import {
     DialogDescription,
     DialogFooter,
 } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
 import {
     PRINTER_MODES,
     loadPrinterSettings,
@@ -17,7 +19,9 @@ import {
     printerSupport,
     pairPrinter,
     pairedPrinterName,
+    restoreUsbPrinter,
     printReceipt,
+    openCashDrawer,
     sampleReceipt,
 } from '@/lib/printer';
 import StrukPaper from '@/components/Pos/StrukPaper';
@@ -33,6 +37,18 @@ export default function PrinterSettings({ open, onClose, outletName, printerDefa
     const [busy, setBusy] = useState(false);
     const [paired, setPaired] = useState(pairedPrinterName(settings.mode));
     const support = printerSupport();
+
+    useEffect(() => {
+        if (settings.mode !== 'usb' || paired) return;
+        let cancelled = false;
+        restoreUsbPrinter().then((name) => {
+            if (!cancelled && name) setPaired(name);
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [settings.mode, paired]);
 
     function update(next) {
         const merged = { ...settings, ...next };
@@ -72,13 +88,26 @@ export default function PrinterSettings({ open, onClose, outletName, printerDefa
         }
     }
 
+    async function testDrawer() {
+        setBusy(true);
+        try {
+            await openCashDrawer(settings);
+            toast.success('Perintah buka laci dikirim ke printer.');
+        } catch (e) {
+            toast.error(e?.message || 'Gagal membuka laci kas.');
+        } finally {
+            setBusy(false);
+        }
+    }
+
     const needsPairing = settings.mode === 'bluetooth' || settings.mode === 'usb';
     const unsupported = needsPairing && !support[settings.mode];
+    const escPosMode = settings.mode === 'usb' || settings.mode === 'bluetooth';
 
     return (
         <>
         <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-            <DialogContent>
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle>Pengaturan Printer</DialogTitle>
                     <DialogDescription>Berlaku untuk perangkat ini. Pilih cara mencetak struk.</DialogDescription>
@@ -119,6 +148,60 @@ export default function PrinterSettings({ open, onClose, outletName, printerDefa
                         </Button>
                     </div>
                 )}
+
+                {settings.mode !== 'preview' && (
+                    <div className="flex flex-col gap-3 rounded-lg border border-border p-3 text-sm">
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5">
+                                <Checkbox
+                                    id="cash-drawer-auto"
+                                    checked={settings.cashDrawer}
+                                    onCheckedChange={(checked) => update({ cashDrawer: Boolean(checked) })}
+                                />
+                                <Label htmlFor="cash-drawer-auto" className="cursor-pointer leading-snug">
+                                    Buka laci kas otomatis saat cetak struk tunai
+                                </Label>
+                            </div>
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busy || unsupported || (needsPairing && !paired)}
+                                onClick={testDrawer}
+                            >
+                                <BanknoteIcon className="size-4" />
+                                Buka Laci
+                            </Button>
+                        </div>
+
+                        {escPosMode && settings.cashDrawer && (
+                            <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Pin laci (RJ11)</span>
+                                <div className="flex gap-2">
+                                    {[
+                                        [0, 'Pin 2 (Standar)'],
+                                        [1, 'Pin 5'],
+                                    ].map(([pin, label]) => (
+                                        <Button
+                                            key={pin}
+                                            size="sm"
+                                            variant={settings.drawerPin === pin ? 'default' : 'outline'}
+                                            onClick={() => update({ drawerPin: pin })}
+                                        >
+                                            {label}
+                                        </Button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
+                        {settings.mode === 'browser' && (
+                            <p className="text-[13px] text-muted-foreground">
+                                Tombol Buka Laci mencetak slip singkat agar driver printer USB membuka laci kas.
+                            </p>
+                        )}
+                    </div>
+                )}
+
                 {unsupported && (
                     <p className="text-[13px] text-destructive">
                         Peramban ini tidak mendukung {PRINTER_MODES[settings.mode]}. Gunakan Chrome atau Edge, atau pilih mode lain.
