@@ -76,6 +76,46 @@ php artisan view:cache       # Re-warm view cache on Windows if you run optimize
 - `/admin` — Filament admin panel
 - `/pos/dev/enroll-face` — Face registration for roles that require face verification (requires `admin` session)
 
+### LAN / IP Address Access (Development)
+
+To let other devices on the same Wi-Fi/LAN access your local dev server by IP address (e.g., `http://192.168.18.45` or `https://192.168.18.45`):
+
+1. **Point Laragon Apache's default VirtualHost to `public/`**
+   Laragon's `auto.pos_foodlab.test.conf` only matches `pos_foodlab.test`, so IP requests hit Apache's default VirtualHost (`<laragon-dir>/etc/apache2/sites-enabled/00-default.conf`). Update `<VirtualHost _default_:80>` and `<VirtualHost _default_:443>` to point to the project's `public` directory:
+   ```apache
+   <VirtualHost _default_:80>
+       DocumentRoot "D:/laragon/www/pos_foodlab/public"
+       <Directory "D:/laragon/www/pos_foodlab/public">
+           AllowOverride All
+           Require all granted
+       </Directory>
+   </VirtualHost>
+   <VirtualHost _default_:443>
+       DocumentRoot "D:/laragon/www/pos_foodlab/public"
+       <Directory "D:/laragon/www/pos_foodlab/public">
+           AllowOverride All
+           Require all granted
+       </Directory>
+
+       SSLEngine on
+       SSLCertificateFile      D:/laragon/etc/ssl/laragon.crt
+       SSLCertificateKeyFile   D:/laragon/etc/ssl/laragon.key
+   </VirtualHost>
+   ```
+   *(Adjust the `D:/laragon/...` paths if your Laragon or repository is located elsewhere, then restart Apache in Laragon. Existing `*.test` virtual hosts continue working normally.)*
+
+2. **Verify `.env` cookie settings**
+   Keep `SESSION_DOMAIN=null` and `SESSION_SECURE_COOKIE=false` in `.env` so sessions and CSRF tokens work across both `pos_foodlab.test` and `http://` / `https://<lan-ip>`.
+
+3. **Build or run Vite for LAN devices**
+   - **Recommended (HTTP & HTTPS):** Run `npm run build` (and stop `npm run dev` so `public/hot` is removed) to serve built assets from `/build/` on the same origin.
+   - **Live HMR over LAN (HTTP only):** [vite.config.js](vite.config.js) binds Vite to `0.0.0.0` with `cors: true` and auto-detects your active LAN IPv4 address for HMR (skipping virtual adapters like VirtualBox; set `VITE_DEV_HOST=<lan-ip>` in `.env` to override). Access the app via `http://<lan-ip>` (not `https://`, as browsers block mixed content from Vite's HTTP `:5173` server).
+
+4. **Allow through Windows Firewall & connect**
+   - Ensure Windows Defender Firewall allows inbound connections for Laragon's `httpd.exe` (ports `80`/`443`) and `node.exe` (port `5173` if using `npm run dev`) on your active network profile (`Private`/`Public`).
+   - Run `ipconfig` to find the host machine's IPv4 address, then open `http://<lan-ip>` or `https://<lan-ip>` on devices in the same network.
+   - For `https://<lan-ip>`, accept Laragon's self-signed certificate warning in the browser once; HTTPS is required for webcam face verification, QR scanning, and Web Bluetooth on non-`localhost` origins.
+
 ---
 
 ## 2. Credentials & Login Guide
