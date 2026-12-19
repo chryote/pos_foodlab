@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['outlet_id', 'status', 'changed_by', 'changed_at'])]
+#[Fillable(['outlet_id', 'status', 'changed_by', 'changed_at', 'is_auto_cutoff'])]
 class WeatherLog extends Model
 {
     public $timestamps = false;
@@ -14,6 +14,7 @@ class WeatherLog extends Model
     {
         return [
             'changed_at' => 'datetime',
+            'is_auto_cutoff' => 'boolean',
         ];
     }
 

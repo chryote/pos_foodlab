@@ -53,6 +53,7 @@ class ConsolidatedStockService
     public const LOT_SOURCE_LABELS = [
         'pengiriman' => 'Pengiriman',
         'manual' => 'Belanja Manual',
+        'stok_masuk' => 'Stok Masuk POS',
         'rekonsiliasi' => 'Rekonsiliasi',
         'stok_awal' => 'Stok Awal',
     ];
@@ -567,6 +568,12 @@ class ConsolidatedStockService
         if ($ids = $byType->get('admin_adjustment')?->pluck('ref_id')->unique()->filter()) {
             foreach (User::whereIn('id', $ids)->pluck('name', 'id') as $id => $name) {
                 $map['admin_adjustment|'.$id] = 'Admin: '.$name;
+            }
+        }
+
+        if ($ids = $byType->get('pos_incoming')?->pluck('ref_id')->unique()->filter()) {
+            foreach (User::whereIn('id', $ids)->pluck('name', 'id') as $id => $name) {
+                $map['pos_incoming|'.$id] = 'Stok Masuk · Kasir: '.$name;
             }
         }
 

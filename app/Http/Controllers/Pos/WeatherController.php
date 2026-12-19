@@ -4,43 +4,43 @@ namespace App\Http\Controllers\Pos;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
-use App\Models\WeatherLog;
+use App\Services\Pos\RainCounterService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
+use Inertia\Response;
 
 class WeatherController extends Controller
 {
     use ResolvesCurrentOutlet;
 
-    public function index()
+    public function index(RainCounterService $rainCounter): Response
     {
         $outlet = $this->currentOutlet();
-        $latest = WeatherLog::where('outlet_id', $outlet->id)->latest('changed_at')->first();
+        $current = $rainCounter->currentStatus($outlet->id);
+        $dailySummaries = $rainCounter->dailySummaries($outlet->id);
+        $todaySummary = $dailySummaries[0] ?? null;
 
         return Inertia::render('Pos/Cuaca', [
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name],
-            'status' => $latest->status ?? 'normal',
-            'since' => $latest?->changed_at->toIso8601String(),
+            'status' => $current['status'],
+            'since' => $current['since'],
+            'cutoffHour' => RainCounterService::CUTOFF_HOUR,
+            'todaySummary' => $todaySummary,
+            'dailySummaries' => $dailySummaries,
         ]);
     }
 
-    /**
-     * Riwayat perubahan cuaca sengaja tidak ditampilkan di outlet (hanya
-     * dashboard Pusat) — di sini cuma toggle status terbaru.
-     */
-    public function toggle()
+    public function toggle(RainCounterService $rainCounter): RedirectResponse
     {
         $outlet = $this->currentOutlet();
-        $latest = WeatherLog::where('outlet_id', $outlet->id)->latest('changed_at')->first();
-        $newStatus = ($latest?->status ?? 'normal') === 'normal' ? 'hujan' : 'normal';
+        $log = $rainCounter->toggle($outlet, Auth::user());
 
-        WeatherLog::create([
-            'outlet_id' => $outlet->id,
-            'status' => $newStatus,
-            'changed_by' => Auth::id(),
-            'changed_at' => now(),
-        ]);
-
-        return redirect()->route('pos.cuaca');
+        return redirect()->route('pos.cuaca')->with(
+            'success',
+            $log->status === 'hujan'
+                ? 'Hujan dimulai — waktu hujan sedang dihitung.'
+                : 'Periode hujan dicatat.'
+        );
     }
 }

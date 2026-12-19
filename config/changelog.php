@@ -21,6 +21,32 @@
  */
 return [
     [
+        'key' => '2026-12-19-penghitung-hujan',
+        'tanggal' => '2026-12-19',
+        'modul' => ['pos'],
+        'jenis' => 'fitur',
+        'judul' => 'Penghitung Hujan dan ringkasan harian di outlet',
+        'isi' => 'Menu Cuaca kini mencatat periode hujan per hari (jam mulai hingga selesai) beserta total durasi hujan harian. Jika kasir lupa menekan "Hujan Berhenti", periode hujan otomatis ditutup pada pukul 22.00 WIB.',
+        'sorot' => [
+            'halaman' => 'pos.home',
+            'target' => 'tombol-cuaca',
+            'catatan' => 'Ketuk tombol ini untuk membuka Penghitung Hujan dan melihat ringkasan hujan per hari.',
+        ],
+    ],
+    [
+        'key' => '2026-12-19-menu-stok-masuk',
+        'tanggal' => '2026-12-19',
+        'modul' => ['pos'],
+        'jenis' => 'fitur',
+        'judul' => 'Menu "Stok Masuk" di layar kasir',
+        'isi' => 'Saat ada stok baru datang ke outlet, kasir kini bisa langsung mencatatnya lewat tombol "Stok Masuk" di bagian atas layar. Stok outlet langsung bertambah, termasuk tanggal kedaluwarsa untuk bahan yang memerlukannya.',
+        'sorot' => [
+            'halaman' => 'pos.home',
+            'target' => 'tombol-stok-masuk',
+            'catatan' => 'Ketuk tombol ini untuk mencatat stok baru yang masuk ke outlet.',
+        ],
+    ],
+    [
         'key' => '2026-10-05-dialog-bayar-layar-pendek',
         'tanggal' => '2026-10-05',
         'modul' => ['pos'],

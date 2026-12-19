@@ -7,6 +7,7 @@ import {
     PrinterIcon,
     ClipboardListIcon,
     LayoutDashboardIcon,
+    PackagePlusIcon,
     ArchiveIcon,
     DoorClosedIcon,
     LogOutIcon,
@@ -693,7 +694,12 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-1.5 xl:gap-2">
                     <HeaderClock serverNow={serverNow} />
-                    <Button variant="outline" onClick={() => router.visit(route('pos.cuaca'))}>
+                    <Button
+                        variant={weather === 'hujan' ? 'default' : 'outline'}
+                        className={weather === 'hujan' ? 'bg-sky-600 text-white hover:bg-sky-700' : undefined}
+                        data-sorot="tombol-cuaca"
+                        onClick={() => router.visit(route('pos.cuaca'))}
+                    >
                         {weather === 'hujan' ? <CloudRainIcon className="size-5" /> : <SunIcon className="size-5" />}
                         {weather === 'hujan' ? 'Hujan' : 'Normal'}
                     </Button>
@@ -729,6 +735,10 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                     <Button variant="outline" onClick={() => router.visit(route('pos.dashboard'))}>
                         <LayoutDashboardIcon className="hidden size-5 xl:block" />
                         <span>Dashboard<span className="hidden xl:inline"> Kasir</span></span>
+                    </Button>
+                    <Button className="bg-emerald-600 text-white hover:bg-emerald-700" data-sorot="tombol-stok-masuk" onClick={() => router.visit(route('pos.stok-masuk'))}>
+                        <PackagePlusIcon className="hidden size-5 xl:block" />
+                        Stok Masuk
                     </Button>
                     <Button className="bg-amber-500 text-amber-950 hover:bg-amber-600" onClick={() => router.visit(route('pos.closing-stock'))}>
                         <ArchiveIcon className="hidden size-5 xl:block" />
