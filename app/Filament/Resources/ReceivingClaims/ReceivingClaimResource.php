@@ -2,14 +2,21 @@
 
 namespace App\Filament\Resources\ReceivingClaims;
 
+use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
 use App\Filament\Resources\ReceivingClaims\Pages\ListReceivingClaims;
 use App\Filament\Resources\ReceivingClaims\Tables\ReceivingClaimsTable;
 use App\Filament\Support\AdminPusatAccess;
+use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Support\Idr;
 use App\Models\ReceivingClaim;
+use App\Policies\ReceivingClaimPolicy;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
 
 /**
  * Tagihan selisih penerimaan: nilai kekurangan barang yang DITAGIHKAN ke PT penanggung (Packing / Pengiriman)
@@ -26,29 +33,28 @@ class ReceivingClaimResource extends Resource
         return ['deliveryInvoice.invoice_no', 'deliveryInvoice.outlet.name'];
     }
 
-    public static function getGlobalSearchResultTitle(\Illuminate\Database\Eloquent\Model $record): string
+    public static function getGlobalSearchResultTitle(Model $record): string
     {
         return 'Tagihan '.($record->deliveryInvoice?->invoice_no ?? '#'.$record->id);
     }
 
-    public static function getGlobalSearchResultDetails(\Illuminate\Database\Eloquent\Model $record): array
+    public static function getGlobalSearchResultDetails(Model $record): array
     {
         return [
-            'Nilai' => \App\Filament\Support\Idr::format($record->amount),
+            'Nilai' => Idr::format($record->amount),
             'Status' => ReceivingClaim::STATUS_LABELS[$record->status] ?? $record->status,
         ];
     }
 
-    public static function getGlobalSearchResultUrl(\Illuminate\Database\Eloquent\Model $record): ?string
+    public static function getGlobalSearchResultUrl(Model $record): ?string
     {
-        return \App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource::getUrl('view', ['record' => $record->delivery_invoice_id]);
+        return DeliveryInvoiceResource::getUrl('view', ['record' => $record->delivery_invoice_id]);
     }
 
-    public static function getGlobalSearchEloquentQuery(): \Illuminate\Database\Eloquent\Builder
+    public static function getGlobalSearchEloquentQuery(): Builder
     {
         return parent::getGlobalSearchEloquentQuery()->with('deliveryInvoice');
     }
-
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedReceiptPercent;
 
@@ -67,7 +73,7 @@ class ReceivingClaimResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return AdminPusatAccess::check() || \App\Filament\Support\CompanyRoleAccess::check(array_keys(\App\Policies\ReceivingClaimPolicy::PT_ROLES));
+        return CompanyRoleAccess::check(array_keys(ReceivingClaimPolicy::PT_ROLES));
     }
 
     /** Pencarian header hanya untuk Admin Pusat (hasilnya membuka invoice, yang khusus Admin Pusat). */
@@ -77,16 +83,16 @@ class ReceivingClaimResource extends Resource
     }
 
     /** Admin Pusat melihat semua; SPV Packing / Pengiriman hanya tagihan yang dibebankan ke PT-nya. */
-    public static function getEloquentQuery(): \Illuminate\Database\Eloquent\Builder
+    public static function getEloquentQuery(): Builder
     {
         $query = parent::getEloquentQuery();
-        $user = \Illuminate\Support\Facades\Auth::user();
+        $user = Auth::user();
 
         if (! $user || AdminPusatAccess::check()) {
             return $query;
         }
 
-        return $query->whereIn('responsible', \App\Policies\ReceivingClaimPolicy::ptResponsibles($user) ?: ['-']);
+        return $query->whereIn('responsible', ReceivingClaimPolicy::ptResponsibles($user) ?: ['-']);
     }
 
     public static function getNavigationBadge(): ?string

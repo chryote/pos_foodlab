@@ -25,16 +25,22 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Livewire\WithPagination;
 use RuntimeException;
 
 /**
- * Konsolidasi tampilan stok (outlet + mutasi + lot + gudang pusat + closing stock)
+ * Konsolidasi tampilan stok (outlet + mutasi + closing stock)
  * di bawah grup Master Data untuk Admin Pusat / Manajer Holding / Owner. Read-only.
  */
 class PantauStok extends Page
 {
+    use WithPagination;
+
+    public const PAGE_OPTIONS = [15, 25, 50, 100];
+
     protected string $view = 'filament.pages.pantau-stok';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
@@ -57,7 +63,7 @@ class PantauStok extends Page
 
     public ?string $status = 'semua';
 
-    public string $search = '';
+    public ?string $search = '';
 
     public ?string $movementType = '';
 
@@ -68,6 +74,64 @@ class PantauStok extends Page
     public ?string $from = null;
 
     public ?string $to = null;
+
+    public int $perPage = 25;
+
+    public function updatedTab(string $value): void
+    {
+        if (! in_array($value, ['stok_outlet', 'mutasi', 'closing'], true)) {
+            $this->tab = 'stok_outlet';
+        }
+    }
+
+    public function updatedOutletId(): void
+    {
+        $this->resetAllPages();
+    }
+
+    public function updatedCategory(): void
+    {
+        $this->resetAllPages();
+    }
+
+    public function updatedStatus(): void
+    {
+        $this->resetAllPages();
+    }
+
+    public function updatedSearch(): void
+    {
+        $this->resetAllPages();
+    }
+
+    public function updatedMovementType(): void
+    {
+        $this->resetAllPages();
+    }
+
+    public function updatedOnlyLoss(): void
+    {
+        $this->resetAllPages();
+    }
+
+    public function updatedFrom(): void
+    {
+        $this->resetAllPages();
+    }
+
+    public function updatedTo(): void
+    {
+        $this->resetAllPages();
+    }
+
+    public function updatedPerPage(): void
+    {
+        if (! in_array($this->perPage, self::PAGE_OPTIONS, true)) {
+            $this->perPage = 25;
+        }
+
+        $this->resetAllPages();
+    }
 
     public static function canAccess(): bool
     {
@@ -94,24 +158,23 @@ class PantauStok extends Page
     /** @return Collection<int, array<string, mixed>> */
     public function getOutletStocks(): Collection
     {
-        return app(ConsolidatedStockService::class)->outletStocks([
-            'outlet_id' => $this->resolvedOutletId(),
-            'category' => $this->category ?: null,
-            'status' => $this->status ?: 'semua',
-            'search' => $this->search,
-        ]);
+        return app(ConsolidatedStockService::class)->outletStocks($this->outletStockFilters());
+    }
+
+    public function getOutletStocksPaginated(): LengthAwarePaginator
+    {
+        return app(ConsolidatedStockService::class)->outletStocksPaginated($this->outletStockFilters(), $this->resolvedPerPage(), 'stokPage');
     }
 
     /** @return Collection<int, array<string, mixed>> */
     public function getOutletMovements(): Collection
     {
-        return app(ConsolidatedStockService::class)->outletMovements([
-            'outlet_id' => $this->resolvedOutletId(),
-            'type' => $this->movementType ?: null,
-            'search' => $this->search,
-            'from' => $this->from,
-            'to' => $this->to,
-        ]);
+        return app(ConsolidatedStockService::class)->outletMovements($this->outletMovementFilters());
+    }
+
+    public function getOutletMovementsPaginated(): LengthAwarePaginator
+    {
+        return app(ConsolidatedStockService::class)->outletMovementsPaginated($this->outletMovementFilters(), $this->resolvedPerPage(), 'mutasiPage');
     }
 
     /** @return Collection<int, array<string, mixed>> */
@@ -137,12 +200,12 @@ class PantauStok extends Page
     /** @return Collection<int, array<string, mixed>> */
     public function getClosingStocks(): Collection
     {
-        return app(ConsolidatedStockService::class)->closingStocks([
-            'outlet_id' => $this->resolvedOutletId(),
-            'only_loss' => $this->onlyLoss,
-            'from' => $this->from,
-            'to' => $this->to,
-        ]);
+        return app(ConsolidatedStockService::class)->closingStocks($this->closingStockFilters());
+    }
+
+    public function getClosingStocksPaginated(): LengthAwarePaginator
+    {
+        return app(ConsolidatedStockService::class)->closingStocksPaginated($this->closingStockFilters(), $this->resolvedPerPage(), 'closingPage');
     }
 
     public function resetFilters(): void
@@ -156,6 +219,53 @@ class PantauStok extends Page
         $this->onlyLoss = false;
         $this->from = null;
         $this->to = null;
+        $this->resetAllPages();
+    }
+
+    private function resetAllPages(): void
+    {
+        $this->resetPage('stokPage');
+        $this->resetPage('mutasiPage');
+        $this->resetPage('closingPage');
+    }
+
+    private function resolvedPerPage(): int
+    {
+        return in_array($this->perPage, self::PAGE_OPTIONS, true) ? $this->perPage : 25;
+    }
+
+    /** @return array{outlet_id: ?int, category: ?string, status: string, search: ?string} */
+    private function outletStockFilters(): array
+    {
+        return [
+            'outlet_id' => $this->resolvedOutletId(),
+            'category' => $this->category ?: null,
+            'status' => $this->status ?: 'semua',
+            'search' => $this->search,
+        ];
+    }
+
+    /** @return array{outlet_id: ?int, type: ?string, search: ?string, from: ?string, to: ?string} */
+    private function outletMovementFilters(): array
+    {
+        return [
+            'outlet_id' => $this->resolvedOutletId(),
+            'type' => $this->movementType ?: null,
+            'search' => $this->search,
+            'from' => $this->from,
+            'to' => $this->to,
+        ];
+    }
+
+    /** @return array{outlet_id: ?int, only_loss: bool, from: ?string, to: ?string} */
+    private function closingStockFilters(): array
+    {
+        return [
+            'outlet_id' => $this->resolvedOutletId(),
+            'only_loss' => $this->onlyLoss,
+            'from' => $this->from,
+            'to' => $this->to,
+        ];
     }
 
     public function openAdjust(int $outletId, int $ingredientId): mixed
@@ -330,23 +440,6 @@ class PantauStok extends Page
                                 $r['type_label'], $r['qty'], $r['unit'], $r['reference'], $r['note'] ?? '',
                             ]),
                             'mutasi-stok-outlet',
-                        ],
-                        'lot_outlet' => [
-                            ['Outlet', 'Kode', 'Bahan', 'Lot', 'Asal', 'Sisa', 'Diterima', 'Satuan', 'Kedaluwarsa', 'Lot Gudang'],
-                            $this->getOutletLots()->map(fn ($r) => [
-                                $r['outlet'], $r['code'], $r['name'], $r['lot_no'], $r['source'],
-                                $r['qty_remaining'], $r['qty_received'], $r['unit'],
-                                $r['expiry_date']?->format('d/m/Y') ?? 'Tidak kedaluwarsa', $r['warehouse_lot_no'] ?? '',
-                            ]),
-                            'lot-stok-outlet',
-                        ],
-                        'stok_gudang' => [
-                            ['Kode', 'Bahan', 'Kategori', 'Stok Saat Ini', 'Layak Kemas', 'Dicadangkan', 'Min. Stok', 'Satuan', 'Status', 'Nilai (est.)'],
-                            $this->getWarehouseData()['items']->map(fn ($r) => [
-                                $r['code'], $r['name'], $r['category'], $r['current_stock'], $r['usable_stock'],
-                                $r['reserved_qty'], $r['min_qty'] ?? '', $r['unit'], $r['status'], $r['est_value'],
-                            ]),
-                            'stok-gudang-pusat',
                         ],
                         'closing' => [
                             ['Tanggal', 'Outlet', 'Kasir', 'Item Diperiksa', 'Item Selisih', 'Ada Kerugian', 'Nilai Kerugian (Rp)'],

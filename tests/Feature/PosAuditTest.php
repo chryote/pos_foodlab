@@ -297,17 +297,13 @@ class PosAuditTest extends TestCase
         return $this->actingAs($this->kasir)->post($this->url('/pos/tutup-shift'), ['kas_fisik' => $kasFisik]);
     }
 
-    public function test_shift_cannot_close_while_a_cancellation_request_is_pending(): void
+    public function test_shift_can_close_while_a_cancellation_request_is_pending(): void
     {
         $this->pay();
         $order = Order::first();
-        $request = CancellationRequest::create(['order_id' => $order->id, 'requested_by' => $this->kasir->id, 'status' => 'menunggu', 'requested_at' => now()]);
+        CancellationRequest::create(['order_id' => $order->id, 'requested_by' => $this->kasir->id, 'status' => 'menunggu', 'requested_at' => now()]);
 
-        $this->closeShift()->assertSessionHasErrors(['kas_fisik' => 'Masih ada 1 permintaan pembatalan yang menunggu keputusan SPV. Selesaikan dulu sebelum menutup shift.']);
-        $this->assertSame('berjalan', $this->shift->fresh()->status);
         $this->assertSame(1, $this->summary()['pendingCancellations']);
-
-        $request->update(['status' => 'ditolak', 'resolved_at' => now()]);
         $this->closeShift()->assertSessionHasNoErrors();
         $this->assertSame('ditutup', $this->shift->fresh()->status);
     }

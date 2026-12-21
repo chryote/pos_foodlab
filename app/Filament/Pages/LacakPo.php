@@ -4,9 +4,11 @@ namespace App\Filament\Pages;
 
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\PurchaseOrder;
+use App\Services\Dsh\PoTimelineService;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Carbon;
 
 /** Lacak PO (Fase 3E): linimasa PO dari diajukan sampai diterima outlet, dengan durasi tiap tahap. Read-only. */
 class LacakPo extends Page
@@ -37,10 +39,10 @@ class LacakPo extends Page
 
     public static function shouldRegisterNavigation(): bool
     {
-        return self::canAccess();
+        return false;
     }
 
-    /** @return list<array{po: PurchaseOrder, steps: list<array{label:string, at:?\Illuminate\Support\Carbon, note:?string}>, total:?int}> */
+    /** @return list<array{po: PurchaseOrder, steps: list<array{label:string, at:?Carbon, note:?string}>, total:?int}> */
     public function getResults(): array
     {
         $term = trim($this->search);
@@ -56,7 +58,7 @@ class LacakPo extends Page
 
     private function timeline(PurchaseOrder $po): array
     {
-        $steps = collect(app(\App\Services\Dsh\PoTimelineService::class)->steps($po))
+        $steps = collect(app(PoTimelineService::class)->steps($po))
             ->where('state', 'done')
             ->map(fn ($s) => ['label' => $s['label'], 'at' => $s['at'], 'note' => collect([$s['by'], $s['note']])->filter()->implode(' · ') ?: null])
             ->values()

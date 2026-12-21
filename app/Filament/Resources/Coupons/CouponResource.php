@@ -38,6 +38,11 @@ class CouponResource extends Resource
         return CompanyRoleAccess::management();
     }
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
+    }
+
     public static function canCreate(): bool
     {
         return false;   // dibuat lewat aksi "Buat Kupon" di daftar

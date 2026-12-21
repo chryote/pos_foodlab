@@ -23,6 +23,10 @@ use App\Models\WarehouseStockLot;
 use App\Models\WarehouseStockMovement;
 use App\Services\Scm\WarehouseLotService;
 use Carbon\Carbon;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator as LengthAwarePaginatorContract;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 
 /**
@@ -239,6 +243,28 @@ class ConsolidatedStockService
     }
 
     /**
+     * Daftar stok bahan per outlet terpaginasi.
+     *
+     * @param  array{outlet_id?: ?int, category?: ?string, status?: ?string, search?: ?string}  $filters
+     */
+    public function outletStocksPaginated(array $filters = [], int $perPage = 25, string $pageName = 'stokPage'): LengthAwarePaginatorContract
+    {
+        $items = $this->outletStocks($filters);
+        $page = max(1, Paginator::resolveCurrentPage($pageName));
+
+        return new LengthAwarePaginator(
+            $items->forPage($page, $perPage)->values(),
+            $items->count(),
+            $perPage,
+            $page,
+            [
+                'path' => Paginator::resolveCurrentPath(),
+                'pageName' => $pageName,
+            ],
+        );
+    }
+
+    /**
      * Lot stok outlet aktif (qty_remaining > 0), urut kedaluwarsa terdekat.
      *
      * @param  array{outlet_id?: ?int, expiry?: ?string, search?: ?string}  $filters
@@ -257,7 +283,9 @@ class ConsolidatedStockService
             ->when($outletId, fn ($q) => $q->where('outlet_id', $outletId))
             ->when($search !== '', fn ($q) => $q->where(fn ($sub) => $sub
                 ->where('lot_no', 'like', "%{$search}%")
-                ->orWhereHas('ingredient', fn ($iq) => $iq->where('name', 'like', "%{$search}%")->orWhere('code', 'like', "%{$search}%"))))
+                ->orWhereHas('ingredient', fn ($iq) => $iq->where(fn ($w) => $w
+                    ->where('name', 'like', "%{$search}%")
+                    ->orWhere('code', 'like', "%{$search}%")))))
             ->when($expiry === 'lewat', fn ($q) => $q->whereNotNull('expiry_date')->where('expiry_date', '<', $today))
             ->when($expiry === 'segera', fn ($q) => $q->whereNotNull('expiry_date')->whereBetween('expiry_date', [$today, now()->addDays($warnDays)->toDateString()]))
             ->orderByRaw('expiry_date is null')
@@ -301,25 +329,55 @@ class ConsolidatedStockService
      */
     public function outletMovements(array $filters = [], int $limit = 200): Collection
     {
+        $rows = $this->outletMovementsQuery($filters)
+            ->limit($limit)
+            ->get();
+
+        return $this->mapOutletMovements($rows);
+    }
+
+    /**
+     * Riwayat mutasi stok outlet terpaginasi.
+     *
+     * @param  array{outlet_id?: ?int, type?: ?string, search?: ?string, from?: ?string, to?: ?string}  $filters
+     */
+    public function outletMovementsPaginated(array $filters = [], int $perPage = 25, string $pageName = 'mutasiPage'): LengthAwarePaginatorContract
+    {
+        $paginator = $this->outletMovementsQuery($filters)->paginate($perPage, ['*'], $pageName);
+
+        return $paginator->setCollection($this->mapOutletMovements($paginator->getCollection()));
+    }
+
+    /**
+     * @param  array{outlet_id?: ?int, type?: ?string, search?: ?string, from?: ?string, to?: ?string}  $filters
+     * @return Builder<StockMovement>
+     */
+    private function outletMovementsQuery(array $filters): Builder
+    {
         $outletId = ! empty($filters['outlet_id']) ? (int) $filters['outlet_id'] : null;
         $type = $filters['type'] ?? null;
         $search = trim((string) ($filters['search'] ?? ''));
         $from = ! empty($filters['from']) ? Carbon::parse($filters['from'])->startOfDay() : null;
         $to = ! empty($filters['to']) ? Carbon::parse($filters['to'])->endOfDay() : null;
 
-        $rows = StockMovement::with(['outlet:id,name', 'ingredient:id,code,name,unit'])
+        return StockMovement::with(['outlet:id,name', 'ingredient:id,code,name,unit'])
             ->when($outletId, fn ($q) => $q->where('outlet_id', $outletId))
             ->when($type, fn ($q) => $q->where('type', $type))
             ->when($from, fn ($q) => $q->where('created_at', '>=', $from))
             ->when($to, fn ($q) => $q->where('created_at', '<=', $to))
-            ->when($search !== '', fn ($q) => $q->whereHas('ingredient', fn ($iq) => $iq
+            ->when($search !== '', fn ($q) => $q->whereHas('ingredient', fn ($iq) => $iq->where(fn ($w) => $w
                 ->where('name', 'like', "%{$search}%")
-                ->orWhere('code', 'like', "%{$search}%")))
+                ->orWhere('code', 'like', "%{$search}%"))))
             ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->limit($limit)
-            ->get();
+            ->orderByDesc('id');
+    }
 
+    /**
+     * @param  Collection<int, StockMovement>  $rows
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function mapOutletMovements(Collection $rows): Collection
+    {
         $refs = $this->resolveMovementRefs($rows);
 
         return $rows->map(function (StockMovement $m) use ($refs) {
@@ -435,9 +493,9 @@ class ConsolidatedStockService
 
         $rawMoves = WarehouseStockMovement::with(['ingredient:id,code,name,unit', 'createdBy:id,name'])
             ->where('company_id', $produksiId)
-            ->when($search !== '', fn ($q) => $q->whereHas('ingredient', fn ($iq) => $iq
+            ->when($search !== '', fn ($q) => $q->whereHas('ingredient', fn ($iq) => $iq->where(fn ($w) => $w
                 ->where('name', 'like', "%{$search}%")
-                ->orWhere('code', 'like', "%{$search}%")))
+                ->orWhere('code', 'like', "%{$search}%"))))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->limit(80)
@@ -480,6 +538,32 @@ class ConsolidatedStockService
      */
     public function closingStocks(array $filters = []): Collection
     {
+        return $this->closingStocksQuery($filters)
+            ->limit(60)
+            ->get()
+            ->map(fn (ClosingStock $cs) => $this->mapClosingStock($cs));
+    }
+
+    /**
+     * Daftar closing stock outlet terpaginasi.
+     *
+     * @param  array{outlet_id?: ?int, only_loss?: bool, from?: ?string, to?: ?string}  $filters
+     */
+    public function closingStocksPaginated(array $filters = [], int $perPage = 25, string $pageName = 'closingPage'): LengthAwarePaginatorContract
+    {
+        $paginator = $this->closingStocksQuery($filters)->paginate($perPage, ['*'], $pageName);
+
+        return $paginator->setCollection(
+            $paginator->getCollection()->map(fn (ClosingStock $cs) => $this->mapClosingStock($cs)),
+        );
+    }
+
+    /**
+     * @param  array{outlet_id?: ?int, only_loss?: bool, from?: ?string, to?: ?string}  $filters
+     * @return Builder<ClosingStock>
+     */
+    private function closingStocksQuery(array $filters): Builder
+    {
         $outletId = ! empty($filters['outlet_id']) ? (int) $filters['outlet_id'] : null;
         $onlyLoss = (bool) ($filters['only_loss'] ?? false);
         $from = ! empty($filters['from']) ? Carbon::parse($filters['from'])->startOfDay() : null;
@@ -491,31 +575,32 @@ class ConsolidatedStockService
             ->when($from, fn ($q) => $q->where('created_at', '>=', $from))
             ->when($to, fn ($q) => $q->where('created_at', '<=', $to))
             ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->limit(60)
-            ->get()
-            ->map(function (ClosingStock $cs) {
-                $diffItems = $cs->items->filter(fn ($it) => (float) $it->selisih != 0.0)->values();
+            ->orderByDesc('id');
+    }
 
-                return [
-                    'id' => $cs->id,
-                    'tanggal' => $cs->tanggal,
-                    'created_at' => $cs->created_at,
-                    'outlet' => $cs->outlet?->name ?? '—',
-                    'kasir' => $cs->shift?->kasir?->name ?? '—',
-                    'has_kerugian' => (bool) $cs->has_kerugian,
-                    'kerugian_nilai' => (float) $cs->kerugian_nilai,
-                    'total_items' => $cs->items->count(),
-                    'diff_count' => $diffItems->count(),
-                    'items' => $diffItems->map(fn ($it) => [
-                        'name' => $it->ingredient?->name ?? '—',
-                        'unit' => $it->ingredient?->unit ?? '',
-                        'stok_sistem' => (float) $it->stok_sistem,
-                        'stok_real' => (float) $it->stok_real,
-                        'selisih' => (float) $it->selisih,
-                    ])->all(),
-                ];
-            });
+    /** @return array<string, mixed> */
+    private function mapClosingStock(ClosingStock $cs): array
+    {
+        $diffItems = $cs->items->filter(fn ($it) => (float) $it->selisih != 0.0)->values();
+
+        return [
+            'id' => $cs->id,
+            'tanggal' => $cs->tanggal,
+            'created_at' => $cs->created_at,
+            'outlet' => $cs->outlet?->name ?? '—',
+            'kasir' => $cs->shift?->kasir?->name ?? '—',
+            'has_kerugian' => (bool) $cs->has_kerugian,
+            'kerugian_nilai' => (float) $cs->kerugian_nilai,
+            'total_items' => $cs->items->count(),
+            'diff_count' => $diffItems->count(),
+            'items' => $diffItems->map(fn ($it) => [
+                'name' => $it->ingredient?->name ?? '—',
+                'unit' => $it->ingredient?->unit ?? '',
+                'stok_sistem' => (float) $it->stok_sistem,
+                'stok_real' => (float) $it->stok_real,
+                'selisih' => (float) $it->selisih,
+            ])->all(),
+        ];
     }
 
     /**

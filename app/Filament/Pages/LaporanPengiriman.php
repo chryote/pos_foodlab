@@ -8,6 +8,7 @@ use App\Services\ActivityLogger;
 use App\Services\Dsh\ProductionReportService;
 use App\Services\Dsh\ShippingReportService;
 use BackedEnum;
+use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
@@ -48,10 +49,10 @@ class LaporanPengiriman extends Page
 
     public static function shouldRegisterNavigation(): bool
     {
-        return self::canAccess();
+        return CompanyRoleAccess::check(['spv_pengiriman']);
     }
 
-    /** @return array{0: \Carbon\Carbon, 1: \Carbon\Carbon} */
+    /** @return array{0: Carbon, 1: Carbon} */
     public function getRange(): array
     {
         return ProductionReportService::range($this->period, $this->from, $this->to);

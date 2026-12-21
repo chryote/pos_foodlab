@@ -72,7 +72,7 @@ class RoleDashboardTest extends TestCase
     {
         $quick = QuickActionsWidget::class;      // pintasan: semua role panel, isinya menyesuaikan role
         $mgmt = [
-            SalesTodayWidget::class, WeatherVsRevenueWidget::class, KasRecapWidget::class, ScmPipelineWidget::class,
+            SalesTodayWidget::class, WeatherVsRevenueWidget::class, KasRecapWidget::class,
             PeriodKpiWidget::class, SalesTrendChart::class, TopProductsChart::class, PeakHoursChart::class, OutletComparisonChart::class,
             $quick,
         ];

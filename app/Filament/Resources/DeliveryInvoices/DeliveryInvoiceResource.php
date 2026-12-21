@@ -6,13 +6,13 @@ use App\Filament\Resources\DeliveryInvoices\Pages\ListDeliveryInvoices;
 use App\Filament\Resources\DeliveryInvoices\Pages\ViewDeliveryInvoice;
 use App\Filament\Resources\DeliveryInvoices\Schemas\DeliveryInvoiceInfolist;
 use App\Filament\Resources\DeliveryInvoices\Tables\DeliveryInvoicesTable;
-use App\Filament\Support\AdminPusatAccess;
 use App\Models\DeliveryInvoice;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * Invoice dibuat kasir lewat POS Dashboard (DeliveryInvoiceController::store,
@@ -25,7 +25,7 @@ class DeliveryInvoiceResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'invoice_no';
 
-    public static function getGlobalSearchResultDetails(\Illuminate\Database\Eloquent\Model $record): array
+    public static function getGlobalSearchResultDetails(Model $record): array
     {
         return ['Outlet' => $record->outlet?->name ?? '—', 'Status' => str_replace('_', ' ', $record->status)];
     }
@@ -42,7 +42,7 @@ class DeliveryInvoiceResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return AdminPusatAccess::check();
+        return false;
     }
 
     public static function infolist(Schema $schema): Schema

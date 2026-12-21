@@ -2,11 +2,19 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Support\DocumentActions;
+use App\Filament\Support\TableExporter;
+use App\Services\ActivityLogger;
 use App\Services\Keu\KeuReportService;
+use App\Services\Pdf\DocumentPdf;
 use BackedEnum;
+use Carbon\Carbon;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Laporan Keuangan (migrasi Filament Fase 5, 2026-09-22) — Page kustom
@@ -54,19 +62,19 @@ class LaporanKeuangan extends Page
         $svc = app(KeuReportService::class);
         $this->consolidated = $svc->buildConsolidated($this->periodMonth);
         // Bulan sebelumnya (penuh) untuk pembanding ▲▼ di ubin konsolidasi.
-        $this->previous = $svc->buildConsolidated(\Carbon\Carbon::parse($this->periodMonth)->subMonthNoOverflow()->format('Y-m'));
+        $this->previous = $svc->buildConsolidated(Carbon::parse($this->periodMonth)->subMonthNoOverflow()->format('Y-m'));
     }
 
     protected function getHeaderActions(): array
     {
         return [
-            \Filament\Actions\ActionGroup::make([
-                \App\Filament\Support\DocumentActions::print('cetakPdf', 'financial_report', 'Cetak PDF (tab baru)', fn ($record, array $data, $livewire) => ['period' => $livewire->periodMonth]),
-                \Filament\Actions\Action::make('unduhPdf')
+            ActionGroup::make([
+                DocumentActions::print('cetakPdf', 'financial_report', 'Cetak PDF (tab baru)', fn ($record, array $data, $livewire) => ['period' => $livewire->periodMonth]),
+                Action::make('unduhPdf')
                     ->label('PDF (.pdf)')
                     ->icon(Heroicon::OutlinedDocumentText)
-                    ->action(fn () => app(\App\Services\Pdf\DocumentPdf::class)->financialReport($this->periodMonth)),
-                \Filament\Actions\Action::make('unduhExcel')
+                    ->action(fn () => app(DocumentPdf::class)->financialReport($this->periodMonth)),
+                Action::make('unduhExcel')
                     ->label('Excel (.xlsx)')
                     ->icon(Heroicon::OutlinedTableCells)
                     ->action(fn () => $this->downloadExcel()),
@@ -79,7 +87,7 @@ class LaporanKeuangan extends Page
     }
 
     /** Excel: satu baris per PT + total konsolidasi; kolom uang berupa ANGKA agar bisa dijumlah. */
-    protected function downloadExcel(): \Symfony\Component\HttpFoundation\StreamedResponse
+    protected function downloadExcel(): StreamedResponse
     {
         $report = $this->consolidated;
         $rows = collect($report['perCompany'])->map(fn ($r) => [
@@ -87,10 +95,10 @@ class LaporanKeuangan extends Page
         ]);
         $rows->push(['Total konsolidasi', $report['totalRevenue'], $report['totalCogs'], $report['totalOperationalExpenses'], $report['totalPayrollExpenses'], $report['totalNetProfit'], $rows->sum(6)]);
 
-        \App\Services\ActivityLogger::log('export.table', 'Mengekspor laporan keuangan '.\Carbon\Carbon::parse($this->periodMonth)->translatedFormat('F Y').' (XLSX)', null, ['format' => 'xlsx']);
+        ActivityLogger::log('export.table', 'Mengekspor laporan keuangan '.Carbon::parse($this->periodMonth)->translatedFormat('F Y').' (XLSX)', null, ['format' => 'xlsx']);
 
         return response()->streamDownload(
-            fn () => \App\Filament\Support\TableExporter::write('xlsx', ['PT', 'Pendapatan', 'HPP', 'Beban operasional', 'Beban payroll', 'Laba bersih', 'Kas terkonfirmasi'], $rows),
+            fn () => TableExporter::write('xlsx', ['PT', 'Pendapatan', 'HPP', 'Beban operasional', 'Beban payroll', 'Laba bersih', 'Kas terkonfirmasi'], $rows),
             'laporan-keuangan-'.$this->periodMonth.'.xlsx',
         );
     }
@@ -101,5 +109,10 @@ class LaporanKeuangan extends Page
             ->whereIn('role', ['admin_pusat', 'manajer_holding', 'owner'])
             ->where('is_active', true)
             ->exists();
+    }
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
     }
 }

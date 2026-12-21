@@ -120,30 +120,85 @@ class PantauStokTest extends TestCase
 
         $component = Livewire::test(PantauStok::class)
             ->assertSuccessful()
+            ->assertDontSee('Lot & Kedaluwarsa')
+            ->assertDontSee('Stok Gudang Pusat')
             ->assertSee('Outlet Alpha')
             ->assertSee('Susu UHT')
             ->assertSee('Outlet Beta')
             ->assertSee('Cup 12 oz')
             ->set('outletId', (string) $this->outletA->id)
             ->assertSee('Susu UHT')
-            ->assertDontSee('Cup 12 oz');
+            ->assertDontSee('Cup 12 oz')
+            ->set('outletId', '')
+            ->set('category', 'Kemasan')
+            ->assertSee('Cup 12 oz')
+            ->assertDontSee('Susu UHT')
+            ->set('category', '')
+            ->set('status', 'habis')
+            ->assertSee('Cup 12 oz')
+            ->assertDontSee('Susu UHT')
+            ->set('status', 'menipis')
+            ->assertSee('Susu UHT')
+            ->assertDontSee('Cup 12 oz')
+            ->set('status', 'semua')
+            ->set('search', 'RM-DAI-001')
+            ->assertSee('Susu UHT')
+            ->assertDontSee('Cup 12 oz')
+            ->call('resetFilters')
+            ->assertSee('Susu UHT')
+            ->assertSee('Cup 12 oz');
 
-        $component->set('outletId', '')
-            ->set('tab', 'mutasi')
-            ->assertSee('Penjualan Kasir')
-            ->assertSee('INV-TEST-001');
-
+        // Hidden tabs fall back to stok_outlet
         $component->set('tab', 'lot_outlet')
-            ->assertSee('LOT-SUSU-1');
+            ->assertSet('tab', 'stok_outlet')
+            ->assertDontSee('LOT-SUSU-1');
 
         $component->set('tab', 'stok_gudang')
-            ->assertSee('Susu UHT')
-            ->assertSee('5.000');
+            ->assertSet('tab', 'stok_outlet')
+            ->assertDontSee('Stok gudang PT Produksi');
+
+        // Tab mutasi + filters (outlet, movementType, search by code, date range)
+        StockMovement::create([
+            'outlet_id' => $this->outletB->id, 'ingredient_id' => $cup->id, 'type' => 'masuk_manual',
+            'qty' => 100, 'ref_type' => 'admin_adjustment', 'ref_id' => $admin->id, 'created_at' => now()->subDays(5),
+        ]);
+
+        $component->set('tab', 'mutasi')
+            ->assertSee('Penjualan Kasir')
+            ->assertSee('INV-TEST-001')
+            ->set('search', 'PK-CUP-012')
+            ->assertSee('Cup 12 oz')
+            ->assertDontSee('INV-TEST-001')
+            ->set('search', '')
+            ->set('movementType', 'keluar_penjualan')
+            ->assertSee('INV-TEST-001')
+            ->assertDontSee('Cup 12 oz')
+            ->set('movementType', '')
+            ->set('from', now()->subDay()->toDateString())
+            ->set('to', now()->toDateString())
+            ->assertSee('INV-TEST-001')
+            ->assertDontSee('Cup 12 oz')
+            ->call('resetFilters');
+
+        // Tab closing + filters (outlet, onlyLoss, date range)
+        $shiftB = Shift::create(['outlet_id' => $this->outletB->id, 'kasir_id' => $kasir->id, 'modal_awal' => 100000, 'opened_at' => now()->subDays(3), 'status' => 'ditutup', 'closed_at' => now()->subDays(3)]);
+        ClosingStock::create(['outlet_id' => $this->outletB->id, 'shift_id' => $shiftB->id, 'tanggal' => today()->subDays(3), 'has_kerugian' => false, 'kerugian_nilai' => 0, 'created_at' => now()->subDays(3)]);
 
         $component->set('tab', 'closing')
+            ->assertSee('Riwayat closing stock outlet (2 shift)')
             ->assertSee('Kasir Satu')
             ->assertSee('Rp4.000')
-            ->assertSee('-200');
+            ->assertSee('-200')
+            ->assertSee('Sesuai sistem')
+            ->set('onlyLoss', true)
+            ->assertSee('Riwayat closing stock outlet (1 shift)')
+            ->assertSee('Selisih kurang Rp4.000')
+            ->assertDontSee('Sesuai sistem')
+            ->set('onlyLoss', false)
+            ->set('outletId', (string) $this->outletB->id)
+            ->assertSee('Riwayat closing stock outlet (1 shift)')
+            ->assertSee('Sesuai sistem')
+            ->assertDontSee('Selisih kurang Rp4.000');
 
         $component->callAction('unduhExcel');
         $this->assertDatabaseHas('activity_logs', ['action' => 'export.table']);
@@ -252,5 +307,57 @@ class PantauStokTest extends TestCase
             ->assertDontSee('Koreksi')
             ->call('openAdjust', $this->outletA->id, $milk->id)
             ->assertForbidden();
+    }
+
+    public function test_all_three_tabs_paginate_and_reset_page_on_filter_change(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $kasir = User::create(['name' => 'Kasir Paginate', 'username' => 'kasir_pg', 'password' => 'secret', 'is_active' => true]);
+
+        for ($i = 1; $i <= 18; $i++) {
+            $code = sprintf('RM-PG-%03d', $i);
+            $name = sprintf('Bahan Paginate %02d', $i);
+            $ing = Ingredient::create(['code' => $code, 'name' => $name, 'category' => 'Bahan baku', 'unit' => 'unit', 'cost_per_unit' => 10, 'is_active' => true]);
+            IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $ing->id, 'current_stock' => 100]);
+            StockMovement::create([
+                'outlet_id' => $this->outletA->id, 'ingredient_id' => $ing->id, 'type' => 'masuk_manual',
+                'qty' => 10, 'ref_type' => 'admin_adjustment', 'ref_id' => $admin->id, 'created_at' => now()->subMinutes(20 - $i),
+            ]);
+
+            $shift = Shift::create(['outlet_id' => $this->outletA->id, 'kasir_id' => $kasir->id, 'modal_awal' => 100000, 'opened_at' => now()->subMinutes(20 - $i), 'status' => 'ditutup', 'closed_at' => now()->subMinutes(20 - $i)]);
+            ClosingStock::create(['outlet_id' => $this->outletA->id, 'shift_id' => $shift->id, 'tanggal' => today(), 'has_kerugian' => $i === 1, 'kerugian_nilai' => $i === 1 ? 500 : 0, 'created_at' => now()->subMinutes(20 - $i)]);
+        }
+
+        $this->actingAs($admin);
+
+        // 18 rows with perPage = 15 -> page 1 shows items 01..15, page 2 shows items 16..18
+        $component = Livewire::test(PantauStok::class)
+            ->set('perPage', 15)
+            ->assertSee('Ketersediaan stok per outlet (18 baris)')
+            ->assertSee('Bahan Paginate 01')
+            ->assertDontSee('Bahan Paginate 18')
+            ->call('gotoPage', 2, 'stokPage')
+            ->assertSee('Bahan Paginate 18')
+            ->assertDontSee('Bahan Paginate 01')
+            // Changing filter resets page back to 1 so matching rows aren't hidden on page 2
+            ->set('search', 'Bahan Paginate 01')
+            ->assertSee('Bahan Paginate 01')
+            ->call('resetFilters');
+
+        // Mutasi tab pagination
+        $component->set('tab', 'mutasi')
+            ->assertSee('Riwayat mutasi stok outlet (18 catatan)')
+            ->assertSee('Bahan Paginate 18')
+            ->assertDontSee('Bahan Paginate 01')
+            ->call('gotoPage', 2, 'mutasiPage')
+            ->assertSee('Bahan Paginate 01')
+            ->assertDontSee('Bahan Paginate 18');
+
+        // Closing tab pagination
+        $component->set('tab', 'closing')
+            ->assertSee('Riwayat closing stock outlet (18 shift)')
+            ->assertDontSee('Selisih kurang Rp500')
+            ->call('gotoPage', 2, 'closingPage')
+            ->assertSee('Selisih kurang Rp500');
     }
 }

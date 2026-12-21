@@ -4,10 +4,13 @@ namespace App\Filament\Pages;
 
 use App\Filament\Support\CompanyRoleAccess;
 use App\Filament\Support\TableExporter;
+use App\Models\Outlet;
+use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\Dsh\ProductionReportService;
 use App\Services\Dsh\RegionReportService;
 use BackedEnum;
+use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
@@ -62,7 +65,7 @@ class LaporanRegion extends Page
      */
     public function wilayahOptions(): array
     {
-        return \App\Models\User::whereHas('outletRoles', fn ($q) => $q->where('role', 'spv_regional')->where('is_active', true))
+        return User::whereHas('outletRoles', fn ($q) => $q->where('role', 'spv_regional')->where('is_active', true))
             ->orderBy('name')->get()
             ->mapWithKeys(fn ($u) => [$u->id => 'Wilayah '.$u->name.' ('.$u->regionOutletIds()->count().' outlet)'])->all();
     }
@@ -74,17 +77,17 @@ class LaporanRegion extends Page
             return Auth::user()->regionOutletIds();
         }
 
-        $spv = filled($this->wilayah) ? \App\Models\User::find((int) $this->wilayah) : null;
+        $spv = filled($this->wilayah) ? User::find((int) $this->wilayah) : null;
 
-        return $spv ? $spv->regionOutletIds() : \App\Models\Outlet::orderBy('id')->pluck('id');
+        return $spv ? $spv->regionOutletIds() : Outlet::orderBy('id')->pluck('id');
     }
 
     public static function shouldRegisterNavigation(): bool
     {
-        return self::canAccess();
+        return CompanyRoleAccess::check(['spv_regional']);
     }
 
-    /** @return array{0: \Carbon\Carbon, 1: \Carbon\Carbon} */
+    /** @return array{0: Carbon, 1: Carbon} */
     public function getRange(): array
     {
         return ProductionReportService::range($this->period, $this->from, $this->to);

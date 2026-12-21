@@ -3,11 +3,13 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Support\CompanyRoleAccess;
+use App\Models\DeliveryInvoice;
 use App\Models\Ingredient;
 use App\Models\OutletStockLot;
 use App\Models\PackingOrder;
 use App\Models\ProductionBatch;
 use App\Models\PurchaseOrder;
+use App\Models\ReceivingClaim;
 use App\Models\ReturnRequest;
 use App\Models\Shipment;
 use App\Models\WarehouseStockLot;
@@ -16,6 +18,7 @@ use App\Services\Dsh\ScmInsightsService;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Carbon;
 
 /** Pantau SCM (Fase 3E): ringkasan rantai pasok untuk Admin Pusat / Manajer / Owner. Read-only, tanpa aksi. */
 class PantauScm extends Page
@@ -44,7 +47,7 @@ class PantauScm extends Page
 
     public static function shouldRegisterNavigation(): bool
     {
-        return self::canAccess();
+        return false;
     }
 
     /** @return list<array{label:string, count:int, oldest:?int, slaDays:?int, late:bool}> */
@@ -53,7 +56,7 @@ class PantauScm extends Page
         $row = function (string $label, $query, string $col, ?int $sla = null) {
             $count = (clone $query)->count();
             $oldest = (clone $query)->min($col);
-            $age = $oldest ? (int) \Illuminate\Support\Carbon::parse($oldest)->diffInDays(now()) : null;
+            $age = $oldest ? (int) Carbon::parse($oldest)->diffInDays(now()) : null;
 
             return ['label' => $label, 'count' => $count, 'oldest' => $count ? $age : null, 'slaDays' => $sla, 'late' => $sla !== null && $age !== null && $count > 0 && $age > $sla];
         };
@@ -67,10 +70,10 @@ class PantauScm extends Page
             $row('Lolos QC, menunggu dikirim', PackingOrder::where('status', 'qc_lolos')->whereDoesntHave('shipment'), 'qc_passed_at', 1),
             $row('Dalam perjalanan', Shipment::where('status', 'dalam_perjalanan'), 'shipped_at', 4),
             $row('Tiba di outlet, menunggu konfirmasi kasir', Shipment::where('status', 'terkirim')->whereDoesntHave('deliveryInvoice'), 'delivered_at', 1),
-            $row('Diterima outlet, menunggu validasi Pusat (ada selisih)', \App\Models\DeliveryInvoice::where('status', 'menunggu_approval'), 'created_at', 1),
-            $row('Penerimaan dengan kelebihan barang, 7 hari terakhir (info, sudah diterima)', \App\Models\DeliveryInvoice::whereNotNull('shipment_id')->where('created_at', '>=', now()->subDays(7))->whereHas('items', fn ($q) => $q->whereColumn('qty_real', '>', 'qty_kirim')), 'created_at'),
-            $row('Tagihan selisih belum diselesaikan', \App\Models\ReceivingClaim::where('status', 'ditagihkan'), 'created_at', 7),
-            $row('Menunggu cek ulang kasir', \App\Models\DeliveryInvoice::where('status', 'cek_ulang'), 'recheck_at', 1),
+            $row('Diterima outlet, menunggu validasi Pusat (ada selisih)', DeliveryInvoice::where('status', 'menunggu_approval'), 'created_at', 1),
+            $row('Penerimaan dengan kelebihan barang, 7 hari terakhir (info, sudah diterima)', DeliveryInvoice::whereNotNull('shipment_id')->where('created_at', '>=', now()->subDays(7))->whereHas('items', fn ($q) => $q->whereColumn('qty_real', '>', 'qty_kirim')), 'created_at'),
+            $row('Tagihan selisih belum diselesaikan', ReceivingClaim::where('status', 'ditagihkan'), 'created_at', 7),
+            $row('Menunggu cek ulang kasir', DeliveryInvoice::where('status', 'cek_ulang'), 'recheck_at', 1),
             $row('Retur belum selesai', ReturnRequest::whereIn('status', ['diajukan', 'disetujui_spv', 'diambil_pengiriman']), 'created_at', 3),
         ];
     }
