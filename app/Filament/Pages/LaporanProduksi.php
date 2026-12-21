@@ -3,10 +3,13 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Support\DocumentActions;
 use App\Filament\Support\TableExporter;
 use App\Services\ActivityLogger;
 use App\Services\Dsh\ProductionReportService;
+use App\Services\Pdf\DocumentPdf;
 use BackedEnum;
+use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
@@ -49,10 +52,10 @@ class LaporanProduksi extends Page
 
     public static function shouldRegisterNavigation(): bool
     {
-        return self::canAccess();
+        return CompanyRoleAccess::check(['spv_produksi']);
     }
 
-    /** @return array{0: \Carbon\Carbon, 1: \Carbon\Carbon} */
+    /** @return array{0: Carbon, 1: Carbon} */
     public function getRange(): array
     {
         return ProductionReportService::range($this->period, $this->from, $this->to);
@@ -68,7 +71,7 @@ class LaporanProduksi extends Page
     protected function getHeaderActions(): array
     {
         return [
-            \App\Filament\Support\DocumentActions::print('cetakPdf', 'production_report', 'Cetak PDF', function ($record, array $data, $livewire) {
+            DocumentActions::print('cetakPdf', 'production_report', 'Cetak PDF', function ($record, array $data, $livewire) {
                 [$from, $to] = $livewire->getRange();
 
                 return ['from' => $from->toDateString(), 'to' => $to->toDateString()];
@@ -80,7 +83,7 @@ class LaporanProduksi extends Page
                 ->action(function () {
                     [$from, $to] = $this->getRange();
 
-                    return app(\App\Services\Pdf\DocumentPdf::class)->productionReport($from, $to);
+                    return app(DocumentPdf::class)->productionReport($from, $to);
                 }),
             Action::make('unduhExcel')
                 ->label('Unduh Excel')

@@ -4,13 +4,16 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\Employees\Pages\ListEmployees;
 use App\Models\Company;
+use App\Models\Document;
 use App\Models\Employee;
 use App\Models\FaceEnrollment;
 use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
-use Inertia\Testing\AssertableInertia as Assert;
 use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -60,11 +63,20 @@ class EnrollFaceReturnTest extends TestCase
 
     public function test_simpan_wajah_tetap_berhasil(): void
     {
+        Storage::fake('local');
+
         $this->actingAs($this->admin)
-            ->post(route('pos.dev.enroll-face.store'), ['user_id' => $this->admin->id, 'descriptor' => array_fill(0, 128, 0.1)])
+            ->post(route('pos.dev.enroll-face.store'), [
+                'user_id' => $this->admin->id,
+                'photo' => UploadedFile::fake()->image('wajah.jpg'),
+            ])
             ->assertSessionHas('success');
 
-        $this->assertSame(1, FaceEnrollment::where('user_id', $this->admin->id)->count());
+        $enrollment = FaceEnrollment::where('user_id', $this->admin->id)->firstOrFail();
+        $this->assertNotNull($enrollment->photo_path);
+        $this->assertNull($enrollment->embedding_data);
+        Storage::disk('local')->assertExists($enrollment->photo_path);
+        $this->assertSame(1, Document::where('collection', 'face_enrollments')->count());
     }
 
     public function test_tombol_daftar_wajah_di_tabel_membawa_alamat_kembali(): void

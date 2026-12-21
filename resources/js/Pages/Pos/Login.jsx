@@ -134,12 +134,12 @@ function FaceStep({ role, selectedKasir, spvName, errors }) {
     const [processing, setProcessing] = useState(false);
     const name = role === 'spv' ? spvName : selectedKasir?.name;
 
-    function handleCapture(descriptor) {
+    function handleCapture(photo) {
         setProcessing(true);
         router.post(
             route('pos.login.face'),
-            { descriptor },
-            { onFinish: () => setProcessing(false) }
+            { photo },
+            { forceFormData: true, onFinish: () => setProcessing(false) }
         );
     }
 
@@ -152,18 +152,18 @@ function FaceStep({ role, selectedKasir, spvName, errors }) {
             >
                 &larr; {role === 'spv' ? 'Ulangi' : 'Ganti kasir'}
             </button>
-            <h2 className="text-base font-semibold">Verifikasi Wajah</h2>
+            <h2 className="text-base font-semibold">Foto Check-In</h2>
             <p className="text-sm text-muted-foreground">
                 {role === 'spv'
-                    ? `Arahkan wajah ke kamera tablet untuk verifikasi SPV ${name ?? ''}.`
-                    : `Arahkan wajah ke kamera tablet untuk mencatat kehadiran ${name ?? ''}.`}
+                    ? `Ambil foto kamera tablet untuk check-in SPV ${name ?? ''}.`
+                    : `Ambil foto kamera tablet untuk mencatat kehadiran ${name ?? ''}.`}
             </p>
             <FaceCapture
                 onCapture={handleCapture}
-                buttonLabel={role === 'spv' ? 'Verifikasi Wajah SPV' : 'Verifikasi Wajah'}
+                buttonLabel={role === 'spv' ? 'Ambil Foto SPV' : 'Ambil Foto Check-In'}
                 disabled={processing}
             />
-            {errors.descriptor && <p className="text-sm text-destructive">{errors.descriptor}</p>}
+            {errors.photo && <p className="text-sm text-destructive">{errors.photo}</p>}
         </div>
     );
 }

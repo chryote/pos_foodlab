@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Outlet;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -25,7 +26,10 @@ Schedule::command('stk:check-auto-order')->everyFifteenMinutes();
 // id=1, sehingga outlet 2 dan 3 tidak pernah dirotasi. Jam mengikuti zona waktu
 // aplikasi (WIB), bukan UTC.
 Schedule::call(function () {
-    \App\Models\Outlet::where('is_active', true)->pluck('id')->each(
+    Outlet::where('is_active', true)->pluck('id')->each(
         fn ($id) => Artisan::call('pos:generate-daily-credential', ['outlet' => $id])
     );
 })->name('pos:generate-daily-credential-semua-outlet')->dailyAt('00:05')->withoutOverlapping();
+
+// POS — tutup otomatis periode hujan yang lupa diakhiri kasir pada pukul 22:00 WIB.
+Schedule::command('pos:close-rain-cutoff')->dailyAt('22:00')->withoutOverlapping();

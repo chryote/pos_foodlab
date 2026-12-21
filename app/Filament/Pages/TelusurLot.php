@@ -40,7 +40,7 @@ class TelusurLot extends Page
 
     public static function shouldRegisterNavigation(): bool
     {
-        return self::canAccess();
+        return CompanyRoleAccess::check(['spv_produksi']);
     }
 
     public function getResults(): array

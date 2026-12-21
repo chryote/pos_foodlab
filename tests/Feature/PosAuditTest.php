@@ -6,7 +6,9 @@ use App\Filament\Resources\Coupons\CouponResource;
 use App\Filament\Resources\Coupons\Pages\ListCoupons;
 use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
 use App\Models\CancellationRequest;
+use App\Models\CashHandover;
 use App\Models\ClosingStock;
+use App\Models\ClosingStockItem;
 use App\Models\Company;
 use App\Models\Coupon;
 use App\Models\DeviceProvisioning;
@@ -16,7 +18,9 @@ use App\Models\Order;
 use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductIngredient;
 use App\Models\Shift;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\Dsh\RegionReportService;
@@ -25,6 +29,7 @@ use App\Services\Dsh\TaskInboxService;
 use App\Services\Kas\CashHandoverService;
 use App\Services\Keu\KeuReportService;
 use App\Services\Pos\CouponService;
+use App\Support\OutletStockScope;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -43,13 +48,21 @@ class PosAuditTest extends TestCase
     use RefreshDatabase;
 
     private Company $penjualan;
+
     private Company $holding;
+
     private Outlet $outlet;
+
     private Outlet $other;
+
     private User $kasir;
+
     private User $admin;
+
     private Shift $shift;
+
     private Product $product;
+
     private string $token = 'tok-audit';
 
     protected function setUp(): void
@@ -91,7 +104,8 @@ class PosAuditTest extends TestCase
 
     private function summary(): array
     {
-        return (new class {
+        return (new class
+        {
             use ComputesShiftSummary;
 
             public function run(Shift $s): array
@@ -283,17 +297,13 @@ class PosAuditTest extends TestCase
         return $this->actingAs($this->kasir)->post($this->url('/pos/tutup-shift'), ['kas_fisik' => $kasFisik]);
     }
 
-    public function test_shift_cannot_close_while_a_cancellation_request_is_pending(): void
+    public function test_shift_can_close_while_a_cancellation_request_is_pending(): void
     {
         $this->pay();
         $order = Order::first();
-        $request = CancellationRequest::create(['order_id' => $order->id, 'requested_by' => $this->kasir->id, 'status' => 'menunggu', 'requested_at' => now()]);
+        CancellationRequest::create(['order_id' => $order->id, 'requested_by' => $this->kasir->id, 'status' => 'menunggu', 'requested_at' => now()]);
 
-        $this->closeShift()->assertSessionHasErrors(['kas_fisik' => 'Masih ada 1 permintaan pembatalan yang menunggu keputusan SPV. Selesaikan dulu sebelum menutup shift.']);
-        $this->assertSame('berjalan', $this->shift->fresh()->status);
         $this->assertSame(1, $this->summary()['pendingCancellations']);
-
-        $request->update(['status' => 'ditolak', 'resolved_at' => now()]);
         $this->closeShift()->assertSessionHasNoErrors();
         $this->assertSame('ditutup', $this->shift->fresh()->status);
     }
@@ -319,7 +329,7 @@ class PosAuditTest extends TestCase
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('berbeda dari hitungan sistem (Rp16.000)', $e->getMessage());
         }
-        $this->assertSame(0, \App\Models\CashHandover::count());
+        $this->assertSame(0, CashHandover::count());
 
         $handover = $svc->take($this->outlet, $spv, [$shift->id], 15000, '  Uang receh ketinggalan di laci  ');
         $this->assertEquals(16000, $handover->expected_amount);
@@ -341,16 +351,16 @@ class PosAuditTest extends TestCase
 
     public function test_closing_stock_loss_is_valued_and_reaches_management_and_the_regional_spv(): void
     {
-        $milk = Ingredient::create(['name' => 'Susu', 'unit' => 'ml', 'cost_per_unit' => 10, 'transfer_price' => 12, 'outlet_purchasable' => true]);
+        $milk = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'cost_per_unit' => 10, 'transfer_price' => 12, 'outlet_purchasable' => true]);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $milk->id, 'current_stock' => 1000]);
-        \App\Models\ProductIngredient::create(['product_id' => $this->product->id, 'ingredient_id' => $milk->id, 'qty_per_unit' => 10]);
+        ProductIngredient::create(['product_id' => $this->product->id, 'ingredient_id' => $milk->id, 'qty_per_unit' => 10]);
 
-        $items = \App\Support\OutletStockScope::ingredients($this->outlet->id)->map(fn ($i) => ['ingredient_id' => $i->id, 'stok_real' => $i->id === $milk->id ? 900 : 0])->values()->all();
+        $items = OutletStockScope::ingredients($this->outlet->id)->map(fn ($i) => ['ingredient_id' => $i->id, 'stok_real' => $i->id === $milk->id ? 900 : 0])->values()->all();
         $this->actingAs($this->kasir)->post($this->url('/pos/closing-stock'), ['items' => $items])->assertSessionHas('success', fn ($m) => str_contains($m, 'Rp1.000'));
 
         $closing = ClosingStock::first();
         $this->assertTrue($closing->has_kerugian);
-        $this->assertEquals(1000, $closing->kerugian_nilai, '100 ml x biaya produksi 10');
+        $this->assertEquals(1000, $closing->kerugian_nilai, '100 unit x biaya produksi 10');
         $this->assertDatabaseHas('activity_logs', ['action' => 'closing.kerugian']);
 
         $alert = collect(app(TaskInboxService::class)->forUser($this->admin)['alerts'])->firstWhere('key', 'alert_kerugian_stok');
@@ -366,6 +376,63 @@ class PosAuditTest extends TestCase
 
         $row = app(RegionReportService::class)->build(now()->startOfDay(), now()->endOfDay(), [$this->outlet->id])['rows'][0];
         $this->assertEquals(1000, $row['stockLoss']);
+    }
+
+    public function test_closing_stock_computes_stok_awal_penjualan_and_stok_akhir_for_current_outlet_only(): void
+    {
+        $milk = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'cost_per_unit' => 10, 'transfer_price' => 12, 'outlet_purchasable' => true]);
+        IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $milk->id, 'current_stock' => 130]);
+        IngredientStock::create(['outlet_id' => $this->other->id, 'ingredient_id' => $milk->id, 'current_stock' => 999]);
+        ProductIngredient::create(['product_id' => $this->product->id, 'ingredient_id' => $milk->id, 'qty_per_unit' => 1]);
+
+        // Mutasi kemarin (tidak masuk tambahan/penjualan hari ini)
+        StockMovement::create([
+            'outlet_id' => $this->outlet->id, 'ingredient_id' => $milk->id, 'type' => 'masuk_manual',
+            'qty' => 100, 'ref_type' => 'pos_incoming', 'ref_id' => $this->kasir->id, 'created_at' => now()->subDay(),
+        ]);
+        // Tambahan stok masuk hari ini di outlet aktif (+50) & penjualan hari ini (-20)
+        StockMovement::create([
+            'outlet_id' => $this->outlet->id, 'ingredient_id' => $milk->id, 'type' => 'masuk_manual',
+            'qty' => 50, 'ref_type' => 'pos_incoming', 'ref_id' => $this->kasir->id, 'created_at' => now(),
+        ]);
+        StockMovement::create([
+            'outlet_id' => $this->outlet->id, 'ingredient_id' => $milk->id, 'type' => 'keluar_penjualan',
+            'qty' => -20, 'ref_type' => 'orders', 'ref_id' => 1, 'created_at' => now(),
+        ]);
+        // Mutasi outlet lain hari ini tidak boleh ikut terhitung
+        StockMovement::create([
+            'outlet_id' => $this->other->id, 'ingredient_id' => $milk->id, 'type' => 'masuk_manual',
+            'qty' => 500, 'ref_type' => 'pos_incoming', 'ref_id' => $this->kasir->id, 'created_at' => now(),
+        ]);
+
+        $page = $this->actingAs($this->kasir)->get($this->url('/pos/closing-stock'))->viewData('page');
+        $this->assertSame('Pos/ClosingStock', $page['component']);
+
+        $row = collect($page['props']['ingredients'])->firstWhere('id', $milk->id);
+        $this->assertEquals(100, $row['yesterdayStock']);
+        $this->assertEquals(50, $row['addedToday']);
+        $this->assertEquals(150, $row['stokAwal']);
+        $this->assertEquals(20, $row['penjualan']);
+        $this->assertEquals(130, $row['stokAkhir']);
+
+        $items = OutletStockScope::ingredients($this->outlet->id)->map(fn ($i) => ['ingredient_id' => $i->id, 'stok_real' => $i->id === $milk->id ? 120 : 0])->values()->all();
+        $this->actingAs($this->kasir)->post($this->url('/pos/closing-stock'), ['items' => $items])->assertSessionHasNoErrors();
+
+        $savedItem = ClosingStockItem::where('ingredient_id', $milk->id)->firstOrFail();
+        $this->assertEquals(150, $savedItem->stok_awal);
+        $this->assertEquals(20, $savedItem->penjualan);
+        $this->assertEquals(130, $savedItem->stok_sistem);
+        $this->assertEquals(120, $savedItem->stok_real);
+        $this->assertEquals(-10, $savedItem->selisih);
+
+        $donePage = $this->actingAs($this->kasir)->get($this->url('/pos/closing-stock'))->viewData('page');
+        $this->assertTrue($donePage['props']['done']);
+        $doneRow = collect($donePage['props']['result']['items'])->firstWhere('name', 'Susu');
+        $this->assertEquals(150, $doneRow['stokAwal']);
+        $this->assertEquals(20, $doneRow['penjualan']);
+        $this->assertEquals(130, $doneRow['stokAkhir']);
+        $this->assertEquals(120, $doneRow['stokReal']);
+        $this->assertEquals(-10, $doneRow['selisih']);
     }
 
     // ---- Struk ----

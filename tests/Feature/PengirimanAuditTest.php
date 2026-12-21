@@ -22,7 +22,6 @@ use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\ShipmentService;
 use App\Support\Documents;
 use App\Support\QcChecklist;
-use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -40,10 +39,15 @@ class PengirimanAuditTest extends TestCase
     use RefreshDatabase;
 
     private Outlet $outlet;
+
     private User $spv;
+
     private User $packer;
+
     private User $shipper;
+
     private User $admin;
+
     private Ingredient $milk;
 
     protected function setUp(): void
@@ -65,7 +69,7 @@ class PengirimanAuditTest extends TestCase
         $this->packer = $this->user('spv_packing', $packing);
         $this->shipper = $this->user('spv_pengiriman', $pengiriman);
         $this->admin = $this->user('admin_pusat', $holding);
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
     }
 
     private function user(string $role, Company $company): User

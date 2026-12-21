@@ -30,41 +30,44 @@ class ItemMasterSeeder extends Seeder
         'RM-TOP-010' => 3, 'RM-TOP-011' => 365, 'RM-TOP-012' => 180, 'RM-TOP-013' => 7, 'RM-TOP-014' => 365,
     ];
 
-    /** Biaya per satuan stok (Rp) — PERKIRAAN untuk HPP demo, belum dikonfirmasi klien (lihat docs/Asumsi_Sementara.md). */
+    /** Biaya per 1 unit stok (Rp) — PERKIRAAN untuk HPP demo berbasis 1 unit per sajian, belum dikonfirmasi klien (lihat docs/Asumsi_Sementara.md). */
     public const COST = [
-        'RM-COF-002' => 450, 'RM-COF-003' => 360, 'RM-DAI-001' => 18, 'RM-DAI-002' => 38,
-        'RM-SUG-001' => 17, 'RM-SUG-003' => 40, 'RM-TEA-001' => 85, 'RM-CHO-001' => 120,
-        'RM-FLV-001' => 400, 'RM-WAT-001' => 0.5, 'RM-ICE-001' => 3,
+        'RM-COF-002' => 1500, 'RM-COF-003' => 2160, 'RM-DAI-001' => 2200, 'RM-DAI-002' => 2280,
+        'RM-SUG-001' => 200, 'RM-SUG-003' => 1000, 'RM-TEA-001' => 255, 'RM-CHO-001' => 3000,
+        'RM-FLV-001' => 3200, 'RM-WAT-001' => 75, 'RM-ICE-001' => 360,
         'PK-CUP-008' => 450, 'PK-CUP-012' => 600, 'PK-CUP-016' => 800,
         'PK-LID-008' => 200, 'PK-LID-012' => 250, 'PK-LID-016' => 300,
         'PK-STR-001' => 100, 'PK-NAP-001' => 50, 'PK-SEAL-001' => 250,
-        // Perkiraan 2026-10-03 (harga pasar kasar, per satuan stok) — revisi bila klien memberi angka.
+        // Perkiraan per unit sajian — revisi bila klien memberi angka.
         'PK-BAG-001' => 300,
-        'RM-CHO-002' => 125, 'RM-COF-001' => 900, 'RM-CRM-001' => 80, 'RM-CRM-002' => 35, 'RM-DAI-003' => 45,
-        'RM-MIX-001' => 150, 'RM-MIX-002' => 160, 'RM-MIX-003' => 160, 'RM-SUG-002' => 30,
-        'RM-SYR-001' => 150, 'RM-SYR-002' => 150, 'RM-SYR-003' => 150, 'RM-SYR-004' => 130,
-        'RM-TOP-001' => 150, 'RM-TOP-002' => 25, 'RM-TOP-003' => 95, 'RM-TOP-010' => 40, 'RM-TOP-011' => 110,
-        'RM-TOP-012' => 80, 'RM-TOP-013' => 35, 'RM-TOP-014' => 120,
+        'RM-CHO-002' => 3125, 'RM-COF-001' => 900, 'RM-CRM-001' => 800, 'RM-CRM-002' => 700, 'RM-DAI-003' => 5400,
+        'RM-MIX-001' => 3750, 'RM-MIX-002' => 4000, 'RM-MIX-003' => 4000, 'RM-SUG-002' => 600,
+        'RM-SYR-001' => 3000, 'RM-SYR-002' => 3000, 'RM-SYR-003' => 3000, 'RM-SYR-004' => 1950,
+        'RM-TOP-001' => 3000, 'RM-TOP-002' => 1000, 'RM-TOP-003' => 760, 'RM-TOP-010' => 600, 'RM-TOP-011' => 2200,
+        'RM-TOP-012' => 1200, 'RM-TOP-013' => 1400, 'RM-TOP-014' => 600,
     ];
 
     /** Contoh item yang boleh dibeli outlet sendiri saat stok habis/darurat. */
     private const OUTLET_PURCHASABLE = ['RM-ICE-001', 'RM-WAT-001', 'RM-SUG-001', 'PK-NAP-001', 'PK-STR-001'];
 
+    /** Item yang dikelompokkan ke Biaya Operasional (bukan HPP langsung per sajian). */
+    public const OPERATIONAL_COST_CODES = ['RM-WAT-001', 'PK-STR-001', 'PK-NAP-001', 'PK-BAG-001'];
+
     /**
      * Kemasan standar pasar — ASUMSI demo (klien belum memberi isi kemasan). Dipakai
      * hanya bila CSV tidak punya angka atau bertanda `*`. [isi per satuan beli
-     * pertama (dalam satuan stok), isi bersih per unit kemasan].
+     * pertama (dalam satuan unit), isi bersih per unit kemasan].
      */
     private const STANDARD_PACK = [
-        'RM-MIX-001' => [1000, 1000], 'RM-MIX-002' => [1000, 1000], 'RM-MIX-003' => [1000, 1000],
-        'RM-DAI-001' => [12000, 1000], 'RM-DAI-002' => [9240, 385], 'RM-DAI-003' => [12000, 1000],
-        'RM-CRM-001' => [1000, 1000], 'RM-CRM-002' => [370, 370],
-        'RM-SUG-002' => [1000, 1000], 'RM-SUG-003' => [1000, 1000],
-        'RM-SYR-001' => [750, 750], 'RM-SYR-002' => [750, 750], 'RM-SYR-003' => [750, 750], 'RM-SYR-004' => [750, 750],
-        'RM-CHO-001' => [1000, 1000], 'RM-CHO-002' => [1000, 1000], 'RM-TEA-001' => [1000, 1000], 'RM-FLV-001' => [500, 500],
-        'RM-TOP-001' => [500, 500], 'RM-TOP-002' => [1000, 1000], 'RM-TOP-003' => [1000, 1000],
-        'RM-TOP-010' => [1000, 1000], 'RM-TOP-011' => [500, 500], 'RM-TOP-012' => [500, 500],
-        'RM-TOP-013' => [1000, 1000], 'RM-TOP-014' => [500, 500],
+        'RM-MIX-001' => [40, 1000], 'RM-MIX-002' => [40, 1000], 'RM-MIX-003' => [40, 1000],
+        'RM-DAI-001' => [100, 1000], 'RM-DAI-002' => [154, 385], 'RM-DAI-003' => [100, 1000],
+        'RM-CRM-001' => [100, 1000], 'RM-CRM-002' => [18, 370],
+        'RM-SUG-002' => [50, 1000], 'RM-SUG-003' => [40, 1000],
+        'RM-SYR-001' => [37, 750], 'RM-SYR-002' => [37, 750], 'RM-SYR-003' => [37, 750], 'RM-SYR-004' => [50, 750],
+        'RM-CHO-001' => [40, 1000], 'RM-CHO-002' => [40, 1000], 'RM-TEA-001' => [333, 1000], 'RM-FLV-001' => [62, 500],
+        'RM-TOP-001' => [25, 500], 'RM-TOP-002' => [25, 1000], 'RM-TOP-003' => [125, 1000],
+        'RM-TOP-010' => [66, 1000], 'RM-TOP-011' => [25, 500], 'RM-TOP-012' => [33, 500],
+        'RM-TOP-013' => [25, 1000], 'RM-TOP-014' => [100, 500],
         'PK-CUP-008' => [50, 1], 'PK-CUP-012' => [50, 1], 'PK-CUP-016' => [50, 1],
         'PK-LID-008' => [50, 1], 'PK-LID-012' => [50, 1], 'PK-LID-016' => [50, 1],
         'PK-STR-001' => [100, 1], 'PK-NAP-001' => [200, 1], 'PK-BAG-001' => [50, 1], 'PK-SEAL-001' => [1000, 1],
@@ -113,7 +116,9 @@ class ItemMasterSeeder extends Seeder
             }
 
             if (! $item->exists) {
+                $isOperational = $r['category'] === 'Operasional' || in_array($code, self::OPERATIONAL_COST_CODES, true);
                 $item->fill([
+                    'cost_group' => $isOperational ? 'biaya_operasional' : 'hpp',
                     'shelf_life_days' => self::SHELF_LIFE[$code] ?? null,
                     'cost_per_unit' => self::COST[$code] ?? 0,
                     'transfer_price' => round((self::COST[$code] ?? 0) * 1.2, 2),   // ASUMSI demo: biaya + 20%
@@ -126,19 +131,19 @@ class ItemMasterSeeder extends Seeder
         fclose($handle);
     }
 
-    /** Satuan stok baku: "g/ml" yang ambigu dibakukan ke gram. */
+    /** Satuan stok baku: seluruh item dibakukan ke "unit". */
     private function baseUnit(string $stockUom): string
     {
-        return $stockUom === 'g/ml' ? 'g' : $stockUom;
+        return 'unit';
     }
 
-    /** Jumlah satuan stok per satuan beli, dari catatan konversi CSV; null bila belum pasti. */
+    /** Jumlah satuan stok (unit) per satuan beli, dari catatan konversi CSV; null bila belum pasti. */
     private function parseConversion(string $note): ?float
     {
-        if (preg_match('/=\s*([\d.]+)\s*(?:g|ml)\b/', $note, $m)) {
+        if (preg_match('/=\s*([\d.]+)\s*(?:unit|g|ml)\b/', $note, $m)) {
             return (float) str_replace('.', '', $m[1]);
         }
-        if (preg_match('/^(\d+)\s+sachet\//', $note, $m)) {
+        if (preg_match('/^(\d+)\s+(?:unit|sachet)\//', $note, $m)) {
             return (float) $m[1];
         }
 

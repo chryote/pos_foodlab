@@ -5,6 +5,7 @@ namespace App\Filament\Resources\CashHandovers\Tables;
 use App\Filament\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Support\Idr;
 use App\Models\CashHandover;
+use App\Services\DocumentService;
 use App\Services\Dsh\TaskInboxService;
 use App\Services\Kas\CashHandoverService;
 use App\Support\QcPhotos;
@@ -140,13 +141,23 @@ class CashHandoversTable
                     ->imageResizeTargetHeight((string) QcPhotos::MAX_SIDE)
                     ->imageResizeUpscale(false),
             ])
-            ->action(function (array $data, $record, CashHandoverService $service) {
-                $proof = isset($data['proof']) && $data['proof'] ? (QcPhotos::compress([$data['proof']])[0] ?? null) : null;
+            ->action(function (array $data, $record, CashHandoverService $service, DocumentService $documents) {
+                $doc = ! empty($data['proof'])
+                    ? $documents->registerExisting(
+                        path: $data['proof'],
+                        disk: QcPhotos::DISK,
+                        visibility: 'private',
+                        documentable: $record,
+                        uploadedBy: Auth::user(),
+                        collection: 'setoran',
+                        compressImage: true,
+                    )
+                    : null;
 
                 try {
-                    $service->confirmLunas($record, Auth::user(), (float) $data['received'], $data['note'] ?? null, $proof);
+                    $service->confirmLunas($record, Auth::user(), (float) $data['received'], $data['note'] ?? null, $doc?->path);
                 } catch (RuntimeException $e) {
-                    QcPhotos::delete(array_filter([$proof]));
+                    $documents->delete($doc);
                     Notification::make()->title($e->getMessage())->danger()->send();
 
                     return;

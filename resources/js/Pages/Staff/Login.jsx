@@ -114,19 +114,22 @@ function SelectStaffStep({ staffUsers }) {
 }
 
 function FaceStep({ errors, selectedStaff, canBackToSelect }) {
-    function handleCapture(descriptor) {
-        router.post(route('staff.login.face'), { descriptor });
+    const [processing, setProcessing] = useState(false);
+
+    function handleCapture(photo) {
+        setProcessing(true);
+        router.post(route('staff.login.face'), { photo }, { forceFormData: true, onFinish: () => setProcessing(false) });
     }
 
     return (
         <div className="flex flex-col items-center gap-3">
             {selectedStaff?.name && (
                 <p className="text-sm text-muted-foreground">
-                    Verifikasi wajah untuk <span className="font-medium text-foreground">{selectedStaff.name}</span>
+                    Foto check-in untuk <span className="font-medium text-foreground">{selectedStaff.name}</span>
                 </p>
             )}
-            <FaceCapture onCapture={handleCapture} buttonLabel="Verifikasi Wajah" />
-            {errors.descriptor && <p className="text-sm text-destructive">{errors.descriptor}</p>}
+            <FaceCapture onCapture={handleCapture} buttonLabel="Ambil Foto Check-In" disabled={processing} />
+            {errors.photo && <p className="text-sm text-destructive">{errors.photo}</p>}
             <button
                 type="button"
                 className="text-sm text-muted-foreground underline underline-offset-2 transition hover:text-foreground"
@@ -144,7 +147,7 @@ export default function Login({ company, step, staffUsers = [], selectedStaff = 
     const subtitle = {
         credential: 'Login staf (akun pribadi atau kredensial bersama PT)',
         select: 'Pilih akun staf perusahaan',
-        face: 'Verifikasi wajah untuk absensi',
+        face: 'Ambil foto untuk catatan absensi',
     }[step] ?? 'Login staf';
 
     return (

@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasDocuments;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable(['outlet_id', 'shift_id', 'category', 'nominal', 'note', 'photo_path', 'goods_photo_path', 'review_flag', 'created_by', 'created_at'])]
 class Expense extends Model
 {
+    use HasDocuments;
+
     public $timestamps = false;
 
     protected function casts(): array

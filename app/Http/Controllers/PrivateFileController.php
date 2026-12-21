@@ -15,13 +15,32 @@ class PrivateFileController extends Controller
     public function __invoke(Request $request)
     {
         $path = (string) $request->query('p', '');
-        $disk = Storage::disk(QcPhotos::DISK);
+        $diskName = (string) config('documents.disk', QcPhotos::DISK);
+
+        if (config("filesystems.disks.{$diskName}.driver") !== 'local' || config("filesystems.disks.{$diskName}.visibility") === 'public') {
+            $diskName = QcPhotos::DISK;
+        }
+
+        $disk = Storage::disk($diskName);
 
         abort_if($path === '' || str_contains($path, '..') || ! $disk->exists($path), 404);
 
-        return $disk->response($path, null, [
+        if ($request->boolean('download')) {
+            return $disk->download($path, basename($path), [
+                'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+            ]);
+        }
+
+        $mime = (string) ($disk->mimeType($path) ?? '');
+        $headers = [
             'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
-            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        ], 'inline');
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+
+        if ($mime !== 'application/pdf') {
+            $headers['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+        }
+
+        return $disk->response($path, null, $headers, 'inline');
     }
 }

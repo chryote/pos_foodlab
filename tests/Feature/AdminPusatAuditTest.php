@@ -3,12 +3,17 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\BahanMentah;
+use App\Filament\Pages\LaporanKeuangan;
 use App\Filament\Pages\LaporanRegion;
 use App\Filament\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Resources\CashHandovers\Pages\ListCashHandovers;
 use App\Filament\Resources\CashHandovers\Pages\ViewCashHandover;
+use App\Filament\Resources\Coupons\CouponResource;
+use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
+use App\Filament\Resources\Expenses\ExpenseResource;
 use App\Filament\Resources\Ingredients\IngredientResource;
 use App\Filament\Resources\PayrollPeriods\Pages\ListPayrollPeriods;
+use App\Filament\Resources\ReceivingClaims\ReceivingClaimResource;
 use App\Filament\Widgets\AdminWorkListWidget;
 use App\Models\CashHandover;
 use App\Models\Company;
@@ -37,12 +42,19 @@ class AdminPusatAuditTest extends TestCase
     use RefreshDatabase;
 
     private Company $holding;
+
     private Company $penjualan;
+
     private Outlet $outletA;
+
     private Outlet $outletB;
+
     private User $admin;
+
     private User $manager;
+
     private User $spvA;
+
     private User $spvB;
 
     protected function setUp(): void
@@ -222,6 +234,17 @@ class AdminPusatAuditTest extends TestCase
         $this->handover('disetor');
         $this->handover('disetor');
         $this->assertSame('2', CashHandoverResource::getNavigationBadge());
+
+        $owner = $this->user('owner_nav', 'owner');
+        foreach ([$this->admin, $this->manager, $owner] as $user) {
+            $this->actingAs($user);
+            foreach ([LaporanKeuangan::class, CashHandoverResource::class, DeliveryInvoiceResource::class, ReceivingClaimResource::class] as $hiddenItem) {
+                $this->assertFalse($hiddenItem::shouldRegisterNavigation(), $user->username.' hidden '.$hiddenItem);
+            }
+            $this->assertTrue(ExpenseResource::shouldRegisterNavigation(), $user->username.' keeps Pengeluaran Outlet');
+            $this->assertTrue(CouponResource::shouldRegisterNavigation(), $user->username.' shows Kupon');
+            $this->assertSame('Master Data', CouponResource::getNavigationGroup());
+        }
     }
 
     public function test_payroll_table_puts_unfinished_periods_first_and_filters_them(): void

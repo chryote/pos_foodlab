@@ -1,6 +1,6 @@
 @php
     $incidents = $shipment->incidents()->with('reportedBy')->latest()->get();
-    $thumbs = fn ($paths) => collect($paths ?? [])->map(fn ($p) => \App\Support\QcPhotos::url($p))->filter();
+    $thumbs = fn ($paths) => collect(app(\App\Services\DocumentService::class)->urls($paths ?? []));
     $deliveredPhotos = $thumbs($shipment->delivered_photo_paths);
 @endphp
 

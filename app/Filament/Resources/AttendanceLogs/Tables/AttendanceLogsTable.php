@@ -1,0 +1,156 @@
+<?php
+
+namespace App\Filament\Resources\AttendanceLogs\Tables;
+
+use App\Models\AttendanceLog;
+use App\Models\Outlet;
+use App\Services\ActivityLogger;
+use App\Services\DocumentService;
+use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
+use Filament\Actions\ViewAction;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Textarea;
+use Filament\Notifications\Notification;
+use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\ImageColumn;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\RecordActionsPosition;
+use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Auth;
+
+class AttendanceLogsTable
+{
+    public static function configure(Table $table): Table
+    {
+        return $table
+            ->defaultSort('verified_at', 'desc')
+            ->persistFiltersInSession(false)
+            ->columns([
+                TextColumn::make('verified_at')
+                    ->label('Waktu Check-In')
+                    ->dateTime('d M Y H:i')
+                    ->sortable(),
+                TextColumn::make('user.name')
+                    ->label('Nama')
+                    ->searchable()
+                    ->sortable(),
+                TextColumn::make('lokasi')
+                    ->label('Outlet / Unit')
+                    ->state(fn (AttendanceLog $record) => $record->outlet?->name ?? $record->company?->name ?? '—'),
+                ImageColumn::make('photo_path')
+                    ->label('Foto Check-In')
+                    ->disk(fn (AttendanceLog $record) => $record->documents->first()?->disk ?? app(DocumentService::class)->defaultDisk())
+                    ->visibility(fn (AttendanceLog $record) => $record->documents->first()?->visibility ?? 'private')
+                    ->imageHeight(56)
+                    ->square(),
+                ImageColumn::make('reference_photo')
+                    ->label('Foto Daftar Wajah')
+                    ->getStateUsing(fn (AttendanceLog $record) => $record->user?->latestFaceEnrollment?->photo_path)
+                    ->disk(fn (AttendanceLog $record) => $record->user?->latestFaceEnrollment?->documents->first()?->disk ?? app(DocumentService::class)->defaultDisk())
+                    ->visibility(fn (AttendanceLog $record) => $record->user?->latestFaceEnrollment?->documents->first()?->visibility ?? 'private')
+                    ->imageHeight(56)
+                    ->square()
+                    ->placeholder('—'),
+                TextColumn::make('verification_status')
+                    ->label('Status')
+                    ->badge()
+                    ->formatStateUsing(fn (string $state) => AttendanceLog::STATUS_LABELS[$state] ?? $state)
+                    ->color(fn (string $state) => AttendanceLog::STATUS_COLORS[$state] ?? 'gray'),
+                TextColumn::make('verifier.name')
+                    ->label('Diperiksa Oleh')
+                    ->placeholder('—')
+                    ->toggleable(),
+            ])
+            ->filters([
+                Filter::make('hari_ini')
+                    ->label('Hari ini')
+                    ->toggle()
+                    ->query(fn ($query) => $query->whereDate('verified_at', today())),
+                SelectFilter::make('outlet_id')
+                    ->label('Outlet')
+                    ->options(fn () => Outlet::orderBy('name')->pluck('name', 'id')),
+                SelectFilter::make('verification_status')
+                    ->label('Status')
+                    ->options(AttendanceLog::STATUS_LABELS),
+                Filter::make('tanggal')
+                    ->label('Tanggal')
+                    ->schema([
+                        DatePicker::make('from')->label('Dari')->native(false),
+                        DatePicker::make('until')->label('Sampai')->native(false),
+                    ])
+                    ->query(fn ($query, array $data) => $query
+                        ->when($data['from'] ?? null, fn ($q, $d) => $q->whereDate('verified_at', '>=', $d))
+                        ->when($data['until'] ?? null, fn ($q, $d) => $q->whereDate('verified_at', '<=', $d))),
+            ])
+            ->recordActions([
+                ViewAction::make()->label('Periksa'),
+                Action::make('approve')
+                    ->label('Sesuai')
+                    ->icon(Heroicon::OutlinedCheckCircle)
+                    ->color('success')
+                    ->visible(fn (AttendanceLog $record) => $record->verification_status !== 'sesuai')
+                    ->action(function (AttendanceLog $record): void {
+                        $record->update([
+                            'verification_status' => 'sesuai',
+                            'verified_by' => Auth::id(),
+                            'reviewed_at' => now(),
+                            'review_note' => null,
+                        ]);
+
+                        ActivityLogger::log('attendance.verified', 'Memverifikasi absensi sesuai untuk '.$record->user?->name, $record);
+                        Notification::make()->title('Absensi ditandai sesuai.')->success()->send();
+                    }),
+                Action::make('flag')
+                    ->label('Tidak Sesuai')
+                    ->icon(Heroicon::OutlinedXCircle)
+                    ->color('danger')
+                    ->visible(fn (AttendanceLog $record) => $record->verification_status !== 'tidak_sesuai')
+                    ->modalHeading(fn (AttendanceLog $record) => 'Tandai Tidak Sesuai — '.$record->user?->name)
+                    ->schema([
+                        Textarea::make('review_note')
+                            ->label('Alasan / Catatan')
+                            ->required()
+                            ->maxLength(500)
+                            ->rows(3),
+                    ])
+                    ->action(function (AttendanceLog $record, array $data): void {
+                        $record->update([
+                            'verification_status' => 'tidak_sesuai',
+                            'verified_by' => Auth::id(),
+                            'reviewed_at' => now(),
+                            'review_note' => $data['review_note'],
+                        ]);
+
+                        ActivityLogger::log('attendance.flagged', 'Menandai absensi tidak sesuai untuk '.$record->user?->name, $record, ['note' => $data['review_note']]);
+                        Notification::make()->title('Absensi ditandai tidak sesuai.')->warning()->send();
+                    }),
+            ], position: RecordActionsPosition::BeforeCells)
+            ->recordActionsAlignment('start')
+            ->toolbarActions([
+                BulkAction::make('approveSelected')
+                    ->label('Tandai Sesuai')
+                    ->icon(Heroicon::OutlinedCheckCircle)
+                    ->color('success')
+                    ->requiresConfirmation()
+                    ->action(function (Collection $records): void {
+                        $records->each(function (AttendanceLog $record): void {
+                            $record->update([
+                                'verification_status' => 'sesuai',
+                                'verified_by' => Auth::id(),
+                                'reviewed_at' => now(),
+                                'review_note' => null,
+                            ]);
+                        });
+
+                        Notification::make()->title($records->count().' absensi ditandai sesuai.')->success()->send();
+                    }),
+            ])
+            ->emptyStateIcon(Heroicon::OutlinedCamera)
+            ->emptyStateHeading('Belum ada catatan absensi')
+            ->emptyStateDescription('Foto check-in dari kasir outlet maupun staf akan muncul di sini untuk diperiksa.');
+    }
+}

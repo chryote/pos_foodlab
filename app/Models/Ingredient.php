@@ -6,12 +6,18 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable([
-    'code', 'name', 'category', 'item_form', 'unit', 'purchase_uom', 'purchase_conversion', 'net_content',
+    'code', 'name', 'category', 'cost_group', 'item_form', 'unit', 'purchase_uom', 'purchase_conversion', 'net_content',
     'net_content_uom', 'track_batch', 'track_expiry', 'shelf_life_days', 'outlet_purchasable', 'is_active',
     'needs_confirmation', 'notes', 'cost_per_unit', 'transfer_price',
 ])]
 class Ingredient extends Model
 {
+    /** @var array<string, mixed> */
+    protected $attributes = [
+        'unit' => 'unit',
+        'cost_group' => 'hpp',
+    ];
+
     protected function casts(): array
     {
         return [

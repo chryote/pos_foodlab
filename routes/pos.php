@@ -6,6 +6,7 @@ use App\Http\Controllers\Pos\DashboardController;
 use App\Http\Controllers\Pos\DeliveryInvoiceController;
 use App\Http\Controllers\Pos\ExpenseController;
 use App\Http\Controllers\Pos\FaceEnrollmentController;
+use App\Http\Controllers\Pos\IncomingStockController;
 use App\Http\Controllers\Pos\OrderController;
 use App\Http\Controllers\Pos\OutletLotController;
 use App\Http\Controllers\Pos\PurchaseOrderController;
@@ -89,6 +90,9 @@ Route::prefix('pos')->name('pos.')->group(function () {
 
         Route::get('/closing-stock', [ClosingStockController::class, 'index'])->name('closing-stock');
         Route::post('/closing-stock', [ClosingStockController::class, 'store'])->name('closing-stock.store');
+
+        Route::get('/stok-masuk', [IncomingStockController::class, 'index'])->name('stok-masuk');
+        Route::post('/stok-masuk', [IncomingStockController::class, 'store'])->name('stok-masuk.store');
 
         Route::get('/tutup-shift', [TutupShiftController::class, 'index'])->name('tutup-shift');
         Route::post('/tutup-shift', [TutupShiftController::class, 'store'])->name('tutup-shift.store');

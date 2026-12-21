@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasDocuments;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable(['user_id', 'category', 'priority', 'message', 'page_url', 'page_title', 'user_agent', 'viewport', 'screenshot_path', 'status', 'admin_note', 'resolved_at'])]
 class Feedback extends Model
 {
+    use HasDocuments;
+
     protected $table = 'feedback';
 
     public const CATEGORIES = [

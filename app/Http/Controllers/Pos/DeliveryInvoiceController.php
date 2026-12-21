@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Pos;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\DeliveryInvoice;
+use App\Services\DocumentService;
 use App\Services\Pos\DeliveryInvoiceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -20,7 +21,7 @@ class DeliveryInvoiceController extends Controller
 {
     use ResolvesCurrentOutlet;
 
-    public function store(Request $request, DeliveryInvoiceService $service)
+    public function store(Request $request, DeliveryInvoiceService $service, DocumentService $documents)
     {
         $data = $request->validate([
             'invoice_no' => ['required', 'string', 'max:100'],
@@ -37,7 +38,14 @@ class DeliveryInvoiceController extends Controller
             'photos.*.image' => 'Foto bukti harus berupa gambar.',
         ]);
 
-        $paths = collect($request->file('photos', []))->map(fn ($f) => $f->store('receiving', 'public'))->all();
+        $uploaded = $documents->uploadMany(
+            $request->file('photos', []),
+            directory: 'receiving',
+            disk: $documents->publicDisk(),
+            uploadedBy: Auth::user(),
+            collection: 'receiving',
+        );
+        $paths = $uploaded->pluck('path')->all();
 
         try {
             $invoice = $service->submit(
@@ -49,8 +57,9 @@ class DeliveryInvoiceController extends Controller
                 $paths,
                 $data['note'] ?? null
             );
+            $documents->attachTo($uploaded, $invoice);
         } catch (RuntimeException $e) {
-            $service->discardPhotos($paths);   // ditolak: jangan sisakan foto yatim
+            $documents->delete($uploaded);   // ditolak: jangan sisakan foto yatim
 
             return back()->withErrors(['invoice' => $e->getMessage()]);
         }
@@ -61,7 +70,7 @@ class DeliveryInvoiceController extends Controller
     }
 
     /** Koreksi invoice yang diminta cek ulang oleh Pusat. */
-    public function correct(Request $request, DeliveryInvoice $invoice, DeliveryInvoiceService $service)
+    public function correct(Request $request, DeliveryInvoice $invoice, DeliveryInvoiceService $service, DocumentService $documents)
     {
         abort_unless($invoice->outlet_id === $this->currentOutlet()->id, 403);
 
@@ -75,12 +84,20 @@ class DeliveryInvoiceController extends Controller
             'photos.*' => ['image', 'max:5120'],
         ]);
 
-        $paths = collect($request->file('photos', []))->map(fn ($f) => $f->store('receiving', 'public'))->all();
+        $uploaded = $documents->uploadMany(
+            $request->file('photos', []),
+            directory: 'receiving',
+            disk: $documents->publicDisk(),
+            uploadedBy: Auth::user(),
+            collection: 'receiving',
+        );
+        $paths = $uploaded->pluck('path')->all();
 
         try {
             $updated = $service->correct($invoice, Auth::user(), $data['items'], $paths, $data['note'] ?? null);
+            $documents->attachTo($uploaded, $updated);
         } catch (RuntimeException $e) {
-            $service->discardPhotos($paths);
+            $documents->delete($uploaded);
 
             return back()->withErrors(['invoice' => $e->getMessage()]);
         }

@@ -34,14 +34,23 @@ class BelanjaBahanTest extends TestCase
     use RefreshDatabase;
 
     private Company $holding;
+
     private Company $penjualan;
+
     private Outlet $outlet;
+
     private Outlet $other;
+
     private User $kasir;
+
     private Shift $shift;
+
     private Ingredient $ice;
+
     private Ingredient $milk;
+
     private Ingredient $sugar;
+
     private string $token = 'tok-beli';
 
     protected function setUp(): void
@@ -62,9 +71,9 @@ class BelanjaBahanTest extends TestCase
         DeviceProvisioning::create(['outlet_id' => $this->outlet->id, 'device_token' => $this->token, 'provisioned_by' => $this->kasir->id, 'provisioned_at' => now(), 'status' => 'aktif']);
         $this->shift = Shift::create(['outlet_id' => $this->outlet->id, 'kasir_id' => $this->kasir->id, 'modal_awal' => 100000, 'opened_at' => now(), 'status' => 'berjalan']);
 
-        $this->ice = Ingredient::create(['code' => 'RM-ICE-001', 'name' => 'Es batu', 'category' => 'Bahan baku', 'item_form' => 'Pack', 'unit' => 'g', 'cost_per_unit' => 3, 'transfer_price' => 3.6, 'outlet_purchasable' => true, 'is_active' => true]);
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu UHT', 'category' => 'Bahan baku', 'item_form' => 'Pack', 'unit' => 'ml', 'cost_per_unit' => 18, 'transfer_price' => 21.6, 'outlet_purchasable' => true, 'track_expiry' => true, 'is_active' => true]);
-        $this->sugar = Ingredient::create(['code' => 'RM-SUG-001', 'name' => 'Gula pasir', 'category' => 'Bahan baku', 'item_form' => 'Pack', 'unit' => 'g', 'cost_per_unit' => 17, 'transfer_price' => 20.4, 'outlet_purchasable' => false, 'is_active' => true]);
+        $this->ice = Ingredient::create(['code' => 'RM-ICE-001', 'name' => 'Es batu', 'category' => 'Bahan baku', 'item_form' => 'Pack', 'unit' => 'unit', 'cost_per_unit' => 3, 'transfer_price' => 3.6, 'outlet_purchasable' => true, 'is_active' => true]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu UHT', 'category' => 'Bahan baku', 'item_form' => 'Pack', 'unit' => 'unit', 'cost_per_unit' => 18, 'transfer_price' => 21.6, 'outlet_purchasable' => true, 'track_expiry' => true, 'is_active' => true]);
+        $this->sugar = Ingredient::create(['code' => 'RM-SUG-001', 'name' => 'Gula pasir', 'category' => 'Bahan baku', 'item_form' => 'Pack', 'unit' => 'unit', 'cost_per_unit' => 17, 'transfer_price' => 20.4, 'outlet_purchasable' => false, 'is_active' => true]);
     }
 
     private function staff(string $username, string $role, ?Company $company = null): User
@@ -111,7 +120,8 @@ class BelanjaBahanTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['action' => 'expense.purchase']);
 
         // Uang keluar dari laci: kas sistem berkurang sebesar total nota.
-        $summary = (new class {
+        $summary = (new class
+        {
             use ComputesShiftSummary;
 
             public function run(Shift $s): array

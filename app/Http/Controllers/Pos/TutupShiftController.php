@@ -62,11 +62,6 @@ class TutupShiftController extends Controller
 
         $summary = $this->shiftSummary($shift);
 
-        // Permintaan pembatalan yang belum diputuskan SPV bisa mengubah total tunai SETELAH kas diserahkan; selesaikan dulu.
-        if ($summary['pendingCancellations'] > 0) {
-            return back()->withErrors(['kas_fisik' => "Masih ada {$summary['pendingCancellations']} permintaan pembatalan yang menunggu keputusan SPV. Selesaikan dulu sebelum menutup shift."]);
-        }
-
         $selisih = $data['kas_fisik'] - $summary['kasSistem'];
 
         $shift->update([

@@ -3,7 +3,7 @@
 namespace App\Filament\Resources\Expenses\Schemas;
 
 use App\Filament\Support\Idr;
-use App\Support\QcPhotos;
+use App\Services\DocumentService;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
@@ -28,8 +28,8 @@ class ExpenseInfolist
                     TextEntry::make('qty')->label('Jumlah')->formatStateUsing(fn ($state, $record) => rtrim(rtrim(number_format((float) $state, 2, ',', '.'), '0'), ',').' '.$record->ingredient->unit),
                     TextEntry::make('expiry_date')->label('Kedaluwarsa')->date('d M Y')->placeholder('—'),
                 ])->columns(3),
-            ImageEntry::make('photo_path')->label('Foto nota')->getStateUsing(fn ($record) => QcPhotos::url($record->photo_path))->imageHeight(220)->visible(fn ($record) => (bool) $record->photo_path),
-            ImageEntry::make('goods_photo_path')->label('Foto barang')->getStateUsing(fn ($record) => QcPhotos::url($record->goods_photo_path))->imageHeight(220)->visible(fn ($record) => (bool) $record->goods_photo_path),
+            ImageEntry::make('photo_path')->label('Foto nota')->getStateUsing(fn ($record) => app(DocumentService::class)->url($record->photo_path))->imageHeight(220)->visible(fn ($record) => (bool) $record->photo_path),
+            ImageEntry::make('goods_photo_path')->label('Foto barang')->getStateUsing(fn ($record) => app(DocumentService::class)->url($record->goods_photo_path))->imageHeight(220)->visible(fn ($record) => (bool) $record->goods_photo_path),
         ])->columns(2);
     }
 }

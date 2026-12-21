@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\Ingredients\IngredientResource;
+use App\Filament\Resources\Ingredients\Pages\CreateIngredient;
 use App\Filament\Resources\Ingredients\Pages\EditIngredient;
 use App\Filament\Resources\Ingredients\Pages\ListIngredients;
+use App\Filament\Resources\Ingredients\Schemas\IngredientForm;
 use App\Models\Company;
 use App\Models\DeviceProvisioning;
 use App\Models\Ingredient;
@@ -15,7 +17,9 @@ use App\Models\User;
 use App\Models\UserOutletRole;
 use Database\Seeders\ItemMasterSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -49,20 +53,20 @@ class ItemMasterTest extends TestCase
 
         $classic = Ingredient::where('code', 'RM-COF-002')->first();
         $this->assertSame('NESCAFÉ Classic 120 g', $classic->name);   // BOM tidak merusak kolom pertama
-        $this->assertSame('g', $classic->unit);
+        $this->assertSame('unit', $classic->unit);
         $this->assertTrue($classic->track_batch);
         $this->assertTrue($classic->track_expiry);
-        $this->assertEquals(120, $classic->purchase_conversion);
+        $this->assertEquals(36, $classic->purchase_conversion);
 
         $sachet = Ingredient::where('code', 'RM-COF-001')->first();
-        $this->assertSame('sachet', $sachet->unit);
+        $this->assertSame('unit', $sachet->unit);
         $this->assertEquals(600, $sachet->purchase_conversion);
         $this->assertFalse($sachet->needs_confirmation);             // tanda * di CSV dipakai sebagai asumsi demo
         $this->assertStringContainsString('asumsi standar demo', $sachet->notes);
 
         // semua item punya kemasan standar sementara — tidak ada yang tertahan konfirmasi
         $this->assertSame(0, Ingredient::where('needs_confirmation', true)->orWhereNull('purchase_conversion')->count());
-        $this->assertEquals(12000, Ingredient::where('code', 'RM-DAI-001')->value('purchase_conversion'));
+        $this->assertEquals(100, Ingredient::where('code', 'RM-DAI-001')->value('purchase_conversion'));
         $this->assertEquals(50, Ingredient::where('code', 'PK-CUP-016')->value('purchase_conversion'));
 
         // gula pasir: tanpa batch tapi kedaluwarsa dicatat
@@ -70,9 +74,11 @@ class ItemMasterTest extends TestCase
         $this->assertFalse($sugar->track_batch);
         $this->assertTrue($sugar->track_expiry);
 
-        // satuan ambigu g/ml dibakukan ke gram
-        $this->assertSame('g', Ingredient::where('code', 'RM-CRM-002')->value('unit'));
-        $this->assertSame('g', Ingredient::where('code', 'RM-TOP-001')->value('unit'));
+        // seluruh item dibakukan ke satuan unit
+        $this->assertSame(0, Ingredient::where('unit', '!=', 'unit')->count());
+        $this->assertSame(['unit' => 'unit'], IngredientForm::UNITS);
+        $this->assertSame('unit', Ingredient::where('code', 'RM-CRM-002')->value('unit'));
+        $this->assertSame('unit', Ingredient::where('code', 'RM-TOP-001')->value('unit'));
 
         // kemasan tidak melacak batch/kedaluwarsa
         $cup = Ingredient::where('code', 'PK-CUP-016')->first();
@@ -107,7 +113,7 @@ class ItemMasterTest extends TestCase
 
     public function test_purchase_accepts_only_outlet_purchasable_items(): void
     {
-        \Illuminate\Support\Facades\Storage::fake('local');
+        Storage::fake('local');
         $penjualan = Company::create(['name' => 'PT Penjualan', 'code' => 'PENJUALAN', 'type' => 'penjualan']);
         $outlet = Outlet::create(['company_id' => $penjualan->id, 'name' => 'A']);
         $kasir = User::create(['name' => 'Kasir', 'username' => 'kasir-a', 'password' => 'secret']);
@@ -115,12 +121,12 @@ class ItemMasterTest extends TestCase
         DeviceProvisioning::create(['outlet_id' => $outlet->id, 'device_token' => 'tok-a', 'provisioned_by' => $kasir->id, 'provisioned_at' => now(), 'status' => 'aktif']);
         Shift::create(['outlet_id' => $outlet->id, 'kasir_id' => $kasir->id, 'modal_awal' => 100000, 'opened_at' => now(), 'status' => 'berjalan']);
 
-        $ice = Ingredient::create(['name' => 'Es batu', 'unit' => 'g', 'outlet_purchasable' => true]);
-        $milk = Ingredient::create(['name' => 'Susu', 'unit' => 'ml', 'outlet_purchasable' => false]);
+        $ice = Ingredient::create(['name' => 'Es batu', 'unit' => 'unit', 'outlet_purchasable' => true]);
+        $milk = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'outlet_purchasable' => false]);
 
         $buy = fn (int $id, int $qty) => $this->actingAs($kasir)->post('/pos/dashboard/purchases?device_token=tok-a', [
             'items' => [['ingredient_id' => $id, 'qty' => $qty]], 'nominal' => 20000,
-            'photo_nota' => \Illuminate\Http\UploadedFile::fake()->image('nota.jpg'), 'photo_goods' => \Illuminate\Http\UploadedFile::fake()->image('barang.jpg'),
+            'photo_nota' => UploadedFile::fake()->image('nota.jpg'), 'photo_goods' => UploadedFile::fake()->image('barang.jpg'),
         ]);
 
         $buy($milk->id, 500)->assertSessionHasErrors('purchase');
@@ -147,18 +153,58 @@ class ItemMasterTest extends TestCase
     {
         $this->seed(ItemMasterSeeder::class);
         $item = Ingredient::where('code', 'RM-DAI-001')->first();
+        $napkin = Ingredient::where('code', 'PK-NAP-001')->first();
+        $this->assertSame('hpp', $item->cost_group);
+        $this->assertSame('hpp', Ingredient::where('code', 'PK-CUP-016')->value('cost_group'));
+        $this->assertSame('biaya_operasional', $napkin->cost_group);
+        $this->assertSame('biaya_operasional', Ingredient::where('code', 'RM-WAT-001')->value('cost_group'));
+        $this->assertSame('biaya_operasional', Ingredient::where('code', 'PK-STR-001')->value('cost_group'));
+        $this->assertSame('biaya_operasional', Ingredient::where('code', 'PK-BAG-001')->value('cost_group'));
         $this->actingAs($this->companyUser('spv_produksi'));
 
-        Livewire::test(ListIngredients::class)->assertCanSeeTableRecords([$item]);
+        Livewire::test(ListIngredients::class)
+            ->assertCanSeeTableRecords([$item, $napkin])
+            ->assertTableColumnHidden('track_batch')
+            ->assertTableColumnHidden('track_expiry')
+            ->assertTableColumnHidden('shelf_life_days')
+            ->filterTable('cost_group', 'biaya_operasional')
+            ->assertCanSeeTableRecords([$napkin])
+            ->assertCanNotSeeTableRecords([$item]);
 
         Livewire::test(EditIngredient::class, ['record' => $item->getRouteKey()])
-            ->fillForm(['shelf_life_days' => 120, 'outlet_purchasable' => true])
+            ->assertFormFieldIsVisible('cost_group')
+            ->assertFormFieldIsVisible('outlet_purchasable')
+            ->assertFormFieldIsHidden('unit')
+            ->assertFormFieldIsHidden('shelf_life_days')
+            ->assertFormFieldIsHidden('transfer_price')
+            ->fillForm(['name' => 'Susu UHT Full Cream', 'item_form' => 'Kotak 1L', 'cost_group' => 'biaya_operasional', 'outlet_purchasable' => true])
             ->call('save')
             ->assertHasNoFormErrors();
 
         $item->refresh();
-        $this->assertSame(120, $item->shelf_life_days);
+        $this->assertSame('Susu UHT Full Cream', $item->name);
+        $this->assertSame('Kotak 1L', $item->item_form);
+        $this->assertSame('biaya_operasional', $item->cost_group);
         $this->assertTrue($item->outlet_purchasable);
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.item_updated']);
+
+        Livewire::test(CreateIngredient::class)
+            ->fillForm([
+                'code' => 'OP-ELC-001',
+                'name' => 'Token Listrik',
+                'category' => 'Operasional',
+                'cost_group' => 'biaya_operasional',
+                'item_form' => 'Voucher',
+                'is_active' => true,
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $created = Ingredient::where('code', 'OP-ELC-001')->firstOrFail();
+        $this->assertSame('unit', $created->unit);
+        $this->assertSame('biaya_operasional', $created->cost_group);
+
+        $this->seed(ItemMasterSeeder::class);
+        $this->assertSame('biaya_operasional', $item->fresh()->cost_group);
     }
 }

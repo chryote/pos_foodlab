@@ -11,11 +11,10 @@ use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Outlet;
 use App\Models\PurchaseOrder;
-use App\Models\ReturnRequest;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Models\WarehouseStockLot;
-use App\Models\WarehouseStockMovement;
+use App\Services\Dsh\ProductionReportService;
 use App\Services\Pdf\DocumentPdf;
 use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
@@ -35,9 +34,13 @@ class PrintDocumentsTest extends TestCase
     use RefreshDatabase;
 
     private Company $produksi;
+
     private Outlet $outlet;
+
     private User $spv;
+
     private User $spvPacking;
+
     private Ingredient $milk;
 
     protected function setUp(): void
@@ -52,7 +55,7 @@ class PrintDocumentsTest extends TestCase
         $this->outlet = Outlet::create(['company_id' => $penjualan->id, 'name' => 'Outlet A']);
         $this->spv = $this->user('spv_produksi', $this->produksi);
         $this->spvPacking = $this->user('spv_packing', $packing);
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'category' => 'Bahan baku', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'category' => 'Bahan baku', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30]);
     }
 
     private function user(string $role, Company $company): User
@@ -130,7 +133,7 @@ class PrintDocumentsTest extends TestCase
         $movement = app(WarehouseStockService::class)->discardLot($expired, 40, 'kedaluwarsa', null, $this->spv);
         $this->assertPdf($pdf->lotDiscard($movement));
 
-        [$from, $to] = \App\Services\Dsh\ProductionReportService::range('30_hari');
+        [$from, $to] = ProductionReportService::range('30_hari');
         $this->assertPdf($pdf->productionReport($from, $to));
     }
 

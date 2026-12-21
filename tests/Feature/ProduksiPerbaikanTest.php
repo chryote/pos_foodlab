@@ -63,7 +63,7 @@ class ProduksiPerbaikanTest extends TestCase
         $this->produksi = Company::create(['name' => 'PT Produksi', 'code' => 'PRODUKSI', 'type' => 'produksi']);
         $this->outlet = Outlet::create(['company_id' => $penjualan->id, 'name' => 'Outlet A']);
         $this->spv = $this->user('spv_produksi', $this->produksi);
-        $this->milk = Ingredient::create(['name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30]);
+        $this->milk = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30]);
     }
 
     private function user(string $role, Company $company): User
@@ -166,7 +166,7 @@ class ProduksiPerbaikanTest extends TestCase
 
     public function test_finish_rejects_ingredients_outside_the_plan_and_negative_quantities(): void
     {
-        $gula = Ingredient::create(['name' => 'Gula', 'unit' => 'g']);
+        $gula = Ingredient::create(['name' => 'Gula', 'unit' => 'unit']);
         $batch = $this->batches()->start($this->po(5), $this->spv);
 
         $this->expectFailure(fn () => $this->batches()->finish($batch, [
@@ -183,7 +183,7 @@ class ProduksiPerbaikanTest extends TestCase
 
     public function test_finish_rejects_ingredients_outside_the_plan_of_a_stock_batch_too(): void
     {
-        $gula = Ingredient::create(['name' => 'Gula', 'unit' => 'g']);
+        $gula = Ingredient::create(['name' => 'Gula', 'unit' => 'unit']);
         $stok = $this->batches()->startStock($this->spv, [['ingredient_id' => $this->milk->id, 'qty' => 10]]);
 
         $this->expectFailure(fn () => $this->batches()->finish($stok, [['ingredient_id' => $gula->id, 'qty_dihasilkan' => 3]]), 'tidak ada di rencana');
@@ -415,7 +415,7 @@ class ProduksiPerbaikanTest extends TestCase
 
     public function test_adjustment_adding_an_expiring_item_without_shelf_life_requires_a_date(): void
     {
-        $tanpaMasaSimpan = Ingredient::create(['name' => 'Aneh', 'unit' => 'g', 'track_expiry' => true]);
+        $tanpaMasaSimpan = Ingredient::create(['name' => 'Aneh', 'unit' => 'unit', 'track_expiry' => true]);
 
         $this->expectFailure(fn () => app(WarehouseStockService::class)->adjust($tanpaMasaSimpan, 10, 'stock_opname', null, $this->spv), 'wajib diisi');
         $this->assertSame(0, WarehouseStockLot::where('ingredient_id', $tanpaMasaSimpan->id)->count());
@@ -426,7 +426,7 @@ class ProduksiPerbaikanTest extends TestCase
 
     public function test_adjustment_adding_a_non_expiring_item_stays_without_expiry(): void
     {
-        $air = Ingredient::create(['name' => 'Air', 'unit' => 'ml', 'track_expiry' => false]);
+        $air = Ingredient::create(['name' => 'Air', 'unit' => 'unit', 'track_expiry' => false]);
 
         app(WarehouseStockService::class)->adjust($air, 100, 'stock_opname', null, $this->spv);
         $this->assertNull(WarehouseStockLot::where('ingredient_id', $air->id)->value('expiry_date'));
@@ -462,8 +462,8 @@ class ProduksiPerbaikanTest extends TestCase
         $this->seed(ItemMasterSeeder::class);
 
         $latte = Ingredient::where('code', 'RM-MIX-001')->firstOrFail();
-        $this->assertEquals(150, $latte->cost_per_unit);
-        $this->assertEquals(180, $latte->transfer_price);                                                       // biaya x 1,2
+        $this->assertEquals(3750, $latte->cost_per_unit);
+        $this->assertEquals(4500, $latte->transfer_price);                                                       // biaya x 1,2
 
         $latte->update(['cost_per_unit' => 200, 'transfer_price' => 260]);                                      // koreksi admin
         $this->seed(ItemMasterSeeder::class);
@@ -480,8 +480,8 @@ class ProduksiPerbaikanTest extends TestCase
 
         (require database_path('migrations/2026_10_03_600001_fill_estimated_item_costs.php'))->up();
 
-        $this->assertEquals(150, Ingredient::where('code', 'RM-MIX-001')->value('cost_per_unit'));
-        $this->assertEquals(180, Ingredient::where('code', 'RM-MIX-001')->value('transfer_price'));
+        $this->assertEquals(3750, Ingredient::where('code', 'RM-MIX-001')->value('cost_per_unit'));
+        $this->assertEquals(4500, Ingredient::where('code', 'RM-MIX-001')->value('transfer_price'));
         $this->assertEquals(999, Ingredient::where('code', 'RM-MIX-002')->value('cost_per_unit'));
         $this->assertEquals(1200, Ingredient::where('code', 'RM-MIX-002')->value('transfer_price'));
     }

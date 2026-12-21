@@ -35,10 +35,15 @@ class MenuResepTest extends TestCase
     use RefreshDatabase;
 
     private Company $holding;
+
     private Company $penjualan;
+
     private Outlet $outlet;
+
     private User $admin;
+
     private User $kasir;
+
     private string $token = 'tok-menu';
 
     protected function setUp(): void
@@ -67,7 +72,7 @@ class MenuResepTest extends TestCase
         return $u;
     }
 
-    private function ingredient(string $name, float $cost = 10, string $unit = 'ml'): Ingredient
+    private function ingredient(string $name, float $cost = 10, string $unit = 'unit'): Ingredient
     {
         return Ingredient::create(['code' => 'T-'.strtoupper(substr(md5($name), 0, 6)), 'name' => $name, 'category' => 'bahan', 'item_form' => 'curah', 'unit' => $unit, 'cost_per_unit' => $cost, 'transfer_price' => 0, 'is_active' => true]);
     }
@@ -138,7 +143,7 @@ class MenuResepTest extends TestCase
     public function test_admin_creates_and_edits_a_menu_with_its_recipe_and_it_is_logged(): void
     {
         $milk = $this->ingredient('Susu', 20);
-        $coffee = $this->ingredient('Kopi', 100, 'g');
+        $coffee = $this->ingredient('Kopi', 100, 'unit');
         $category = ProductCategory::create(['name' => 'Kopi']);
         $this->actingAs($this->admin);
 
@@ -240,7 +245,7 @@ class MenuResepTest extends TestCase
         // Dua menu berbagi susu: 1 Latte (120) + 2 Mocha (200) = 320 > 300 -> ditolak walau tiap menu sendiri cukup.
         $this->order([['product_id' => $latte->id, 'qty' => 1], ['product_id' => $mocha->id, 'qty' => 2]])->assertSessionHasErrors('items');
         $message = session('errors')->first('items');
-        $this->assertStringContainsString('Susu (butuh 320 ml, tersedia 300 ml)', $message);
+        $this->assertStringContainsString('Susu (butuh 320 unit, tersedia 300 unit)', $message);
 
         $this->assertSame(0, Order::count());
         $this->assertSame(300.0, $this->stockOf('Susu'));

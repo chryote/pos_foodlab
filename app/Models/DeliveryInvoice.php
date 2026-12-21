@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasDocuments;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 
 #[Fillable(['outlet_id', 'shipment_id', 'invoice_no', 'tanggal', 'status', 'validation', 'approved_by', 'approved_at', 'stock_posted_at', 'photo_paths', 'variance_note', 'responsible', 'resolution_note', 'recheck_note', 'recheck_at'])]
 class DeliveryInvoice extends Model
 {
+    use HasDocuments;
+
     protected function casts(): array
     {
         return [
@@ -43,7 +47,7 @@ class DeliveryInvoice extends Model
      * Baris yang jumlah diterimanya berbeda dari yang dikirim (di luar toleransi `config('penerimaan.tolerance')`).
      * Invoice manual tanpa pengiriman tidak punya acuan jumlah kirim, jadi tidak pernah punya selisih.
      */
-    public function varianceItems(): \Illuminate\Support\Collection
+    public function varianceItems(): Collection
     {
         $tolerance = (float) config('penerimaan.tolerance');
 

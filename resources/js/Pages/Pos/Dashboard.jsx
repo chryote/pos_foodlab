@@ -49,10 +49,10 @@ function ShiftSummary({ info }) {
 
 const TABS = [
     { key: 'pengeluaran', label: 'Pengeluaran' },
-    { key: 'stok', label: 'Stok Outlet' },
-    { key: 'invoice', label: 'Penerimaan Barang' },
-    { key: 'kedaluwarsa', label: 'Kedaluwarsa' },
-    { key: 'retur', label: 'Retur' },
+    { key: 'stok', label: 'Stok Outlet', hidden: true },
+    { key: 'invoice', label: 'Penerimaan Barang', hidden: true },
+    { key: 'kedaluwarsa', label: 'Kedaluwarsa', hidden: true },
+    { key: 'retur', label: 'Retur', hidden: true },
 ];
 
 const selectClass = 'h-12 w-full rounded-lg border border-input bg-transparent px-3 text-base';
@@ -431,7 +431,7 @@ export default function Dashboard({ outlet, hasOpenShift, shiftInfo, expenses, e
             </header>
             <ShiftSummary info={shiftInfo} />
             <div className="flex flex-wrap gap-2 px-4 pt-4">
-                {TABS.map((t) => {
+                {TABS.filter((t) => !t.hidden).map((t) => {
                     const urgent = t.key === 'kedaluwarsa' ? expiryLots.filter((l) => l.status !== 'aman').length : t.key === 'stok' ? lowCount : 0;
 
                     return (

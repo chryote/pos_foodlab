@@ -176,20 +176,7 @@ class OutletLotService
         $movement = DB::transaction(function () use ($outlet, $ingredient, $mode, $qty, $reasonKey, $note, $by, $expiry, $lotNo) {
             $stock = $this->lockedStock($outlet->id, $ingredient->id);
             $willIncrease = $mode === 'add' || $qty > (float) $stock->current_stock + 1e-9;
-            $lotExpiry = null;
-
-            if ($willIncrease && $ingredient->track_expiry) {
-                $lotExpiry = $expiry?->copy()->startOfDay()
-                    ?? ($ingredient->shelf_life_days ? now()->startOfDay()->addDays($ingredient->shelf_life_days) : null);
-
-                if (! $lotExpiry) {
-                    throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} wajib diisi untuk stok yang ditambahkan.");
-                }
-
-                if ($lotExpiry->lt(now()->startOfDay())) {
-                    throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} tidak boleh di masa lalu.");
-                }
-            }
+            $lotExpiry = $willIncrease ? $this->resolveIncomingExpiry($ingredient, $expiry) : null;
 
             if ($mode === 'add') {
                 $cleanLot = trim((string) $lotNo);
@@ -232,6 +219,123 @@ class OutletLotService
         );
 
         return $movement;
+    }
+
+    /**
+     * Input stok masuk langsung dari aplikasi kasir POS (menambah stok outlet segera beserta lot kedaluwarsa bila perlu).
+     *
+     * @param  array<int, array{ingredient_id: int|string, qty: int|float|string, expiry_date?: ?string, lot_no?: ?string}>  $items
+     * @return list<StockMovement>
+     */
+    public function recordIncoming(Outlet $outlet, array $items, ?string $note, User $by): array
+    {
+        if ($items === []) {
+            throw new RuntimeException('Isi jumlah masuk minimal untuk satu bahan.');
+        }
+
+        $ingredients = Ingredient::whereIn('id', collect($items)->pluck('ingredient_id'))
+            ->where('is_active', true)
+            ->get()
+            ->keyBy('id');
+
+        $seen = [];
+        $prepared = [];
+        $cleanNote = trim((string) $note);
+
+        foreach ($items as $row) {
+            $ingredient = $ingredients[$row['ingredient_id']] ?? null;
+
+            if (! $ingredient) {
+                throw new RuntimeException('Ada bahan yang tidak ditemukan atau sudah nonaktif.');
+            }
+
+            if (isset($seen[$ingredient->id])) {
+                throw new RuntimeException("{$ingredient->name} diisi lebih dari satu kali.");
+            }
+            $seen[$ingredient->id] = true;
+
+            $qty = (float) $row['qty'];
+
+            if ($qty <= 0) {
+                throw new RuntimeException("Jumlah {$ingredient->name} harus lebih dari 0.");
+            }
+
+            $expiry = ! empty($row['expiry_date']) ? Carbon::parse($row['expiry_date']) : null;
+            $lotExpiry = $this->resolveIncomingExpiry($ingredient, $expiry);
+            $cleanLot = trim((string) ($row['lot_no'] ?? ''));
+
+            $prepared[] = [
+                'ingredient' => $ingredient,
+                'qty' => $qty,
+                'expiry' => $lotExpiry,
+                'lot_no' => $cleanLot !== '' ? $cleanLot : 'MASUK-'.now()->format('Ymd'),
+            ];
+        }
+
+        $movements = DB::transaction(function () use ($outlet, $prepared, $cleanNote, $by) {
+            $created = [];
+
+            foreach ($prepared as $entry) {
+                /** @var Ingredient $ingredient */
+                $ingredient = $entry['ingredient'];
+
+                $this->increase(
+                    $outlet->id,
+                    $ingredient->id,
+                    $entry['qty'],
+                    $entry['lot_no'],
+                    'stok_masuk',
+                    $entry['expiry'],
+                );
+
+                $created[] = StockMovement::create([
+                    'outlet_id' => $outlet->id,
+                    'ingredient_id' => $ingredient->id,
+                    'type' => 'masuk_manual',
+                    'qty' => $entry['qty'],
+                    'ref_type' => 'pos_incoming',
+                    'ref_id' => $by->id,
+                    'note' => $cleanNote !== '' ? $cleanNote : 'Stok masuk dari POS',
+                    'created_at' => now(),
+                ]);
+            }
+
+            return $created;
+        });
+
+        $summary = collect($prepared)
+            ->map(fn (array $e): string => $e['ingredient']->name.' +'.rtrim(rtrim(number_format($e['qty'], 4, ',', '.'), '0'), ',').' '.$e['ingredient']->unit)
+            ->all();
+
+        ActivityLogger::log(
+            'outlet.incoming_stock',
+            "Input stok masuk di {$outlet->name} (".count($movements).' bahan)'.($cleanNote !== '' ? ": {$cleanNote}" : ''),
+            $movements[0],
+            ['outlet' => $outlet->name, 'bahan' => $summary, 'catatan' => $cleanNote ?: null],
+            $by
+        );
+
+        return $movements;
+    }
+
+    private function resolveIncomingExpiry(Ingredient $ingredient, ?Carbon $expiry): ?Carbon
+    {
+        if (! $ingredient->track_expiry) {
+            return null;
+        }
+
+        $lotExpiry = $expiry?->copy()->startOfDay()
+            ?? ($ingredient->shelf_life_days ? now()->startOfDay()->addDays($ingredient->shelf_life_days) : null);
+
+        if (! $lotExpiry) {
+            throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} wajib diisi untuk stok yang ditambahkan.");
+        }
+
+        if ($lotExpiry->lt(now()->startOfDay())) {
+            throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} tidak boleh di masa lalu.");
+        }
+
+        return $lotExpiry;
     }
 
     /** Buang sebagian/seluruh sisa satu lot outlet (susut kedaluwarsa/rusak). */

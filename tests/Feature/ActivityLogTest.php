@@ -45,7 +45,7 @@ class ActivityLogTest extends TestCase
         $spv = $this->user('spv_regional');
         $po = PurchaseOrder::create(['outlet_id' => $outlet->id, 'po_no' => 'PO-1', 'status' => 'menunggu_approval_spv', 'source' => 'manual']);
 
-        $ingredient = \App\Models\Ingredient::create(['code' => 'RM-T-1', 'name' => 'Bahan uji', 'unit' => 'pcs']);
+        $ingredient = Ingredient::create(['code' => 'RM-T-1', 'name' => 'Bahan uji', 'unit' => 'unit']);
         $po->items()->create(['ingredient_id' => $ingredient->id, 'qty_diminta' => 10]);   // PO kosong tidak bisa disetujui
 
         app(PurchaseOrderService::class)->approve($po->load('items'), [], $spv);
@@ -72,7 +72,7 @@ class ActivityLogTest extends TestCase
 
     public function test_stock_adjustment_is_logged_with_before_after_properties(): void
     {
-        $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'gram']);
+        $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'unit']);
         DB::table('warehouse_stocks')->insert(['company_id' => $this->produksi->id, 'ingredient_id' => $ing->id, 'current_stock' => 1000]);
 
         app(WarehouseStockService::class)->adjust($ing, 900, 'rusak_susut', 'Tumpah', $this->user('spv_produksi'));

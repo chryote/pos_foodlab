@@ -72,7 +72,7 @@ class RoleDashboardTest extends TestCase
     {
         $quick = QuickActionsWidget::class;      // pintasan: semua role panel, isinya menyesuaikan role
         $mgmt = [
-            SalesTodayWidget::class, WeatherVsRevenueWidget::class, KasRecapWidget::class, ScmPipelineWidget::class,
+            SalesTodayWidget::class, WeatherVsRevenueWidget::class, KasRecapWidget::class,
             PeriodKpiWidget::class, SalesTrendChart::class, TopProductsChart::class, PeakHoursChart::class, OutletComparisonChart::class,
             $quick,
         ];
@@ -134,7 +134,7 @@ class RoleDashboardTest extends TestCase
 
     public function test_production_target_compares_last_7_days_to_daily_target_times_7(): void
     {
-        $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'gram']);
+        $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'unit']);
         ProductionSetting::create(['ingredient_id' => $ing->id, 'target_daily_qty' => 100, 'min_stock_qty' => 50]);
         $user = $this->userWithRole('spv_produksi', $this->produksi);
 
@@ -160,7 +160,7 @@ class RoleDashboardTest extends TestCase
     {
         $service = app(ScmInsightsService::class);
         foreach ([['A', 0], ['B', 30], ['C', 60]] as [$name, $stock]) {
-            $ing = Ingredient::create(['name' => $name, 'unit' => 'gram']);
+            $ing = Ingredient::create(['name' => $name, 'unit' => 'unit']);
             ProductionSetting::create(['ingredient_id' => $ing->id, 'target_daily_qty' => 10, 'min_stock_qty' => 50]);
             DB::table('warehouse_stocks')->insert(['company_id' => $this->produksi->id, 'ingredient_id' => $ing->id, 'current_stock' => $stock]);
         }
@@ -173,7 +173,7 @@ class RoleDashboardTest extends TestCase
 
     public function test_ingredients_without_minimum_are_not_monitored(): void
     {
-        $ing = Ingredient::create(['name' => 'Tanpa Minimum', 'unit' => 'gram']);
+        $ing = Ingredient::create(['name' => 'Tanpa Minimum', 'unit' => 'unit']);
         ProductionSetting::create(['ingredient_id' => $ing->id, 'target_daily_qty' => 0, 'min_stock_qty' => 0]);
 
         $this->assertSame([], app(ScmInsightsService::class)->warehouseStock());

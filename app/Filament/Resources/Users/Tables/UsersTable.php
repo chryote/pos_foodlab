@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\Tables;
 
 use App\Models\User;
+use App\Services\DocumentService;
 use App\Services\Sdm\UserAdministrationService as Svc;
 use Carbon\Carbon;
 use Filament\Actions\Action;
@@ -10,7 +11,9 @@ use Filament\Actions\EditAction;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\Auth;
@@ -43,9 +46,17 @@ class UsersTable
                     ->bulleted()
                     ->wrap(),
                 IconColumn::make('is_active')->label('Aktif')->boolean(),
+                ImageColumn::make('face_photo')
+                    ->label('Foto Wajah')
+                    ->getStateUsing(fn (User $record) => $record->latestFaceEnrollment?->photo_path)
+                    ->disk(fn (User $record) => $record->latestFaceEnrollment?->documents->first()?->disk ?? app(DocumentService::class)->defaultDisk())
+                    ->visibility(fn (User $record) => $record->latestFaceEnrollment?->documents->first()?->visibility ?? 'private')
+                    ->circular()
+                    ->imageHeight(36)
+                    ->placeholder('—'),
                 IconColumn::make('has_face')->label('Wajah')->boolean()
                     ->state(fn ($record) => (bool) $record->has_face)
-                    ->tooltip('Wajah terdaftar untuk verifikasi login'),
+                    ->tooltip('Foto wajah terdaftar sebagai referensi absensi'),
                 IconColumn::make('pegawai')->label('Pegawai')->boolean()
                     ->state(fn ($record) => (bool) $record->employee)
                     ->tooltip('Sudah punya data kepegawaian'),
@@ -105,7 +116,7 @@ class UsersTable
                     ->icon(Heroicon::OutlinedFaceSmile)
                     ->color('gray')
                     ->url(fn (User $record) => route('pos.dev.enroll-face', ['user_id' => $record->id, 'return' => '/admin/akun-pengguna'])),
-            ], position: \Filament\Tables\Enums\RecordActionsPosition::BeforeCells)
+            ], position: RecordActionsPosition::BeforeCells)
             ->recordActionsAlignment('start')
             ->emptyStateIcon(Heroicon::OutlinedKey)
             ->emptyStateHeading('Belum ada akun')

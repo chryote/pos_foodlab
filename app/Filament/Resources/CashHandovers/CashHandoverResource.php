@@ -6,7 +6,6 @@ use App\Filament\Resources\CashHandovers\Pages\ListCashHandovers;
 use App\Filament\Resources\CashHandovers\Pages\ViewCashHandover;
 use App\Filament\Resources\CashHandovers\Schemas\CashHandoverInfolist;
 use App\Filament\Resources\CashHandovers\Tables\CashHandoversTable;
-use App\Filament\Support\AdminPusatAccess;
 use App\Models\CashHandover;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -35,7 +34,7 @@ class CashHandoverResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return AdminPusatAccess::check();
+        return false;
     }
 
     /** Jumlah setoran yang menunggu konfirmasi lunas Admin Pusat. */

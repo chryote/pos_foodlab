@@ -15,11 +15,10 @@ class ScmPipelineWidget extends Widget
 
     protected int|string|array $columnSpan = 'full';
 
-    // Ringkasan seluruh pipeline: manajemen saja. SPV tiap tahap melihat
-    // widget antrian tahapnya sendiri (ProductionQueue/PackingQueue/ShippingQueue).
+    // Disembunyikan dari dasbor manajemen.
     public static function canView(): bool
     {
-        return \App\Filament\Support\CompanyRoleAccess::management();
+        return false;
     }
 
     public function getScmPipeline(): array

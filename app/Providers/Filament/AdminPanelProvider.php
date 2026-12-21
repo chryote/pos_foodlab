@@ -82,7 +82,7 @@ class AdminPanelProvider extends PanelProvider
             // Menu pengguna: "Profil Saya" (edit profil + ubah password).
             ->profile(EditProfile::class, isSimple: false)
             // Urutan grup menu SPV Produksi; grup lain mengikuti setelahnya.
-            ->navigationGroups(['Produksi', 'Stok', 'Laporan', 'Pantau SCM'])
+            ->navigationGroups(['Produksi', 'Stok', 'Laporan'])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             // Dasbor kustom (filter periode & outlet) ditemukan otomatis dari app/Filament/Pages/Dashboard.php.

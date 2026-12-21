@@ -6,11 +6,10 @@ use App\Http\Controllers\Concerns\ThrottlesLogins;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLog;
 use App\Models\Company;
-use App\Models\FaceEnrollment;
 use App\Models\User;
 use App\Models\UserCompanyRole;
 use App\Services\ActivityLogger;
-use App\Services\Pos\FaceRecognitionService;
+use App\Services\DocumentService;
 use App\Services\Sdm\UserAdministrationService;
 use App\Support\ReviewBypass;
 use Illuminate\Http\Request;
@@ -176,11 +175,13 @@ class AuthController extends Controller
         return back()->withErrors(['password' => 'Username/email atau password salah, atau akun tidak memiliki peran aktif.']);
     }
 
-    public function verifyFace(Request $request, FaceRecognitionService $faceRecognition)
+    public function verifyFace(Request $request, DocumentService $documents)
     {
-        $data = $request->validate([
-            'descriptor' => ['required', 'array', 'size:128'],
-            'descriptor.*' => ['numeric'],
+        $request->validate([
+            'photo' => ['required', 'image', 'max:5120'],
+        ], [
+            'photo.required' => 'Foto check-in wajib diambil.',
+            'photo.image' => 'Foto check-in harus berupa gambar.',
         ]);
 
         $session = $request->session();
@@ -191,26 +192,31 @@ class AuthController extends Controller
             abort(403);
         }
 
-        $enrollment = FaceEnrollment::where('user_id', $userId)->latest('enrolled_at')->first();
-
-        if (! $enrollment) {
-            return back()->withErrors(['descriptor' => 'Wajah belum terdaftar. Lakukan enrollment terlebih dahulu.']);
-        }
-
-        $stored = json_decode($enrollment->embedding_data, true);
-
-        if (! $faceRecognition->matches($data['descriptor'], $stored)) {
-            return back()->withErrors(['descriptor' => 'Wajah tidak cocok, silakan coba lagi.']);
-        }
-
-        AttendanceLog::create([
-            'user_id' => $userId,
-            'company_id' => $companyId,
-            'verified_at' => now(),
-            'method' => 'face_recognition',
-        ]);
-
         $loggedInUser = User::findOrFail($userId);
+        $doc = $documents->upload(
+            file: $request->file('photo'),
+            directory: 'attendance',
+            uploadedBy: $loggedInUser,
+            collection: 'attendance',
+            compressImage: true,
+        );
+
+        try {
+            $log = AttendanceLog::create([
+                'user_id' => $userId,
+                'company_id' => $companyId,
+                'verified_at' => now(),
+                'method' => 'photo',
+                'photo_path' => $doc->path,
+                'verification_status' => 'menunggu',
+            ]);
+            $documents->attachTo([$doc], $log);
+        } catch (\Throwable $e) {
+            $documents->delete($doc);
+
+            throw $e;
+        }
+
         Auth::login($loggedInUser);
         $this->clearStaffLoginSession($request);
         $session->regenerate();

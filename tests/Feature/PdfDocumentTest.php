@@ -15,6 +15,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Tests\TestCase;
 
 /** Dokumen PDF (slip gaji, invoice pengiriman, laporan keuangan) dan ekspor laporan keuangan. */
@@ -23,7 +24,9 @@ class PdfDocumentTest extends TestCase
     use RefreshDatabase;
 
     private Company $holding;
+
     private Company $penjualan;
+
     private User $admin;
 
     protected function setUp(): void
@@ -41,7 +44,7 @@ class PdfDocumentTest extends TestCase
     }
 
     /** Isi respons unduhan sebagai string. */
-    private function body(\Symfony\Component\HttpFoundation\StreamedResponse $response): string
+    private function body(StreamedResponse $response): string
     {
         ob_start();
         $response->sendContent();
@@ -67,7 +70,7 @@ class PdfDocumentTest extends TestCase
     public function test_delivery_invoice_pdf_renders_with_items(): void
     {
         $outlet = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'Merdeka']);
-        $ing = Ingredient::create(['name' => 'Kopi Bubuk', 'unit' => 'gram']);
+        $ing = Ingredient::create(['name' => 'Kopi Bubuk', 'unit' => 'unit']);
         $invoice = DeliveryInvoice::create(['outlet_id' => $outlet->id, 'invoice_no' => 'SJ-0001', 'tanggal' => today(), 'status' => 'menunggu_approval']);
         DB::table('delivery_invoice_items')->insert(['delivery_invoice_id' => $invoice->id, 'ingredient_id' => $ing->id, 'qty_kirim' => 1000, 'qty_real' => 980]);
 

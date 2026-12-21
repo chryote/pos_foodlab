@@ -39,7 +39,6 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
     const alreadyClosed = shift.status === 'ditutup';
     const fisikNum = fisik === '' ? null : Number(fisik);
     const selisihPreview = fisikNum !== null ? fisikNum - shift.kasSistem : null;
-    const blockedByCancel = shift.pendingCancellations > 0;
 
     function submit() {
         setProcessing(true);
@@ -99,18 +98,6 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
                                     onClick={() => router.visit(route('pos.closing-stock'))}
                                 >
                                     Ke Closing Stock
-                                </Button>
-                            </div>
-                        )}
-
-                        {blockedByCancel && (
-                            <div className="flex items-center justify-between rounded-xl bg-amber-500/10 p-4">
-                                <span className="flex items-center gap-2 text-sm font-semibold text-amber-700">
-                                    <TriangleAlertIcon className="size-4" />
-                                    Masih ada {shift.pendingCancellations} permintaan pembatalan yang menunggu keputusan SPV. Selesaikan dulu sebelum menutup shift.
-                                </span>
-                                <Button size="sm" onClick={() => router.visit(route('pos.antrian'))}>
-                                    Ke Antrian
                                 </Button>
                             </div>
                         )}
@@ -222,7 +209,7 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
                                         </p>
                                         {props.errors?.kas_fisik && <p className="text-sm text-destructive">{props.errors.kas_fisik}</p>}
                                         <Button
-                                            disabled={fisikNum === null || !closingStockDone || blockedByCancel || processing}
+                                            disabled={fisikNum === null || !closingStockDone || processing}
                                             onClick={submit}
                                         >
                                             <DoorClosedIcon className="size-4" />

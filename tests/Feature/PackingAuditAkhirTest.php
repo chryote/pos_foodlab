@@ -7,16 +7,19 @@ use App\Filament\Resources\ReceivingClaims\Pages\ListReceivingClaims;
 use App\Filament\Resources\ReceivingClaims\ReceivingClaimResource;
 use App\Models\Company;
 use App\Models\DeliveryInvoice;
+use App\Models\DeviceProvisioning;
 use App\Models\Ingredient;
 use App\Models\Outlet;
 use App\Models\PackingOrder;
 use App\Models\PurchaseOrder;
 use App\Models\ReceivingClaim;
 use App\Models\User;
+use App\Services\Dsh\ScmInsightsService;
 use App\Services\Dsh\TaskInboxService;
 use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\ShipmentService;
+use App\Support\Documents;
 use App\Support\QcChecklist;
 use App\Support\QcPhotos;
 use Filament\Actions\Testing\TestAction;
@@ -37,11 +40,17 @@ class PackingAuditAkhirTest extends TestCase
     use RefreshDatabase;
 
     private Company $holding;
+
     private Outlet $outlet;
+
     private User $spv;
+
     private User $packer;
+
     private User $shipper;
+
     private User $admin;
+
     private Ingredient $milk;
 
     protected function setUp(): void
@@ -63,7 +72,7 @@ class PackingAuditAkhirTest extends TestCase
         $this->packer = $this->user('spv_packing', $packing);
         $this->shipper = $this->user('spv_pengiriman', $pengiriman);
         $this->admin = $this->user('admin_pusat', $this->holding);
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
     }
 
     private function user(string $role, Company $company): User
@@ -301,7 +310,7 @@ class PackingAuditAkhirTest extends TestCase
             ->assertCanSeeTableRecords([$picked])
             ->assertCanNotSeeTableRecords([$waiting]);
 
-        $q = app(\App\Services\Dsh\ScmInsightsService::class)->packingQueue();
+        $q = app(ScmInsightsService::class)->packingQueue();
         $this->assertSame(1, $q['diserahkan7']);
         Livewire::test(ListPackingOrders::class)->filterTable('diserahkan_7_hari', true)->assertCanSeeTableRecords([$picked])->assertCanNotSeeTableRecords([$waiting]);
         $this->assertSame(1, $q['siapSerah']);                                   // sama dengan baris filter "Menunggu diambil"
@@ -430,7 +439,7 @@ class PackingAuditAkhirTest extends TestCase
     {
         $company = Company::find(DB::table('user_company_roles')->where('user_id', $user->id)->value('company_id'));
         $token = 'tok-'.$company->id;
-        \App\Models\DeviceProvisioning::firstOrCreate(['device_token' => $token], ['company_id' => $company->id, 'provisioned_by' => $user->id, 'provisioned_at' => now(), 'status' => 'aktif']);
+        DeviceProvisioning::firstOrCreate(['device_token' => $token], ['company_id' => $company->id, 'provisioned_by' => $user->id, 'provisioned_at' => now(), 'status' => 'aktif']);
 
         return $token;
     }
@@ -439,7 +448,7 @@ class PackingAuditAkhirTest extends TestCase
     {
         $pack = $this->pass($this->packed());
         $tokenPacker = $this->provision($this->packer);
-        $url = fn (string $doc, ?PackingOrder $rec, array $extra = []) => \App\Support\Documents::printUrl($doc, $rec, $extra);
+        $url = fn (string $doc, ?PackingOrder $rec, array $extra = []) => Documents::printUrl($doc, $rec, $extra);
 
         $res = $this->actingAs($this->packer)->get($url('packing_list', $pack, ['device_token' => $tokenPacker]));
         $res->assertOk();
@@ -464,7 +473,7 @@ class PackingAuditAkhirTest extends TestCase
         // dokumen tak dikenal / data tak ada
         $this->flushSession();
         $this->actingAs($this->packer)->get($url('rahasia', null, ['device_token' => $tokenPacker]))->assertNotFound();
-        $this->actingAs($this->packer)->get(\App\Support\Documents::printUrl('packing_list', (new PackingOrder)->forceFill(['id' => 99999]), ['device_token' => $tokenPacker]))->assertNotFound();
+        $this->actingAs($this->packer)->get(Documents::printUrl('packing_list', (new PackingOrder)->forceFill(['id' => 99999]), ['device_token' => $tokenPacker]))->assertNotFound();
 
         // belum login → tidak ada PDF
         $this->flushSession();
@@ -476,15 +485,15 @@ class PackingAuditAkhirTest extends TestCase
     {
         $token = $this->provision($this->admin);
 
-        $this->actingAs($this->admin)->get(\App\Support\Documents::printUrl('financial_report', null, ['period' => '2026-10', 'device_token' => $token]))->assertOk();
-        $this->actingAs($this->admin)->get(\App\Support\Documents::printUrl('production_report', null, ['from' => '2026-10-01', 'to' => '2026-10-04', 'device_token' => $token]))->assertOk();
-        $this->actingAs($this->admin)->get(\App\Support\Documents::printUrl('financial_report', null, ['period' => 'abc', 'device_token' => $token]))->assertStatus(422);
+        $this->actingAs($this->admin)->get(Documents::printUrl('financial_report', null, ['period' => '2026-10', 'device_token' => $token]))->assertOk();
+        $this->actingAs($this->admin)->get(Documents::printUrl('production_report', null, ['from' => '2026-10-01', 'to' => '2026-10-04', 'device_token' => $token]))->assertOk();
+        $this->actingAs($this->admin)->get(Documents::printUrl('financial_report', null, ['period' => 'abc', 'device_token' => $token]))->assertStatus(422);
     }
 
     public function test_download_mode_still_sends_an_attachment(): void
     {
         $pack = $this->pass($this->packed());
-        $response = \App\Support\Documents::render('pick_list', $pack, [], false);
+        $response = Documents::render('pick_list', $pack, [], false);
 
         $this->assertStringStartsWith('attachment;', (string) $response->headers->get('Content-Disposition'));
     }

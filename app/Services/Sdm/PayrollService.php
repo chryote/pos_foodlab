@@ -188,6 +188,7 @@ class PayrollService
     {
         return AttendanceLog::where('user_id', $employee->user_id)
             ->whereBetween('verified_at', [$start, $end])
+            ->where('verification_status', '!=', 'tidak_sesuai')
             ->where(function ($query) use ($employee) {
                 $query->where('company_id', $employee->company_id)
                     ->orWhereHas('outlet', fn ($q) => $q->where('company_id', $employee->company_id));

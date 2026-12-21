@@ -5,10 +5,14 @@ namespace App\Services\Pos;
 use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
 use App\Models\CancellationRequest;
 use App\Models\CashHandover;
+use App\Models\Expense;
 use App\Models\Outlet;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
 use App\Models\Shift;
+use App\Services\DocumentService;
+use App\Services\Scm\PurchaseOrderContext;
+use App\Services\Scm\ReturnRequestService;
 
 class SpvPanelData
 {
@@ -39,7 +43,7 @@ class SpvPanelData
             ->latest('id')
             ->get()
             ->map(function ($po) {
-                $ctx = collect(\App\Services\Scm\PurchaseOrderContext::for($po)['items'])->keyBy('id');
+                $ctx = collect(PurchaseOrderContext::for($po)['items'])->keyBy('id');
 
                 return [
                     'id' => $po->id,
@@ -73,7 +77,7 @@ class SpvPanelData
                     'name' => $i->ingredient->name,
                     'unit' => $i->ingredient->unit,
                     'qty' => (float) $i->qty,
-                    'reason' => \App\Services\Scm\ReturnRequestService::RUSAK_REASONS[$i->reason] ?? null,
+                    'reason' => ReturnRequestService::RUSAK_REASONS[$i->reason] ?? null,
                 ]),
                 'photos' => $rr->photoUrls(),
                 'deliveryInvoiceNo' => $rr->deliveryInvoice?->invoice_no,
@@ -97,12 +101,12 @@ class SpvPanelData
                     'selisih' => $summary['selisih'],
                     'pengeluaran' => $summary['pengeluaran'],
                     'setoran' => $summary['setoran'],
-                    'expenses' => \App\Models\Expense::where('shift_id', $s->id)->orderBy('created_at')->get()->map(fn ($e) => [
+                    'expenses' => Expense::where('shift_id', $s->id)->orderBy('created_at')->get()->map(fn ($e) => [
                         'id' => $e->id,
                         'nominal' => (float) $e->nominal,
                         'category' => config('kas.expense_categories')[$e->category] ?? null,
                         'note' => $e->note,
-                        'photoUrl' => $e->photo_path ? \Illuminate\Support\Facades\Storage::disk('public')->url($e->photo_path) : null,
+                        'photoUrl' => app(DocumentService::class)->url($e->photo_path),
                     ]),
                 ];
             });

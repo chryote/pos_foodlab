@@ -2,9 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\PackingOrders\PackingOrderResource;
 use App\Filament\Resources\PackingOrders\Pages\ListPackingOrders;
+use App\Filament\Resources\PackingOrders\Pages\ViewPackingOrder;
 use App\Filament\Resources\PackingOrders\Schemas\PackingOrderInfolist;
+use App\Filament\Resources\PackingOrders\Tables\PackingOrdersTable;
 use App\Filament\Resources\ProductionOrders\ProductionOrderResource;
+use App\Filament\Widgets\PackingQueueWidget;
+use App\Filament\Widgets\PackingWorkListWidget;
 use App\Models\ActivityLog;
 use App\Models\Company;
 use App\Models\Ingredient;
@@ -14,11 +19,16 @@ use App\Models\ProductionBatch;
 use App\Models\PurchaseOrder;
 use App\Models\User;
 use App\Models\WarehouseStock;
+use App\Services\Dsh\PoTimelineService;
 use App\Services\Dsh\ScmInsightsService;
 use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
+use App\Services\Scm\ShipmentService;
 use App\Services\Scm\WarehouseLotService;
+use App\Support\PackingStatus;
+use App\Support\QcChecklist;
 use Filament\Actions\Testing\TestAction;
+use Filament\Tables\Enums\RecordActionsPosition;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -36,10 +46,15 @@ class PackingPerbaikanTest extends TestCase
     use RefreshDatabase;
 
     private Company $produksi;
+
     private Outlet $outlet;
+
     private User $spv;
+
     private User $packer;
+
     private Ingredient $milk;
+
     private Ingredient $cup;
 
     protected function setUp(): void
@@ -54,8 +69,8 @@ class PackingPerbaikanTest extends TestCase
         $this->outlet = Outlet::create(['company_id' => $penjualan->id, 'name' => 'Outlet A']);
         $this->spv = $this->user('spv_produksi', $this->produksi);
         $this->packer = $this->user('spv_packing', $packing);
-        $this->milk = Ingredient::create(['name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30]);
-        $this->cup = Ingredient::create(['name' => 'Cup', 'unit' => 'pcs']);
+        $this->milk = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30]);
+        $this->cup = Ingredient::create(['name' => 'Cup', 'unit' => 'unit']);
     }
 
     private function user(string $role, Company $company): User
@@ -237,7 +252,7 @@ class PackingPerbaikanTest extends TestCase
         $stale = PackingOrder::find($pack->id);
 
         $this->packing()->qc($pack->fresh(), $this->packer, false, null, 'kemasan_rusak', ['qc/a.png']);
-        $this->expectFailure(fn () => $this->packing()->qc($stale, $this->packer, true, null, null, ['qc/a.png'], \App\Support\QcChecklist::allChecked()), 'sudah di-QC');
+        $this->expectFailure(fn () => $this->packing()->qc($stale, $this->packer, true, null, null, ['qc/a.png'], QcChecklist::allChecked()), 'sudah di-QC');
 
         $this->assertSame('qc_gagal', $pack->fresh()->status);
     }
@@ -405,7 +420,7 @@ class PackingPerbaikanTest extends TestCase
     {
         [, , $pack] = $this->waitingPackage([$this->milk->id => 100], [$this->milk->id => 60]);
 
-        $rows = \App\Filament\Resources\PackingOrders\Tables\PackingOrdersTable::packRows($pack);
+        $rows = PackingOrdersTable::packRows($pack);
 
         $this->assertCount(1, $rows);
         $this->assertEquals(60, $rows[0]['qty_dikemas']);
@@ -424,7 +439,7 @@ class PackingPerbaikanTest extends TestCase
 
         $this->packing()->pack($pack, [['ingredient_id' => $this->milk->id, 'qty_dikemas' => 100]], null, 'kemasan_kurang', false);
         $after = collect(PackingOrderInfolist::toPack($pack->fresh()))->keyBy('name');
-        $this->assertSame('100 ml', $after['Susu']['packed']);
+        $this->assertSame('100 unit', $after['Susu']['packed']);
         $this->assertSame('—', $after['Cup']['packed']);
     }
 
@@ -434,7 +449,7 @@ class PackingPerbaikanTest extends TestCase
 
         $table = Livewire::test(ListPackingOrders::class)->instance()->getTable();
 
-        $this->assertSame(\Filament\Tables\Enums\RecordActionsPosition::BeforeCells, $table->getRecordActionsPosition());
+        $this->assertSame(RecordActionsPosition::BeforeCells, $table->getRecordActionsPosition());
     }
 
     public function test_packing_list_pdf_renders_with_shortfall_and_unpacked_items(): void
@@ -464,8 +479,8 @@ class PackingPerbaikanTest extends TestCase
         [, , $waitingNew] = $this->waitingPackage([$this->milk->id => 14]);
 
         $this->packing()->pack($handedOver, [['ingredient_id' => $this->milk->id, 'qty_dikemas' => 11]]);
-        $this->packing()->qc($handedOver->fresh(), $this->packer, true, null, null, ['qc/a.png'], \App\Support\QcChecklist::allChecked());
-        $shipment = app(\App\Services\Scm\ShipmentService::class)->dispatch($handedOver->fresh(), $this->packer, 'JNE');
+        $this->packing()->qc($handedOver->fresh(), $this->packer, true, null, null, ['qc/a.png'], QcChecklist::allChecked());
+        $shipment = app(ShipmentService::class)->dispatch($handedOver->fresh(), $this->packer, 'JNE');
         $this->packing()->pack($qcPending, [['ingredient_id' => $this->milk->id, 'qty_dikemas' => 12]]);
         $this->packing()->pack($failed, [['ingredient_id' => $this->milk->id, 'qty_dikemas' => 13]]);
         $this->packing()->qc($failed->fresh(), $this->packer, false, null, 'label_salah', ['qc/a.png']);
@@ -492,8 +507,8 @@ class PackingPerbaikanTest extends TestCase
         [, , $waiting] = $this->waitingPackage([$this->milk->id => 10]);
         [, , $done] = $this->waitingPackage([$this->milk->id => 11]);
         $this->packing()->pack($done, [['ingredient_id' => $this->milk->id, 'qty_dikemas' => 11]]);
-        $this->packing()->qc($done->fresh(), $this->packer, true, null, null, ['qc/a.png'], \App\Support\QcChecklist::allChecked());
-        app(\App\Services\Scm\ShipmentService::class)->dispatch($done->fresh(), $this->packer, 'JNE');
+        $this->packing()->qc($done->fresh(), $this->packer, true, null, null, ['qc/a.png'], QcChecklist::allChecked());
+        app(ShipmentService::class)->dispatch($done->fresh(), $this->packer, 'JNE');
         $this->actingAs($this->packer);
 
         Livewire::test(ListPackingOrders::class)
@@ -509,12 +524,12 @@ class PackingPerbaikanTest extends TestCase
         preg_match_all("/'([^']+)'/", $column->Type, $m);
 
         foreach ($m[1] as $status) {
-            $this->assertArrayHasKey($status, \App\Support\PackingStatus::LABELS, "Status paket '{$status}' belum punya label");
-            $this->assertArrayHasKey($status, \App\Support\PackingStatus::COLORS, "Status paket '{$status}' belum punya warna");
+            $this->assertArrayHasKey($status, PackingStatus::LABELS, "Status paket '{$status}' belum punya label");
+            $this->assertArrayHasKey($status, PackingStatus::COLORS, "Status paket '{$status}' belum punya warna");
         }
 
-        $this->assertSame('Dikemas, menunggu QC', \App\Support\PackingStatus::label('dikemas'));
-        $this->assertSame('Diserahkan ke Pengiriman', \App\Support\PackingStatus::label('handover_pengiriman'));
+        $this->assertSame('Dikemas, menunggu QC', PackingStatus::label('dikemas'));
+        $this->assertSame('Diserahkan ke Pengiriman', PackingStatus::label('handover_pengiriman'));
     }
 
     public function test_waiting_age_overdue_and_next_action_follow_the_status(): void
@@ -534,16 +549,16 @@ class PackingPerbaikanTest extends TestCase
 
     public function test_navigation_badge_counts_packages_that_need_action(): void
     {
-        $this->assertNull(\App\Filament\Resources\PackingOrders\PackingOrderResource::getNavigationBadge());
+        $this->assertNull(PackingOrderResource::getNavigationBadge());
 
         [, , $a] = $this->waitingPackage([$this->milk->id => 10]);
         [, , $b] = $this->waitingPackage([$this->milk->id => 11]);
-        $this->assertSame('2', \App\Filament\Resources\PackingOrders\PackingOrderResource::getNavigationBadge());
-        $this->assertSame('warning', \App\Filament\Resources\PackingOrders\PackingOrderResource::getNavigationBadgeColor());
+        $this->assertSame('2', PackingOrderResource::getNavigationBadge());
+        $this->assertSame('warning', PackingOrderResource::getNavigationBadgeColor());
 
         $this->packing()->pack($b, [['ingredient_id' => $this->milk->id, 'qty_dikemas' => 11]]);
         $this->packing()->qc($b->fresh(), $this->packer, false, null, 'label_salah', ['qc/a.png']);
-        $this->assertSame('danger', \App\Filament\Resources\PackingOrders\PackingOrderResource::getNavigationBadgeColor());   // ada QC gagal
+        $this->assertSame('danger', PackingOrderResource::getNavigationBadgeColor());   // ada QC gagal
     }
 
     public function test_dashboard_cards_link_to_the_filtered_list_and_the_work_list_shows_urgent_first(): void
@@ -554,18 +569,18 @@ class PackingPerbaikanTest extends TestCase
         $this->packing()->qc($failed->fresh(), $this->packer, false, null, 'label_salah', ['qc/a.png']);
         $this->actingAs($this->packer);
 
-        $cards = collect(Livewire::test(\App\Filament\Widgets\PackingQueueWidget::class)->instance()->cards());
+        $cards = collect(Livewire::test(PackingQueueWidget::class)->instance()->cards());
         $this->assertTrue($cards->every(fn ($c) => ! empty($c['url'])));
         $this->assertStringContainsString('filters[status][value]=qc_gagal', $cards->firstWhere('label', 'QC Gagal')['url']);
         $this->assertStringContainsString('filters[status][value]=menunggu', $cards->firstWhere('label', 'Menunggu Dikemas')['url']);
 
-        $widget = Livewire::test(\App\Filament\Widgets\PackingWorkListWidget::class);
+        $widget = Livewire::test(PackingWorkListWidget::class);
         $ids = $widget->instance()->getPackages()->pluck('id')->all();
         $this->assertSame([$failed->id, $waiting->id], $ids);                                                   // QC gagal lebih mendesak
         $widget->assertSee($failed->productionBatch->batch_no)->assertSee('QC gagal (karantina)');
 
         $this->actingAs($this->spv);
-        $this->assertFalse(\App\Filament\Widgets\PackingWorkListWidget::canView());
+        $this->assertFalse(PackingWorkListWidget::canView());
     }
 
     public function test_timeline_shows_reason_labels_not_raw_codes(): void
@@ -574,7 +589,7 @@ class PackingPerbaikanTest extends TestCase
         $this->packing()->pack($pack, [['ingredient_id' => $this->milk->id, 'qty_dikemas' => 90]], $this->packer, 'barang_rusak');
         $this->packing()->qc($pack->fresh(), $this->packer, false, null, 'kemasan_rusak', ['qc/a.png']);
 
-        $steps = collect(app(\App\Services\Dsh\PoTimelineService::class)->steps($po->fresh()));
+        $steps = collect(app(PoTimelineService::class)->steps($po->fresh()));
         $packed = $steps->firstWhere('label', 'Dikemas')['note'];
         $failed = $steps->firstWhere('label', 'QC gagal')['note'];
 
@@ -588,15 +603,15 @@ class PackingPerbaikanTest extends TestCase
         [, , $pack] = $this->waitingPackage([$this->milk->id => 1500]);
         $this->actingAs($this->packer);
 
-        Livewire::test(\App\Filament\Resources\PackingOrders\Pages\ViewPackingOrder::class, ['record' => $pack->getKey()])
+        Livewire::test(ViewPackingOrder::class, ['record' => $pack->getKey()])
             ->assertSee('Isi paket')
             ->assertSee('Belum dikemas')                                                                        // pengemas belum ada sebelum hasil kemas dicatat
-            ->assertSee('1.500 ml')                                                                             // angka berformat + satuan
+            ->assertSee('1.500 unit')                                                                             // angka berformat + satuan
             ->assertSee('sekarang')                                                                             // lini masa ringkas menandai tahap berjalan
             ->assertDontSee('Item Dikemas (lot terpakai)');
 
         $this->packing()->pack($pack, [['ingredient_id' => $this->milk->id, 'qty_dikemas' => 1500]], $this->packer);
-        $table = \App\Filament\Resources\PackingOrders\Schemas\PackingOrderInfolist::toPack($pack->fresh());
+        $table = PackingOrderInfolist::toPack($pack->fresh());
         $this->assertStringContainsString('× 1.500', $table[0]['lots']);                                        // lot yang terpakai tampil di tabel yang sama
     }
 }

@@ -8,9 +8,15 @@ use App\Models\DeliveryInvoice;
 use App\Models\DeliveryInvoiceItem;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
+use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Outlet;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Models\ProductIngredient;
+use App\Models\ProductionSetting;
 use App\Models\PurchaseOrder;
-use App\Models\ReturnRequest;
+use App\Models\Shift;
 use App\Models\User;
 use App\Services\Dsh\ProductionReportService;
 use App\Services\Keu\KeuReportService;
@@ -19,6 +25,9 @@ use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\ReturnRequestService;
 use App\Services\Scm\ShipmentService;
+use App\Services\Scm\WarehouseLotService;
+use App\Services\Scm\WarehouseStockService;
+use App\Support\QcChecklist;
 use Database\Seeders\ItemMasterSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -31,10 +40,15 @@ class Fase3HargaTest extends TestCase
     use RefreshDatabase;
 
     private Company $penjualan;
+
     private Company $produksi;
+
     private Outlet $outlet;
+
     private User $spv;
+
     private User $admin;
+
     private Ingredient $milk;
 
     protected function setUp(): void
@@ -50,7 +64,7 @@ class Fase3HargaTest extends TestCase
         $this->outlet = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'Outlet A']);
         $this->spv = $this->user('spv_produksi', $this->produksi);
         $this->admin = $this->user('admin_pusat', $holding);
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'ml', 'cost_per_unit' => 10, 'transfer_price' => 12]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'cost_per_unit' => 10, 'transfer_price' => 12]);
     }
 
     private function user(string $role, Company $company): User
@@ -79,7 +93,7 @@ class Fase3HargaTest extends TestCase
         $packSvc = app(PackingOrderService::class);
         $packing = $packSvc->start($batch->fresh(), $this->spv);
         $packSvc->pack($packing, [['ingredient_id' => $this->milk->id, 'qty_dikemas' => $qty]]);
-        $packSvc->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], \App\Support\QcChecklist::allChecked());
+        $packSvc->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], QcChecklist::allChecked());
         $shipment = app(ShipmentService::class)->dispatch($packing->fresh(), $this->spv, 'JNE');
         app(ShipmentService::class)->markDelivered($shipment);
 
@@ -191,12 +205,12 @@ class Fase3HargaTest extends TestCase
 
     public function test_outlet_cogs_uses_transfer_price_and_falls_back_to_production_cost(): void
     {
-        $cat = \App\Models\ProductCategory::create(['name' => 'Kopi']);
-        $product = \App\Models\Product::create(['category_id' => $cat->id, 'name' => 'Kopi Susu', 'price' => 10000]);
-        \App\Models\ProductIngredient::create(['product_id' => $product->id, 'ingredient_id' => $this->milk->id, 'qty_per_unit' => 100]);
-        $shift = \App\Models\Shift::create(['outlet_id' => $this->outlet->id, 'kasir_id' => $this->admin->id, 'modal_awal' => 0, 'opened_at' => now(), 'status' => 'berjalan']);
-        $order = \App\Models\Order::create(['outlet_id' => $this->outlet->id, 'shift_id' => $shift->id, 'kasir_id' => $this->admin->id, 'invoice_no' => 'INV-1', 'queue_no' => 1, 'total' => 10000, 'payment_method' => 'tunai', 'status' => 'diambil']);
-        \App\Models\OrderItem::create(['order_id' => $order->id, 'product_id' => $product->id, 'qty' => 2, 'price' => 10000]);
+        $cat = ProductCategory::create(['name' => 'Kopi']);
+        $product = Product::create(['category_id' => $cat->id, 'name' => 'Kopi Susu', 'price' => 10000]);
+        ProductIngredient::create(['product_id' => $product->id, 'ingredient_id' => $this->milk->id, 'qty_per_unit' => 100]);
+        $shift = Shift::create(['outlet_id' => $this->outlet->id, 'kasir_id' => $this->admin->id, 'modal_awal' => 0, 'opened_at' => now(), 'status' => 'berjalan']);
+        $order = Order::create(['outlet_id' => $this->outlet->id, 'shift_id' => $shift->id, 'kasir_id' => $this->admin->id, 'invoice_no' => 'INV-1', 'queue_no' => 1, 'total' => 10000, 'payment_method' => 'tunai', 'status' => 'diambil']);
+        OrderItem::create(['order_id' => $order->id, 'product_id' => $product->id, 'qty' => 2, 'price' => 10000]);
 
         $svc = app(KeuReportService::class);
         $month = now()->format('Y-m');
@@ -228,7 +242,7 @@ class Fase3HargaTest extends TestCase
     public function test_production_report_values_shipments_losses_and_credit_notes(): void
     {
         $kasir = User::create(['name' => 'Kasir', 'username' => 'kasir', 'password' => 'secret']);
-        \App\Models\ProductionSetting::create(['ingredient_id' => $this->milk->id, 'target_daily_qty' => 10, 'min_stock_qty' => 5]);
+        ProductionSetting::create(['ingredient_id' => $this->milk->id, 'target_daily_qty' => 10, 'min_stock_qty' => 5]);
         [, $invoice] = $this->deliver($this->po(100), 100);
         app(DeliveryInvoiceService::class)->approve($invoice->load('items'), $this->admin);          // 100 × 12 = 1.200 terkirim
 
@@ -237,8 +251,8 @@ class Fase3HargaTest extends TestCase
         $svc->approve($r, $this->admin);
         $svc->decideDamaged($r->fresh(), $this->spv, 'kredit');                                      // 20 × 12 = 240 kredit
 
-        $lot = app(\App\Services\Scm\WarehouseLotService::class)->receive($this->produksi->id, $this->milk->id, 50, 'LOT', 'koreksi', now()->subDay());
-        app(\App\Services\Scm\WarehouseStockService::class)->discardLot($lot, 50, 'kedaluwarsa', null, $this->spv);   // 50 × biaya 10 = 500 susut
+        $lot = app(WarehouseLotService::class)->receive($this->produksi->id, $this->milk->id, 50, 'LOT', 'koreksi', now()->subDay());
+        app(WarehouseStockService::class)->discardLot($lot, 50, 'kedaluwarsa', null, $this->spv);   // 50 × biaya 10 = 500 susut
 
         [$from, $to] = ProductionReportService::range('7_hari');
         $k = app(ProductionReportService::class)->build($from, $to)['kpi'];
@@ -254,24 +268,24 @@ class Fase3HargaTest extends TestCase
     {
         $this->seed(ItemMasterSeeder::class);
         $classic = Ingredient::where('code', 'RM-COF-002')->first();
-        $this->assertEquals(450, $classic->cost_per_unit);
-        $this->assertEquals(540, $classic->transfer_price);                 // biaya + 20%
+        $this->assertEquals(1500, $classic->cost_per_unit);
+        $this->assertEquals(1800, $classic->transfer_price);                 // biaya + 20%
 
         $classic->update(['transfer_price' => 600]);
         $this->seed(ItemMasterSeeder::class);
         $this->assertEquals(600, $classic->fresh()->transfer_price);        // perubahan admin tidak tertimpa
     }
 
-    public function test_master_item_form_saves_transfer_price_and_logs_the_change(): void
+    public function test_master_item_form_saves_changes_and_logs_the_change(): void
     {
         $this->actingAs($this->spv);
 
         Livewire::test(EditIngredient::class, ['record' => $this->milk->getRouteKey()])
-            ->fillForm(['transfer_price' => 15])
+            ->fillForm(['cost_group' => 'biaya_operasional'])
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertEquals(15, $this->milk->fresh()->transfer_price);
+        $this->assertSame('biaya_operasional', $this->milk->fresh()->cost_group);
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.item_updated']);
     }
 }

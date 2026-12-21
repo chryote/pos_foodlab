@@ -20,9 +20,9 @@ use App\Models\WarehouseStockLot;
 use App\Models\WarehouseStockMovement;
 use App\Services\Dsh\ProductionReportService;
 use App\Services\Dsh\ScmInsightsService;
+use App\Services\Dsh\TaskInboxService;
 use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
-use App\Services\Scm\PurchaseOrderService;
 use App\Services\Scm\WarehouseLotService;
 use App\Services\Scm\WarehouseStockService;
 use Filament\Actions\Testing\TestAction;
@@ -38,9 +38,13 @@ class Fase3ProduksiTest extends TestCase
     use RefreshDatabase;
 
     private Company $produksi;
+
     private Outlet $outlet;
+
     private User $spv;
+
     private User $spvPacking;
+
     private Ingredient $milk;
 
     protected function setUp(): void
@@ -55,7 +59,7 @@ class Fase3ProduksiTest extends TestCase
         $this->outlet = Outlet::create(['company_id' => $penjualan->id, 'name' => 'Outlet A']);
         $this->spv = $this->user('spv_produksi', $this->produksi);
         $this->spvPacking = $this->user('spv_packing', $packing);
-        $this->milk = Ingredient::create(['name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30]);
+        $this->milk = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30]);
     }
 
     private function user(string $role, Company $company): User
@@ -198,7 +202,7 @@ class Fase3ProduksiTest extends TestCase
     {
         $this->lot('STOK-LAIN', 1000, now()->addDays(30)->toDateString());       // stok cukup, tapi bukan hak PO ini
         [, , $packing] = $this->producedPacking(100);
-        $other = Ingredient::create(['name' => 'Gula', 'unit' => 'g']);
+        $other = Ingredient::create(['name' => 'Gula', 'unit' => 'unit']);
         $svc = app(PackingOrderService::class);
 
         foreach ([
@@ -274,9 +278,9 @@ class Fase3ProduksiTest extends TestCase
         $bo = PurchaseOrder::where('source', 'susulan')->first();
         Livewire::test(ListProductionOrders::class)->assertCanSeeTableRecords([$bo, $normal], inOrder: true);   // susulan di atas walau lebih baru
 
-        $keys = array_column(app(\App\Services\Dsh\TaskInboxService::class)->forUser($this->spv)['tasks'], 'key');
+        $keys = array_column(app(TaskInboxService::class)->forUser($this->spv)['tasks'], 'key');
         $this->assertContains('po_susulan', $keys);
-        $this->assertSame(1, collect(app(\App\Services\Dsh\TaskInboxService::class)->forUser($this->spv)['tasks'])->firstWhere('key', 'po_produksi')['count']);
+        $this->assertSame(1, collect(app(TaskInboxService::class)->forUser($this->spv)['tasks'])->firstWhere('key', 'po_produksi')['count']);
     }
 
     // ---- 3B: produksi stok ------------------------------------------------
@@ -304,7 +308,7 @@ class Fase3ProduksiTest extends TestCase
     public function test_stock_production_validation_and_cancel(): void
     {
         $svc = app(ProductionBatchService::class);
-        $inactive = Ingredient::create(['name' => 'Lama', 'unit' => 'g', 'is_active' => false]);
+        $inactive = Ingredient::create(['name' => 'Lama', 'unit' => 'unit', 'is_active' => false]);
 
         foreach ([[], [['ingredient_id' => $this->milk->id, 'qty' => 0]], [['ingredient_id' => $inactive->id, 'qty' => 5]]] as $plan) {
             try {
@@ -323,7 +327,7 @@ class Fase3ProduksiTest extends TestCase
     public function test_stock_suggestions_cover_only_items_below_minimum(): void
     {
         config(['production.stock_days' => 3]);
-        $gula = Ingredient::create(['name' => 'Gula', 'unit' => 'g']);
+        $gula = Ingredient::create(['name' => 'Gula', 'unit' => 'unit']);
         ProductionSetting::create(['ingredient_id' => $this->milk->id, 'target_daily_qty' => 100, 'min_stock_qty' => 150]);
         ProductionSetting::create(['ingredient_id' => $gula->id, 'target_daily_qty' => 50, 'min_stock_qty' => 40]);
         $this->lot('M', 120, now()->addDays(30)->toDateString());                       // susu 120 < 150 → disarankan

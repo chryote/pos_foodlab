@@ -80,6 +80,16 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasOne(Employee::class);
     }
 
+    public function faceEnrollments()
+    {
+        return $this->hasMany(FaceEnrollment::class);
+    }
+
+    public function latestFaceEnrollment()
+    {
+        return $this->hasOne(FaceEnrollment::class)->latestOfMany('id');
+    }
+
     /**
      * Gerbang akses panel Filament. Awalnya (2026-09-22) cuma Admin Pusat/
      * Manajer Holding/Owner — SPV Produksi/Packing/Pengiriman ditambahkan

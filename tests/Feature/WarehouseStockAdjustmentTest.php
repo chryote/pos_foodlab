@@ -9,7 +9,9 @@ use App\Models\Ingredient;
 use App\Models\ProductionSetting;
 use App\Models\User;
 use App\Models\WarehouseStock;
+use App\Services\Dsh\ScmInsightsService;
 use App\Services\Scm\WarehouseStockService;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -22,7 +24,9 @@ class WarehouseStockAdjustmentTest extends TestCase
     use RefreshDatabase;
 
     private Company $produksi;
+
     private Ingredient $ing;
+
     private User $spv;
 
     protected function setUp(): void
@@ -32,7 +36,7 @@ class WarehouseStockAdjustmentTest extends TestCase
         $this->assertStringEndsWith('_test', config('database.connections.mysql.database'));
 
         $this->produksi = Company::create(['name' => 'PT Produksi', 'code' => 'PRODUKSI', 'type' => 'produksi']);
-        $this->ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'gram']);
+        $this->ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'unit']);
         ProductionSetting::create(['ingredient_id' => $this->ing->id, 'target_daily_qty' => 100, 'min_stock_qty' => 500]);
         DB::table('warehouse_stocks')->insert(['company_id' => $this->produksi->id, 'ingredient_id' => $this->ing->id, 'current_stock' => 1000]);
 
@@ -98,7 +102,7 @@ class WarehouseStockAdjustmentTest extends TestCase
     {
         app(WarehouseStockService::class)->adjust($this->ing, 0, 'rusak_susut', null, $this->spv);
 
-        $row = app(\App\Services\Dsh\ScmInsightsService::class)->warehouseStock()[0];
+        $row = app(ScmInsightsService::class)->warehouseStock()[0];
         $this->assertSame('kosong', $row['status']);
     }
 
@@ -119,7 +123,7 @@ class WarehouseStockAdjustmentTest extends TestCase
         $record = WarehouseStockResource::getEloquentQuery()->first();
 
         Livewire::test(ListWarehouseStocks::class)
-            ->callAction(\Filament\Actions\Testing\TestAction::make('adjust')->table($record), data: [
+            ->callAction(TestAction::make('adjust')->table($record), data: [
                 'counted' => 900,
                 'reason' => 'stock_opname',
                 'note' => null,
@@ -136,7 +140,7 @@ class WarehouseStockAdjustmentTest extends TestCase
         $record = WarehouseStockResource::getEloquentQuery()->first();
 
         Livewire::test(ListWarehouseStocks::class)
-            ->callAction(\Filament\Actions\Testing\TestAction::make('adjust')->table($record), data: [
+            ->callAction(TestAction::make('adjust')->table($record), data: [
                 'counted' => 900,
                 'reason' => 'lainnya',
                 'note' => '',
@@ -146,4 +150,3 @@ class WarehouseStockAdjustmentTest extends TestCase
         $this->assertEquals(1000, $this->stock());
     }
 }
-

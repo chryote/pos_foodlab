@@ -2,6 +2,9 @@
 
 namespace App\Services\Pos;
 
+/**
+ * @deprecated Model deteksi wajah (face-api.js) digantikan oleh unggah foto check-in + pemeriksaan manual admin di menu Absensi.
+ */
 class FaceRecognitionService
 {
     /**

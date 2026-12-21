@@ -72,8 +72,8 @@ class ReturnsTest extends TestCase
         $this->spvProduksi = $this->companyUser('spv_produksi', $this->produksi);
         $this->spvPengiriman = $this->companyUser('spv_pengiriman', $pengiriman);
 
-        $this->milk = Ingredient::create(['name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30]);
-        $this->cup = Ingredient::create(['name' => 'Cup', 'unit' => 'pcs']);
+        $this->milk = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30]);
+        $this->cup = Ingredient::create(['name' => 'Cup', 'unit' => 'unit']);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'current_stock' => 1000]);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->cup->id, 'current_stock' => 200]);
     }
@@ -118,7 +118,7 @@ class ReturnsTest extends TestCase
         $this->assertCount(2, $r->items);
         $this->assertSame('kemasan_bocor', $r->items->firstWhere('ingredient_id', $this->milk->id)->reason);
         $this->assertSame(['returns/a.png'], $r->photo_paths);
-        $this->assertStringContainsString('Susu 100 ml', $r->itemsSummary());
+        $this->assertStringContainsString('Susu 100 unit', $r->itemsSummary());
     }
 
     public function test_submit_rejects_invalid_requests(): void

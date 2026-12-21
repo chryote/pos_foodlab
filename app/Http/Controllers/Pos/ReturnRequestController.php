@@ -6,10 +6,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\ReturnRequest;
 use App\Models\User;
+use App\Services\DocumentService;
 use App\Services\Scm\ReturnRequestService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use RuntimeException;
 
@@ -18,7 +18,7 @@ class ReturnRequestController extends Controller
     use ResolvesCurrentOutlet;
 
     /** Pengajuan retur per bahan (qty + alasan) dengan foto bukti — foto wajib untuk barang rusak. */
-    public function store(Request $request, ReturnRequestService $service)
+    public function store(Request $request, ReturnRequestService $service, DocumentService $documents)
     {
         $data = $request->validate([
             'type' => ['required', 'in:barang_rusak,kelebihan_stok'],
@@ -37,10 +37,17 @@ class ReturnRequestController extends Controller
             'photos.*.image' => 'Foto bukti harus berupa gambar.',
         ]);
 
-        $paths = collect($request->file('photos', []))->map(fn ($f) => $f->store('returns', 'public'))->all();
+        $uploaded = $documents->uploadMany(
+            $request->file('photos', []),
+            directory: 'returns',
+            disk: $documents->publicDisk(),
+            uploadedBy: Auth::user(),
+            collection: 'returns',
+        );
+        $paths = $uploaded->pluck('path')->all();
 
         try {
-            $service->submit(
+            $returnRequest = $service->submit(
                 $this->currentOutlet(),
                 Auth::user(),
                 $data['type'],
@@ -49,10 +56,9 @@ class ReturnRequestController extends Controller
                 $data['items'],
                 $paths
             );
+            $documents->attachTo($uploaded, $returnRequest);
         } catch (RuntimeException $e) {
-            foreach ($paths as $p) {
-                Storage::disk('public')->delete($p);   // pengajuan ditolak: jangan sisakan foto yatim
-            }
+            $documents->delete($uploaded);   // pengajuan ditolak: jangan sisakan foto yatim
 
             return back()->withErrors(['retur' => $e->getMessage()]);
         }

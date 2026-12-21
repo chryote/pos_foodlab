@@ -4,7 +4,10 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\BahanMentah;
 use App\Filament\Pages\LacakPo;
+use App\Filament\Pages\LaporanPacking;
+use App\Filament\Pages\LaporanPengiriman;
 use App\Filament\Pages\LaporanProduksi;
+use App\Filament\Pages\LaporanRegion;
 use App\Filament\Pages\PantauScm;
 use App\Filament\Pages\TelusurLot;
 use App\Models\Company;
@@ -34,8 +37,9 @@ class Fase3PantauScmTest extends TestCase
     {
         foreach (['admin_pusat', 'manajer_holding', 'owner'] as $role) {
             $this->actingAs($this->user($role, 'holding'));
-            foreach ([PantauScm::class, LacakPo::class, LaporanProduksi::class, TelusurLot::class, BahanMentah::class] as $page) {
+            foreach ([PantauScm::class, LacakPo::class, LaporanProduksi::class, LaporanPacking::class, LaporanPengiriman::class, LaporanRegion::class, TelusurLot::class, BahanMentah::class] as $page) {
                 $this->assertTrue($page::canAccess(), "$role $page");
+                $this->assertFalse($page::shouldRegisterNavigation(), "$role hidden nav $page");
             }
         }
 
@@ -48,6 +52,8 @@ class Fase3PantauScmTest extends TestCase
         $this->actingAs($this->user('spv_produksi', 'produksi'));
         $this->assertFalse(PantauScm::canAccess());
         $this->assertTrue(LaporanProduksi::canAccess());
+        $this->assertTrue(LaporanProduksi::shouldRegisterNavigation());
+        $this->assertTrue(TelusurLot::shouldRegisterNavigation());
     }
 
     public function test_summary_and_po_tracking_render_for_management(): void
