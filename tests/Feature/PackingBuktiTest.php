@@ -3,8 +3,8 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\LaporanPacking;
-use App\Filament\Resources\PackingOrders\Pages\ListPackingOrders;
 use App\Filament\Resources\PackingOrders\PackingOrderResource;
+use App\Filament\Resources\PackingOrders\Pages\ListPackingOrders;
 use App\Filament\Resources\PackingOrders\Schemas\PackingOrderInfolist;
 use App\Filament\Resources\ReceivingClaims\ReceivingClaimResource;
 use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
@@ -17,10 +17,11 @@ use App\Models\Outlet;
 use App\Models\PackingOrder;
 use App\Models\PurchaseOrder;
 use App\Models\ReceivingClaim;
+use App\Models\ReturnRequest;
 use App\Models\User;
 use App\Models\WarehouseStockLot;
 use App\Services\Dsh\PackingReportService;
-use App\Services\Pdf\DocumentPdf;
+use App\Services\Dsh\ProductionReportService;
 use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\ShipmentService;
@@ -46,12 +47,19 @@ class PackingBuktiTest extends TestCase
     use RefreshDatabase;
 
     private Company $produksi;
+
     private Company $holding;
+
     private Outlet $outlet;
+
     private User $spv;
+
     private User $packer;
+
     private User $admin;
+
     private Ingredient $milk;
+
     private Ingredient $cup;
 
     protected function setUp(): void
@@ -73,8 +81,8 @@ class PackingBuktiTest extends TestCase
         $this->packer = $this->user('spv_packing', $packing);
         $this->admin = $this->user('admin_pusat', $this->holding);
         $this->shipper = $this->user('spv_pengiriman', $pengiriman);
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
-        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'pcs', 'transfer_price' => 500]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
+        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'unit', 'transfer_price' => 500]);
     }
 
     private User $shipper;
@@ -408,7 +416,7 @@ class PackingBuktiTest extends TestCase
         $this->assertSame('Rp30.240', ReceivingClaimResource::getGlobalSearchResultDetails($claim)['Nilai']);
         $this->assertStringEndsWith('/delivery-invoices/77', ReceivingClaimResource::getGlobalSearchResultUrl($claim));
 
-        $return = (new \App\Models\ReturnRequest(['type' => 'barang_rusak', 'status' => 'disetujui_spv']))->forceFill(['id' => 12]);
+        $return = (new ReturnRequest(['type' => 'barang_rusak', 'status' => 'disetujui_spv']))->forceFill(['id' => 12]);
         $this->assertSame('Retur #00012', ReturnRequestResource::getGlobalSearchResultTitle($return));
         $this->assertSame('Barang rusak', ReturnRequestResource::getGlobalSearchResultDetails($return)['Jenis']);
     }
@@ -432,7 +440,7 @@ class PackingBuktiTest extends TestCase
         $this->packing()->destroy($c->fresh(), $this->packer, 'Dibuang');
 
         $this->waiting([$this->milk->id => 10]);                                                                // 1 paket masih menunggu
-        [$from, $to] = \App\Services\Dsh\ProductionReportService::range('7_hari');
+        [$from, $to] = ProductionReportService::range('7_hari');
         $r = app(PackingReportService::class)->build($from, $to);
         $k = $r['kpi'];
 

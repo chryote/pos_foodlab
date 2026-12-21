@@ -5,10 +5,16 @@ namespace Tests\Feature;
 use App\Filament\Resources\Feedbacks\FeedbackResource;
 use App\Filament\Resources\Feedbacks\Pages\ListFeedbacks;
 use App\Filament\Resources\PayrollPeriods\Pages\ListPayrollPeriods;
+use App\Filament\Resources\PayrollPeriods\Pages\ViewPayrollPeriod;
+use App\Filament\Resources\PayrollPeriods\RelationManagers\PayslipsRelationManager;
 use App\Filament\Widgets\AdminWorkListWidget;
 use App\Models\CashHandover;
 use App\Models\Company;
+use App\Models\DeliveryInvoice;
+use App\Models\DeliveryInvoiceItem;
+use App\Models\Employee;
 use App\Models\Feedback;
+use App\Models\Ingredient;
 use App\Models\Outlet;
 use App\Models\PayrollPeriod;
 use App\Models\Payslip;
@@ -32,9 +38,13 @@ class AdminLanjutanTest extends TestCase
     use RefreshDatabase;
 
     private Company $holding;
+
     private Company $penjualan;
+
     private Outlet $outletA;
+
     private Outlet $outletB;
+
     private User $admin;
 
     protected function setUp(): void
@@ -63,7 +73,7 @@ class AdminLanjutanTest extends TestCase
     {
         $p = PayrollPeriod::create(['company_id' => $company->id, 'period_month' => now()->subMonths($monthsAgo)->startOfMonth()->toDateString(), 'status' => $status]);
         $staff = $this->user('staf'.$p->id, 'spv_produksi', $company);
-        $employee = \App\Models\Employee::create(['user_id' => $staff->id, 'company_id' => $company->id, 'base_salary' => $gaji, 'joined_at' => now()->subYear()->toDateString(), 'employment_type' => 'tetap', 'status' => 'aktif']);
+        $employee = Employee::create(['user_id' => $staff->id, 'company_id' => $company->id, 'base_salary' => $gaji, 'joined_at' => now()->subYear()->toDateString(), 'employment_type' => 'tetap', 'status' => 'aktif']);
         Payslip::create(['payroll_period_id' => $p->id, 'employee_id' => $employee->id, 'total_shift_hadir' => 20, 'gaji_pokok' => $gaji, 'total_gaji' => $gaji]);
 
         return $p;
@@ -206,7 +216,7 @@ class AdminLanjutanTest extends TestCase
         $svc = app(PayrollService::class);
         $month = now()->subMonth()->format('Y-m');
         $staff = $this->user('karyawan', 'spv_produksi', $this->penjualan);
-        \App\Models\Employee::create(['user_id' => $staff->id, 'company_id' => $this->penjualan->id, 'base_salary' => 3000000, 'joined_at' => now()->subYear()->toDateString(), 'employment_type' => 'tetap', 'status' => 'aktif']);
+        Employee::create(['user_id' => $staff->id, 'company_id' => $this->penjualan->id, 'base_salary' => 3000000, 'joined_at' => now()->subYear()->toDateString(), 'employment_type' => 'tetap', 'status' => 'aktif']);
         $period = $svc->generate($this->penjualan, $month);
         $slip = $period->payslips->first();
         $this->assertEquals(3000000, $slip->total_gaji);
@@ -222,7 +232,7 @@ class AdminLanjutanTest extends TestCase
         $this->assertEquals(3000000, $slip->gaji_pokok);
 
         // Generate ulang: gaji pokok baru ikut, komponen tetap.
-        \App\Models\Employee::where('user_id', $staff->id)->update(['base_salary' => 3500000]);
+        Employee::where('user_id', $staff->id)->update(['base_salary' => 3500000]);
         $period = $svc->generate($this->penjualan, $month);
         $this->assertEquals(3700000, $period->payslips->first()->total_gaji);
         $this->assertCount(3, $period->payslips->first()->components);
@@ -255,7 +265,7 @@ class AdminLanjutanTest extends TestCase
         $slip = $period->payslips()->first();
         $this->actingAs($this->admin);
 
-        Livewire::test(\App\Filament\Resources\PayrollPeriods\RelationManagers\PayslipsRelationManager::class, ['ownerRecord' => $period, 'pageClass' => \App\Filament\Resources\PayrollPeriods\Pages\ViewPayrollPeriod::class])
+        Livewire::test(PayslipsRelationManager::class, ['ownerRecord' => $period, 'pageClass' => ViewPayrollPeriod::class])
             ->callAction(TestAction::make('komponen')->table($slip), ['components' => [['type' => 'tambah', 'label' => 'Lembur akhir pekan', 'amount' => 200000]]])
             ->assertHasNoActionErrors();
 
@@ -265,7 +275,7 @@ class AdminLanjutanTest extends TestCase
 
         $manager = $this->user('manajer', 'manajer_holding');
         $this->actingAs($manager);
-        Livewire::test(\App\Filament\Resources\PayrollPeriods\RelationManagers\PayslipsRelationManager::class, ['ownerRecord' => $period, 'pageClass' => \App\Filament\Resources\PayrollPeriods\Pages\ViewPayrollPeriod::class])
+        Livewire::test(PayslipsRelationManager::class, ['ownerRecord' => $period, 'pageClass' => ViewPayrollPeriod::class])
             ->assertActionHidden(TestAction::make('komponen')->table($slip));
     }
 
@@ -274,9 +284,9 @@ class AdminLanjutanTest extends TestCase
     public function test_production_company_books_internal_deliveries_as_revenue_and_the_group_eliminates_them(): void
     {
         $produksi = Company::create(['name' => 'PT Produksi', 'code' => 'PRODUKSI', 'type' => 'produksi']);
-        $ingredient = \App\Models\Ingredient::create(['name' => 'Susu', 'unit' => 'ml', 'cost_per_unit' => 10, 'transfer_price' => 12]);
-        $invoice = \App\Models\DeliveryInvoice::create(['outlet_id' => $this->outletA->id, 'invoice_no' => 'SJ-X', 'tanggal' => now()->toDateString(), 'status' => 'disetujui', 'approved_at' => now()]);
-        \App\Models\DeliveryInvoiceItem::create(['delivery_invoice_id' => $invoice->id, 'ingredient_id' => $ingredient->id, 'qty_kirim' => 100, 'qty_real' => 90, 'unit_price' => 12]);
+        $ingredient = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'cost_per_unit' => 10, 'transfer_price' => 12]);
+        $invoice = DeliveryInvoice::create(['outlet_id' => $this->outletA->id, 'invoice_no' => 'SJ-X', 'tanggal' => now()->toDateString(), 'status' => 'disetujui', 'approved_at' => now()]);
+        DeliveryInvoiceItem::create(['delivery_invoice_id' => $invoice->id, 'ingredient_id' => $ingredient->id, 'qty_kirim' => 100, 'qty_real' => 90, 'unit_price' => 12]);
 
         $svc = app(KeuReportService::class);
         $month = now()->format('Y-m');

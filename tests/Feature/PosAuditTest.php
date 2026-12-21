@@ -6,6 +6,7 @@ use App\Filament\Resources\Coupons\CouponResource;
 use App\Filament\Resources\Coupons\Pages\ListCoupons;
 use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
 use App\Models\CancellationRequest;
+use App\Models\CashHandover;
 use App\Models\ClosingStock;
 use App\Models\Company;
 use App\Models\Coupon;
@@ -16,6 +17,7 @@ use App\Models\Order;
 use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductIngredient;
 use App\Models\Shift;
 use App\Models\User;
 use App\Models\UserOutletRole;
@@ -25,6 +27,7 @@ use App\Services\Dsh\TaskInboxService;
 use App\Services\Kas\CashHandoverService;
 use App\Services\Keu\KeuReportService;
 use App\Services\Pos\CouponService;
+use App\Support\OutletStockScope;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -43,13 +46,21 @@ class PosAuditTest extends TestCase
     use RefreshDatabase;
 
     private Company $penjualan;
+
     private Company $holding;
+
     private Outlet $outlet;
+
     private Outlet $other;
+
     private User $kasir;
+
     private User $admin;
+
     private Shift $shift;
+
     private Product $product;
+
     private string $token = 'tok-audit';
 
     protected function setUp(): void
@@ -91,7 +102,8 @@ class PosAuditTest extends TestCase
 
     private function summary(): array
     {
-        return (new class {
+        return (new class
+        {
             use ComputesShiftSummary;
 
             public function run(Shift $s): array
@@ -319,7 +331,7 @@ class PosAuditTest extends TestCase
         } catch (RuntimeException $e) {
             $this->assertStringContainsString('berbeda dari hitungan sistem (Rp16.000)', $e->getMessage());
         }
-        $this->assertSame(0, \App\Models\CashHandover::count());
+        $this->assertSame(0, CashHandover::count());
 
         $handover = $svc->take($this->outlet, $spv, [$shift->id], 15000, '  Uang receh ketinggalan di laci  ');
         $this->assertEquals(16000, $handover->expected_amount);
@@ -341,16 +353,16 @@ class PosAuditTest extends TestCase
 
     public function test_closing_stock_loss_is_valued_and_reaches_management_and_the_regional_spv(): void
     {
-        $milk = Ingredient::create(['name' => 'Susu', 'unit' => 'ml', 'cost_per_unit' => 10, 'transfer_price' => 12, 'outlet_purchasable' => true]);
+        $milk = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'cost_per_unit' => 10, 'transfer_price' => 12, 'outlet_purchasable' => true]);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $milk->id, 'current_stock' => 1000]);
-        \App\Models\ProductIngredient::create(['product_id' => $this->product->id, 'ingredient_id' => $milk->id, 'qty_per_unit' => 10]);
+        ProductIngredient::create(['product_id' => $this->product->id, 'ingredient_id' => $milk->id, 'qty_per_unit' => 10]);
 
-        $items = \App\Support\OutletStockScope::ingredients($this->outlet->id)->map(fn ($i) => ['ingredient_id' => $i->id, 'stok_real' => $i->id === $milk->id ? 900 : 0])->values()->all();
+        $items = OutletStockScope::ingredients($this->outlet->id)->map(fn ($i) => ['ingredient_id' => $i->id, 'stok_real' => $i->id === $milk->id ? 900 : 0])->values()->all();
         $this->actingAs($this->kasir)->post($this->url('/pos/closing-stock'), ['items' => $items])->assertSessionHas('success', fn ($m) => str_contains($m, 'Rp1.000'));
 
         $closing = ClosingStock::first();
         $this->assertTrue($closing->has_kerugian);
-        $this->assertEquals(1000, $closing->kerugian_nilai, '100 ml x biaya produksi 10');
+        $this->assertEquals(1000, $closing->kerugian_nilai, '100 unit x biaya produksi 10');
         $this->assertDatabaseHas('activity_logs', ['action' => 'closing.kerugian']);
 
         $alert = collect(app(TaskInboxService::class)->forUser($this->admin)['alerts'])->firstWhere('key', 'alert_kerugian_stok');

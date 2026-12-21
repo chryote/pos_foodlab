@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\DeliveryInvoice;
 use App\Models\DeliveryInvoiceItem;
 use App\Models\DeviceProvisioning;
+use App\Models\Expense;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Order;
@@ -17,9 +18,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductIngredient;
 use App\Models\PurchaseOrder;
-use App\Models\ReturnRequest;
 use App\Models\Shift;
-use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Models\WarehouseStockLot;
@@ -32,8 +31,14 @@ use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\ReturnRequestService;
 use App\Services\Scm\ShipmentService;
+use App\Services\Scm\WarehouseLotService;
+use App\Services\Scm\WarehouseStockService;
+use App\Support\OutletStockScope;
+use App\Support\QcChecklist;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use RuntimeException;
 use Tests\TestCase;
@@ -44,14 +49,23 @@ class Fase3OutletLotTest extends TestCase
     use RefreshDatabase;
 
     private Company $penjualan;
+
     private Company $produksi;
+
     private Company $holding;
+
     private Outlet $outlet;
+
     private Outlet $other;
+
     private User $spv;
+
     private User $admin;
+
     private User $kasir;
+
     private Ingredient $milk;
+
     private Ingredient $cup;
 
     protected function setUp(): void
@@ -71,8 +85,8 @@ class Fase3OutletLotTest extends TestCase
         $this->kasir = User::create(['name' => 'Kasir', 'username' => 'kasir', 'password' => 'secret']);
         UserOutletRole::create(['user_id' => $this->kasir->id, 'outlet_id' => $this->outlet->id, 'role' => 'kasir', 'is_active' => true]);
 
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30, 'outlet_purchasable' => true, 'transfer_price' => 10]);
-        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'pcs', 'transfer_price' => 500]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30, 'outlet_purchasable' => true, 'transfer_price' => 10]);
+        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'unit', 'transfer_price' => 500]);
     }
 
     private function companyUser(string $role, Company $company): User
@@ -116,7 +130,7 @@ class Fase3OutletLotTest extends TestCase
         $pack = app(PackingOrderService::class);
         $packing = $pack->start($batch->fresh(), $this->spv);
         $pack->pack($packing, collect($items)->map(fn ($q, $ing) => ['ingredient_id' => $ing, 'qty_dikemas' => $q])->values()->all());
-        $pack->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], \App\Support\QcChecklist::allChecked());
+        $pack->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], QcChecklist::allChecked());
         $shipment = app(ShipmentService::class)->dispatch($packing->fresh(), $this->spv, 'JNE');
         app(ShipmentService::class)->markDelivered($shipment);
 
@@ -134,7 +148,7 @@ class Fase3OutletLotTest extends TestCase
     public function test_approved_invoice_creates_outlet_lots_with_expiry_and_origin_for_tracked_items_only(): void
     {
         // dua lot gudang berbeda kedaluwarsa dipakai satu pengiriman
-        $wh = app(\App\Services\Scm\WarehouseLotService::class);
+        $wh = app(WarehouseLotService::class);
         $wh->receive($this->produksi->id, $this->milk->id, 300, 'LOT-CEPAT', 'koreksi', now()->addDays(10));
         $wh->receive($this->produksi->id, $this->milk->id, 500, 'LOT-LAMA', 'koreksi', now()->addDays(60));
 
@@ -221,14 +235,14 @@ class Fase3OutletLotTest extends TestCase
     /** Belanja bahan lewat Pengeluaran (pengganti "Stock Kecil"): nota + foto barang wajib, stok ikut bertambah. */
     private function buy(array $items, int $nominal = 50000)
     {
-        \Illuminate\Support\Facades\Storage::fake('local');
-        \App\Models\Shift::firstOrCreate(['outlet_id' => $this->outlet->id, 'kasir_id' => $this->kasir->id, 'status' => 'berjalan'], ['modal_awal' => 100000, 'opened_at' => now()]);
+        Storage::fake('local');
+        Shift::firstOrCreate(['outlet_id' => $this->outlet->id, 'kasir_id' => $this->kasir->id, 'status' => 'berjalan'], ['modal_awal' => 100000, 'opened_at' => now()]);
 
         return $this->posPost('/pos/dashboard/purchases', [
             'items' => $items,
             'nominal' => $nominal,
-            'photo_nota' => \Illuminate\Http\UploadedFile::fake()->image('nota.jpg'),
-            'photo_goods' => \Illuminate\Http\UploadedFile::fake()->image('barang.jpg'),
+            'photo_nota' => UploadedFile::fake()->image('nota.jpg'),
+            'photo_goods' => UploadedFile::fake()->image('barang.jpg'),
         ]);
     }
 
@@ -239,7 +253,7 @@ class Fase3OutletLotTest extends TestCase
         $this->buy([['ingredient_id' => $this->milk->id, 'qty' => 500]])->assertSessionHasErrors('purchase');
         $this->buy([['ingredient_id' => $this->milk->id, 'qty' => 500, 'expiry_date' => now()->subDay()->toDateString()]])->assertSessionHasErrors('purchase');
         $this->assertSame(0, OutletStockLot::count());
-        $this->assertSame(0, \App\Models\Expense::count(), 'gagal = tidak ada pengeluaran maupun stok yang tercatat');
+        $this->assertSame(0, Expense::count(), 'gagal = tidak ada pengeluaran maupun stok yang tercatat');
 
         $expiry = now()->addDays(12)->toDateString();
         $this->buy([['ingredient_id' => $this->milk->id, 'qty' => 500, 'expiry_date' => $expiry]])->assertSessionHasNoErrors();
@@ -293,10 +307,10 @@ class Fase3OutletLotTest extends TestCase
 
     public function test_closing_stock_form_lists_only_ingredients_relevant_to_the_outlet(): void
     {
-        $irrelevant = Ingredient::create(['code' => 'RM-OAT', 'name' => 'Oat milk', 'unit' => 'ml']);
+        $irrelevant = Ingredient::create(['code' => 'RM-OAT', 'name' => 'Oat milk', 'unit' => 'unit']);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->cup->id, 'current_stock' => 10]);
 
-        $ids = \App\Support\OutletStockScope::ingredients($this->outlet->id)->pluck('id')->all();
+        $ids = OutletStockScope::ingredients($this->outlet->id)->pluck('id')->all();
 
         $this->assertContains($this->cup->id, $ids);          // punya stok di outlet
         $this->assertContains($this->milk->id, $ids);         // boleh dibeli outlet
@@ -371,7 +385,7 @@ class Fase3OutletLotTest extends TestCase
 
     public function test_rebuild_all_restores_lots_from_history_with_newest_receipts_remaining(): void
     {
-        $wh = app(\App\Services\Scm\WarehouseLotService::class);
+        $wh = app(WarehouseLotService::class);
         $wh->receive($this->produksi->id, $this->milk->id, 1000, 'W1', 'koreksi', now()->addDays(30));
         $first = $this->deliver([$this->milk->id => 200], []);
         $second = $this->deliver([$this->milk->id => 150], []);
@@ -412,13 +426,13 @@ class Fase3OutletLotTest extends TestCase
 
     public function test_trace_follows_a_warehouse_lot_to_outlets_remaining_stock_and_discards(): void
     {
-        app(\App\Services\Scm\WarehouseLotService::class)->receive($this->produksi->id, $this->milk->id, 600, 'TRACE-1', 'koreksi', now()->addDays(30));
+        app(WarehouseLotService::class)->receive($this->produksi->id, $this->milk->id, 600, 'TRACE-1', 'koreksi', now()->addDays(30));
         $this->deliver([$this->milk->id => 400], []);
         $this->lots()->decrease($this->outlet->id, $this->milk->id, 150);                         // terjual
         $outletLot = OutletStockLot::first();
         $this->lots()->discard($outletLot, 20, 'rusak', null, $this->kasir);
         $whLot = WarehouseStockLot::where('lot_no', 'TRACE-1')->first();
-        app(\App\Services\Scm\WarehouseStockService::class)->discardLot($whLot, 10, 'rusak', null, $this->spv);
+        app(WarehouseStockService::class)->discardLot($whLot, 10, 'rusak', null, $this->spv);
 
         $r = app(LotTraceService::class)->search('trace-1')[0];
 
@@ -440,7 +454,7 @@ class Fase3OutletLotTest extends TestCase
 
     public function test_trace_page_is_visible_to_production_and_management_and_searches_lots(): void
     {
-        app(\App\Services\Scm\WarehouseLotService::class)->receive($this->produksi->id, $this->milk->id, 80, 'LOT-CARI', 'koreksi', now()->addDays(9));
+        app(WarehouseLotService::class)->receive($this->produksi->id, $this->milk->id, 80, 'LOT-CARI', 'koreksi', now()->addDays(9));
 
         $this->actingAs($this->spv);
         $this->assertTrue(TelusurLot::canAccess());

@@ -74,7 +74,7 @@ class ScmAndMultiOutletTest extends TestCase
     public function test_packing_reduces_produksi_warehouse_stock_and_logs_movement(): void
     {
         $outlet = $this->makeOutlet('A');
-        $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'gram']);
+        $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'unit']);
         [, $packing] = $this->poReadyToPack($outlet, $ing, 1000);
 
         $this->assertEquals(1000, WarehouseStock::where('company_id', $this->produksi->id)->value('current_stock'));
@@ -91,7 +91,7 @@ class ScmAndMultiOutletTest extends TestCase
     public function test_packing_more_than_warehouse_stock_is_rejected_and_rolled_back(): void
     {
         $outlet = $this->makeOutlet('A');
-        $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'gram']);
+        $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'unit']);
         [, $packing] = $this->poReadyToPack($outlet, $ing, 100);
         // stok gudang "hilang" setelah batch selesai (opname, dikonfirmasi) → mengemas harus gagal & dibatalkan seluruhnya
         app(WarehouseStockService::class)->adjust($ing, 20, 'stock_opname', null, $this->spv, null, true);
@@ -110,7 +110,7 @@ class ScmAndMultiOutletTest extends TestCase
     public function test_po_status_goes_dikirim_on_dispatch_then_diterima_on_invoice_approval(): void
     {
         $outlet = $this->makeOutlet('A');
-        $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'gram']);
+        $ing = Ingredient::create(['name' => 'Kopi', 'unit' => 'unit']);
         [$po, $packing] = $this->poReadyToPack($outlet, $ing, 500);
 
         app(PackingOrderService::class)->pack($packing, [['ingredient_id' => $ing->id, 'qty_dikemas' => 500]]);

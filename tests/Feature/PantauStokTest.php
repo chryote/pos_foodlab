@@ -87,8 +87,8 @@ class PantauStokTest extends TestCase
         $admin = $this->user('admin_pusat', $this->holding);
         $kasir = User::create(['name' => 'Kasir Satu', 'username' => 'kasir1', 'password' => 'secret', 'is_active' => true]);
 
-        $milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu UHT', 'category' => 'Bahan baku', 'unit' => 'ml', 'cost_per_unit' => 20, 'track_expiry' => true, 'is_active' => true]);
-        $cup = Ingredient::create(['code' => 'PK-CUP-012', 'name' => 'Cup 12 oz', 'category' => 'Kemasan', 'unit' => 'pcs', 'cost_per_unit' => 500, 'track_expiry' => false, 'is_active' => true]);
+        $milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu UHT', 'category' => 'Bahan baku', 'unit' => 'unit', 'cost_per_unit' => 20, 'track_expiry' => true, 'is_active' => true]);
+        $cup = Ingredient::create(['code' => 'PK-CUP-012', 'name' => 'Cup 12 oz', 'category' => 'Kemasan', 'unit' => 'unit', 'cost_per_unit' => 500, 'track_expiry' => false, 'is_active' => true]);
 
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'current_stock' => 250]);
         IngredientStock::create(['outlet_id' => $this->outletB->id, 'ingredient_id' => $cup->id, 'current_stock' => 0]);
@@ -154,7 +154,7 @@ class PantauStokTest extends TestCase
         $admin = $this->user('admin_pusat', $this->holding);
         $syrup = Ingredient::create([
             'code' => 'RM-SYR-001', 'name' => 'Sirup Caramel', 'category' => 'Bahan baku',
-            'unit' => 'ml', 'cost_per_unit' => 30, 'track_expiry' => true, 'is_active' => true,
+            'unit' => 'unit', 'cost_per_unit' => 30, 'track_expiry' => true, 'is_active' => true,
         ]);
         $expiry = now()->addDays(30)->toDateString();
 
@@ -214,7 +214,7 @@ class PantauStokTest extends TestCase
         $manager = $this->user('manajer_holding', $this->holding);
         $milk = Ingredient::create([
             'code' => 'RM-DAI-009', 'name' => 'Susu Segar', 'category' => 'Bahan baku',
-            'unit' => 'ml', 'cost_per_unit' => 25, 'track_expiry' => true, 'is_active' => true,
+            'unit' => 'unit', 'cost_per_unit' => 25, 'track_expiry' => true, 'is_active' => true,
         ]);
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'current_stock' => 200]);
 

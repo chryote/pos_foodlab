@@ -12,6 +12,11 @@ use Illuminate\Database\Eloquent\Model;
 ])]
 class Ingredient extends Model
 {
+    /** @var array<string, mixed> */
+    protected $attributes = [
+        'unit' => 'unit',
+    ];
+
     protected function casts(): array
     {
         return [

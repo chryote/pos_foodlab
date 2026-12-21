@@ -49,7 +49,7 @@ class IncomingStockTest extends TestCase
             'code' => 'RM-DAI-001',
             'name' => 'Susu UHT',
             'category' => 'Bahan baku',
-            'unit' => 'ml',
+            'unit' => 'unit',
             'track_expiry' => true,
             'shelf_life_days' => 14,
             'is_active' => true,
@@ -59,7 +59,7 @@ class IncomingStockTest extends TestCase
             'code' => 'RM-SYR-001',
             'name' => 'Sirup Hazelnut',
             'category' => 'Bahan baku',
-            'unit' => 'ml',
+            'unit' => 'unit',
             'track_expiry' => true,
             'shelf_life_days' => null,
             'is_active' => true,
@@ -69,7 +69,7 @@ class IncomingStockTest extends TestCase
             'code' => 'PK-CUP-016',
             'name' => 'Cup 16 oz',
             'category' => 'Kemasan',
-            'unit' => 'pcs',
+            'unit' => 'unit',
             'track_expiry' => false,
             'is_active' => true,
         ]);
@@ -88,7 +88,7 @@ class IncomingStockTest extends TestCase
             'code' => 'RM-OLD-001',
             'name' => 'Bahan Nonaktif',
             'category' => 'Bahan baku',
-            'unit' => 'g',
+            'unit' => 'unit',
             'is_active' => false,
         ]);
 

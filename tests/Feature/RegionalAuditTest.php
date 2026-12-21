@@ -15,6 +15,7 @@ use App\Models\Order;
 use App\Models\Outlet;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
+use App\Models\Shift;
 use App\Models\StockThreshold;
 use App\Models\User;
 use App\Services\Dsh\RegionReportService;
@@ -39,9 +40,13 @@ class RegionalAuditTest extends TestCase
     use RefreshDatabase;
 
     private Outlet $outlet;
+
     private Outlet $otherOutlet;
+
     private User $regional;
+
     private Ingredient $milk;
+
     private Ingredient $cup;
 
     protected function setUp(): void
@@ -57,8 +62,8 @@ class RegionalAuditTest extends TestCase
         $this->regional = User::create(['name' => 'SPV Regional', 'username' => 'reg'.uniqid(), 'password' => 'secret']);
         DB::table('user_company_roles')->insert(['user_id' => $this->regional->id, 'company_id' => $penjualan->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('user_outlet_roles')->insert(['user_id' => $this->regional->id, 'outlet_id' => $this->outlet->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'ml', 'transfer_price' => 10]);
-        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'pcs', 'transfer_price' => 500]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'transfer_price' => 10]);
+        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'unit', 'transfer_price' => 500]);
     }
 
     private function po(?Outlet $outlet = null, string $status = 'menunggu_approval_spv'): PurchaseOrder
@@ -289,7 +294,7 @@ class RegionalAuditTest extends TestCase
     public function test_region_report_summarizes_only_region_outlets(): void
     {
         foreach ([$this->outlet, $this->otherOutlet] as $o) {
-            $shift = \App\Models\Shift::create(['outlet_id' => $o->id, 'kasir_id' => $this->regional->id, 'modal_awal' => 300000, 'opened_at' => now(), 'status' => 'berjalan']);
+            $shift = Shift::create(['outlet_id' => $o->id, 'kasir_id' => $this->regional->id, 'modal_awal' => 300000, 'opened_at' => now(), 'status' => 'berjalan']);
             Order::unguard();
             Order::create(['kasir_id' => $this->regional->id, 'shift_id' => $shift->id, 'outlet_id' => $o->id, 'queue_no' => 1, 'invoice_no' => 'INV-'.uniqid(), 'total' => 25000, 'status' => 'diambil', 'payment_method' => 'tunai']);
             Order::reguard();

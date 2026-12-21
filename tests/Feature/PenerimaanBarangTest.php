@@ -5,6 +5,9 @@ namespace Tests\Feature;
 use App\Filament\Pages\PantauScm;
 use App\Filament\Resources\DeliveryInvoices\Pages\ListDeliveryInvoices;
 use App\Filament\Resources\DeliveryInvoices\Pages\ViewDeliveryInvoice;
+use App\Filament\Resources\DeliveryInvoices\Tables\DeliveryInvoicesTable;
+use App\Filament\Resources\ReceivingClaims\Pages\ListReceivingClaims;
+use App\Filament\Resources\ReceivingClaims\ReceivingClaimResource;
 use App\Filament\Support\BatchStage;
 use App\Models\ActivityLog;
 use App\Models\Company;
@@ -13,13 +16,14 @@ use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Outlet;
 use App\Models\OutletStockLot;
-use App\Models\PackingOrder;
 use App\Models\ProductionBatch;
 use App\Models\PurchaseOrder;
 use App\Models\Shipment;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\Dsh\PoTimelineService;
+use App\Services\Dsh\ProductionReportService;
+use App\Services\Dsh\TaskInboxService;
 use App\Services\Pos\DeliveryInvoiceService;
 use App\Services\Pos\OutletLotService;
 use App\Services\Scm\PackingOrderService;
@@ -27,7 +31,9 @@ use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\ReturnRequestService;
 use App\Services\Scm\ShipmentService;
 use App\Support\PoStatus;
+use App\Support\QcChecklist;
 use Filament\Actions\Testing\TestAction;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -44,12 +50,19 @@ class PenerimaanBarangTest extends TestCase
     use RefreshDatabase;
 
     private Company $produksi;
+
     private Company $holding;
+
     private Outlet $outlet;
+
     private User $spv;
+
     private User $admin;
+
     private User $kasir;
+
     private Ingredient $milk;
+
     private Ingredient $cup;
 
     protected function setUp(): void
@@ -67,8 +80,8 @@ class PenerimaanBarangTest extends TestCase
         $this->spv = $this->companyUser('spv_produksi', $this->produksi);
         $this->admin = $this->companyUser('admin_pusat', $this->holding);
         $this->kasir = User::create(['name' => 'Kasir', 'username' => 'kasir', 'password' => 'secret']);
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
-        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'pcs', 'transfer_price' => 500]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
+        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'unit', 'transfer_price' => 500]);
     }
 
     private function companyUser(string $role, Company $company): User
@@ -103,7 +116,7 @@ class PenerimaanBarangTest extends TestCase
         $pack = app(PackingOrderService::class);
         $packing = $pack->start($batch->fresh(), $this->spv);
         $pack->pack($packing, collect($ordered)->map(fn ($q, $id) => ['ingredient_id' => $id, 'qty_dikemas' => $q])->values()->all());
-        $pack->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], \App\Support\QcChecklist::allChecked());
+        $pack->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], QcChecklist::allChecked());
         $shipment = app(ShipmentService::class)->dispatch($packing->fresh(), $this->spv, 'JNE');
         app(ShipmentService::class)->markDelivered($shipment);
 
@@ -233,7 +246,7 @@ class PenerimaanBarangTest extends TestCase
     public function test_an_ingredient_left_out_counts_as_not_received_and_foreign_ingredients_are_refused(): void
     {
         [$po, $shipment] = $this->arrived([$this->milk->id => 400, $this->cup->id => 50]);
-        $other = Ingredient::create(['name' => 'Gula', 'unit' => 'g']);
+        $other = Ingredient::create(['name' => 'Gula', 'unit' => 'unit']);
 
         $this->expectFailure(fn () => $this->svc()->submit($this->outlet, $this->kasir, 'SJ-X', $shipment->id, [['ingredient_id' => $other->id, 'qty_real' => 5]]), 'tidak termasuk isi pengiriman');
         $this->expectFailure(fn () => $this->svc()->submit($this->outlet, $this->kasir, 'SJ-X', $shipment->id, [['ingredient_id' => $this->milk->id, 'qty_real' => 400]]), 'alasan selisih');   // cup tak disebut = 0
@@ -392,7 +405,7 @@ class PenerimaanBarangTest extends TestCase
         $this->assertSame($this->kasir->id, $second->delivered_by);
         $this->assertNotNull($second->delivered_at);
 
-        $this->expectException(\Illuminate\Database\QueryException::class);                                     // indeks unik: satu pengiriman satu invoice
+        $this->expectException(QueryException::class);                                     // indeks unik: satu pengiriman satu invoice
         DeliveryInvoice::create(['outlet_id' => $this->outlet->id, 'shipment_id' => $shipment->id, 'invoice_no' => 'DUP', 'tanggal' => today(), 'status' => 'menunggu_approval']);
     }
 
@@ -594,7 +607,7 @@ class PenerimaanBarangTest extends TestCase
         $exact = $this->receive($a, [$this->milk->id => 100]);
         $this->assertNull($exact->fresh()->claim);
 
-        $free = Ingredient::create(['name' => 'Gratis', 'unit' => 'pcs', 'transfer_price' => 0]);
+        $free = Ingredient::create(['name' => 'Gratis', 'unit' => 'unit', 'transfer_price' => 0]);
         [$po, $b] = $this->arrived([$free->id => 10]);
         $po->items()->update(['unit_price' => 0]);                                                              // mis. penggantian retur Rp0
         $short = $this->svc()->submit($this->outlet, $this->kasir, 'SJ-FREE', $b->id, [['ingredient_id' => $free->id, 'qty_real' => 8, 'variance_reason' => 'rusak']], ['receiving/a.png']);
@@ -628,12 +641,12 @@ class PenerimaanBarangTest extends TestCase
         $claim = $invoice->fresh()->claim;
 
         $this->actingAs($this->spv);
-        $this->assertFalse(\App\Filament\Resources\ReceivingClaims\ReceivingClaimResource::canViewAny());
+        $this->assertFalse(ReceivingClaimResource::canViewAny());
 
         $this->actingAs($this->admin);
-        $this->assertTrue(\App\Filament\Resources\ReceivingClaims\ReceivingClaimResource::canViewAny());
+        $this->assertTrue(ReceivingClaimResource::canViewAny());
 
-        Livewire::test(\App\Filament\Resources\ReceivingClaims\Pages\ListReceivingClaims::class)
+        Livewire::test(ListReceivingClaims::class)
             ->assertCanSeeTableRecords([$claim])
             ->assertSee('PT Packing')
             ->callAction(TestAction::make('settle')->table($claim), ['note' => 'Lunas'])
@@ -641,7 +654,7 @@ class PenerimaanBarangTest extends TestCase
             ->assertNotified();
 
         $this->assertSame('diselesaikan', $claim->fresh()->status);
-        Livewire::test(\App\Filament\Resources\ReceivingClaims\Pages\ListReceivingClaims::class)
+        Livewire::test(ListReceivingClaims::class)
             ->assertTableActionHidden('settle', $claim->fresh());
     }
 
@@ -650,7 +663,7 @@ class PenerimaanBarangTest extends TestCase
         [, $shipment] = $this->arrived([$this->milk->id => 400]);
         $invoice = $this->receive($shipment, [$this->milk->id => 380], [$this->milk->id => 'rusak'], ['receiving/a.png']);
 
-        $summary = (new \ReflectionMethod(\App\Filament\Resources\DeliveryInvoices\Tables\DeliveryInvoicesTable::class, 'varianceSummary'))
+        $summary = (new \ReflectionMethod(DeliveryInvoicesTable::class, 'varianceSummary'))
             ->invoke(null, $invoice->fresh('items'));
 
         $this->assertStringContainsString('DITAGIHKAN', $summary);
@@ -667,15 +680,15 @@ class PenerimaanBarangTest extends TestCase
         [, $b] = $this->arrived([$this->cup->id => 50]);
         $this->receive($b, [$this->cup->id => 60], [$this->cup->id => 'kelebihan_kirim'], ['receiving/a.png'], null, 'SJ-B');
 
-        [$from, $to] = \App\Services\Dsh\ProductionReportService::range('7_hari');
-        $r = app(\App\Services\Dsh\ProductionReportService::class)->build($from, $to)['receiving'];
+        [$from, $to] = ProductionReportService::range('7_hari');
+        $r = app(ProductionReportService::class)->build($from, $to)['receiving'];
 
         $this->assertSame(1, $r['kurangJumlah']);
         $this->assertSame(200.0, $r['kurangNilai']);
         $this->assertSame(200.0, $r['tagihanBukaNilai']);
         $this->assertSame(1, $r['lebihJumlah']);
         $this->assertSame(100.0, $r['lebihNilai']);                                                             // 10 lebih × harga serah 10
-        $pengiriman = collect($r['rows'])->firstWhere('label', \App\Services\Pos\DeliveryInvoiceService::RESPONSIBLE['pengiriman']);
+        $pengiriman = collect($r['rows'])->firstWhere('label', DeliveryInvoiceService::RESPONSIBLE['pengiriman']);
         $this->assertSame(1, $pengiriman['jumlah']);
         $this->assertSame(200.0, $pengiriman['nilai']);
     }
@@ -688,7 +701,7 @@ class PenerimaanBarangTest extends TestCase
         [, $b] = $this->arrived([$this->cup->id => 50]);
         $this->receive($b, [$this->cup->id => 60], [$this->cup->id => 'kelebihan_kirim'], ['receiving/a.png'], null, 'SJ-B');
 
-        $tasks = collect(app(\App\Services\Dsh\TaskInboxService::class)->forUser($this->admin)['tasks'])->keyBy('key');
+        $tasks = collect(app(TaskInboxService::class)->forUser($this->admin)['tasks'])->keyBy('key');
         $this->assertSame(1, $tasks['claim_open']['count']);
 
         $this->actingAs($this->admin);

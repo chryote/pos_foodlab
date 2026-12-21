@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Console\Commands\KosongkanTransaksi;
 use App\Models\Company;
-use App\Models\DeliveryInvoice;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Order;
@@ -12,15 +11,16 @@ use App\Models\Outlet;
 use App\Models\OutletStockLot;
 use App\Models\PurchaseOrder;
 use App\Models\Shift;
-use App\Models\Shipment;
 use App\Models\StockThreshold;
 use App\Models\User;
 use App\Services\Pos\DeliveryInvoiceService;
 use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\ShipmentService;
+use App\Support\QcChecklist;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -33,10 +33,15 @@ class KosongkanTransaksiTest extends TestCase
     use RefreshDatabase;
 
     private Outlet $outlet;
+
     private User $spv;
+
     private User $kasir;
+
     private Ingredient $milk;
+
     private Ingredient $cup;
+
     private Ingredient $sugar;
 
     protected function setUp(): void
@@ -53,9 +58,9 @@ class KosongkanTransaksiTest extends TestCase
         $this->spv = User::create(['name' => 'SPV', 'username' => 'spv', 'password' => 'secret']);
         DB::table('user_company_roles')->insert(['user_id' => $this->spv->id, 'company_id' => $produksi->id, 'role' => 'spv_produksi', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
         $this->kasir = User::create(['name' => 'Kasir', 'username' => 'kasir', 'password' => 'secret']);
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
-        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'pcs', 'transfer_price' => 500]);
-        $this->sugar = Ingredient::create(['code' => 'RM-GLA-001', 'name' => 'Gula', 'unit' => 'g', 'transfer_price' => 5]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
+        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'unit', 'transfer_price' => 500]);
+        $this->sugar = Ingredient::create(['code' => 'RM-GLA-001', 'name' => 'Gula', 'unit' => 'unit', 'transfer_price' => 5]);
     }
 
     /** Alur penuh lewat service asli: PO → batch → packing → QC → kirim → tiba → invoice diterima kasir (+ penjualan & shift). */
@@ -73,7 +78,7 @@ class KosongkanTransaksiTest extends TestCase
         $pack = app(PackingOrderService::class);
         $packing = $pack->start($batch->fresh(), $this->spv);
         $pack->pack($packing, collect($ordered)->map(fn ($q, $id) => ['ingredient_id' => $id, 'qty_dikemas' => $q])->values()->all());
-        $pack->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], \App\Support\QcChecklist::allChecked());
+        $pack->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], QcChecklist::allChecked());
         $shipment = app(ShipmentService::class)->dispatch($packing->fresh(), $this->spv, 'JNE');
         app(ShipmentService::class)->markDelivered($shipment);
 
@@ -131,7 +136,7 @@ class KosongkanTransaksiTest extends TestCase
     {
         $this->seedFullFlow();
 
-        $transactional = array_values(array_filter(KosongkanTransaksi::CLEAR, fn ($t) => \Illuminate\Support\Facades\Schema::hasTable($t)));
+        $transactional = array_values(array_filter(KosongkanTransaksi::CLEAR, fn ($t) => Schema::hasTable($t)));
         foreach (['purchase_orders', 'production_batches', 'packing_orders', 'shipments', 'delivery_invoices', 'orders', 'shifts', 'stock_movements', 'warehouse_stock_movements'] as $t) {
             $this->assertGreaterThan(0, $this->rows($t), "fixture harus mengisi $t");
         }

@@ -62,7 +62,7 @@ class AutoOrderGenerator
             return null;
         }
 
-        // Bulatkan ke atas ke satuan utuh (g/ml/pcs) — tidak ada pesanan pecahan.
+        // Bulatkan ke atas ke satuan utuh (unit) — tidak ada pesanan pecahan.
         $qtyDiminta = ceil($threshold->par_qty - $currentStock);
 
         if ($qtyDiminta <= 0) {

@@ -6,12 +6,12 @@ use App\Filament\Pages\LaporanProduksi;
 use App\Filament\Resources\PackingOrders\Pages\ListPackingOrders;
 use App\Filament\Resources\ProductionBatches\Pages\ListProductionBatches;
 use App\Filament\Resources\ProductionOrders\Pages\ListProductionOrders;
+use App\Filament\Resources\ProductionOrders\ProductionOrderResource;
 use App\Filament\Widgets\ExpiryWatchWidget;
 use App\Models\Company;
 use App\Models\Ingredient;
 use App\Models\Outlet;
 use App\Models\PackingOrder;
-use App\Models\ProductionBatch;
 use App\Models\ProductionSetting;
 use App\Models\PurchaseOrder;
 use App\Models\User;
@@ -23,7 +23,9 @@ use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\PurchaseOrderService;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -33,10 +35,15 @@ class ProductionUiTest extends TestCase
     use RefreshDatabase;
 
     private Company $produksi;
+
     private Company $packing;
+
     private Outlet $outlet;
+
     private User $spvProduksi;
+
     private User $spvPacking;
+
     private Ingredient $milk;
 
     protected function setUp(): void
@@ -51,7 +58,7 @@ class ProductionUiTest extends TestCase
         $this->outlet = Outlet::create(['company_id' => $penjualan->id, 'name' => 'Outlet A']);
         $this->spvProduksi = $this->user('spv_produksi', $this->produksi);
         $this->spvPacking = $this->user('spv_packing', $this->packing);
-        $this->milk = Ingredient::create(['name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30]);
+        $this->milk = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30]);
     }
 
     private function user(string $role, Company $company): User
@@ -123,11 +130,11 @@ class ProductionUiTest extends TestCase
     public function test_only_spv_produksi_can_open_order_masuk(): void
     {
         $this->actingAs($this->spvPacking);
-        $this->assertFalse(\App\Filament\Resources\ProductionOrders\ProductionOrderResource::canViewAny());
+        $this->assertFalse(ProductionOrderResource::canViewAny());
         $this->assertFalse(LaporanProduksi::canAccess());
 
         $this->actingAs($this->spvProduksi);
-        $this->assertTrue(\App\Filament\Resources\ProductionOrders\ProductionOrderResource::canViewAny());
+        $this->assertTrue(ProductionOrderResource::canViewAny());
         $this->assertTrue(LaporanProduksi::canAccess());
     }
 
@@ -194,9 +201,9 @@ class ProductionUiTest extends TestCase
             ->callAction(TestAction::make('qcFail')->table($packing), ['reason' => 'label_salah', 'note' => 'Label terbalik'])
             ->assertHasActionErrors(['photos' => 'required']);                                                   // foto bukti wajib
 
-        \Illuminate\Support\Facades\Storage::fake('public');
+        Storage::fake('public');
         Livewire::test(ListPackingOrders::class)
-            ->callAction(TestAction::make('qcFail')->table($packing), ['reason' => 'label_salah', 'note' => 'Label terbalik', 'photos' => [\Illuminate\Http\UploadedFile::fake()->image('label.jpg')]])
+            ->callAction(TestAction::make('qcFail')->table($packing), ['reason' => 'label_salah', 'note' => 'Label terbalik', 'photos' => [UploadedFile::fake()->image('label.jpg')]])
             ->assertHasNoActionErrors();
 
         $this->assertSame('qc_gagal', $packing->fresh()->status);

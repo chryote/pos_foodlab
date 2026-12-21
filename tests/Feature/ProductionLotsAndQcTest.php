@@ -14,7 +14,9 @@ use App\Models\WarehouseStockLot;
 use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
 use App\Services\Scm\PurchaseOrderService;
+use App\Services\Scm\WarehouseLotService;
 use App\Services\Scm\WarehouseStockService;
+use App\Support\QcChecklist;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use RuntimeException;
@@ -26,7 +28,9 @@ class ProductionLotsAndQcTest extends TestCase
     use RefreshDatabase;
 
     private Company $produksi;
+
     private Outlet $outlet;
+
     private User $spv;
 
     protected function setUp(): void
@@ -49,7 +53,7 @@ class ProductionLotsAndQcTest extends TestCase
 
     private function milk(array $extra = []): Ingredient
     {
-        return Ingredient::create(['name' => 'Susu', 'unit' => 'ml', 'track_expiry' => true, 'shelf_life_days' => 30] + $extra);
+        return Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30] + $extra);
     }
 
     private function approvedPo(Ingredient $ing, float $qty): PurchaseOrder
@@ -103,7 +107,7 @@ class ProductionLotsAndQcTest extends TestCase
 
     public function test_item_without_expiry_tracking_gets_lot_without_expiry_and_past_date_is_rejected(): void
     {
-        $cup = Ingredient::create(['name' => 'Cup', 'unit' => 'pcs']);
+        $cup = Ingredient::create(['name' => 'Cup', 'unit' => 'unit']);
         [, $batch] = $this->produce($cup, 100);
         $this->assertNull(WarehouseStockLot::where('ingredient_id', $cup->id)->value('expiry_date'));
 
@@ -118,7 +122,7 @@ class ProductionLotsAndQcTest extends TestCase
     public function test_packing_takes_earliest_expiry_lot_first_fefo_and_records_lots(): void
     {
         $milk = $this->milk();
-        $lots = app(\App\Services\Scm\WarehouseLotService::class);
+        $lots = app(WarehouseLotService::class);
         $lots->receive($this->produksi->id, $milk->id, 500, 'LOT-LAMA', 'koreksi', now()->addDays(60));      // habis belakangan
         $lots->receive($this->produksi->id, $milk->id, 300, 'LOT-CEPAT', 'koreksi', now()->addDays(10));     // kedaluwarsa lebih cepat
         [, , $packing] = $this->produce($milk, 400, now()->addDays(90)->toDateString());                      // PO 400, lot baru paling lama
@@ -259,7 +263,7 @@ class ProductionLotsAndQcTest extends TestCase
 
         $svc->qc($packing, $this->spv, false, null, 'jumlah_tidak_sesuai', ['qc/a.png']);
         $svc->repack($packing->fresh(), $this->spv);
-        $svc->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], \App\Support\QcChecklist::allChecked());
+        $svc->qc($packing->fresh(), $this->spv, true, null, null, ['qc/a.png'], QcChecklist::allChecked());
 
         $this->assertSame('qc_lolos', $packing->fresh()->status);
         $this->assertSame('dikemas', $po->fresh()->status);

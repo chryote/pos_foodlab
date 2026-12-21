@@ -838,7 +838,7 @@ class DummyDataSeeder extends Seeder
 
             if ($this->purchasableIngredients !== [] && mt_rand(1, 100) <= 18) {
                 $iid = $this->purchasableIngredients[mt_rand(0, count($this->purchasableIngredients) - 1)];
-                $qty = (float) mt_rand(2, 6) * 500;
+                $qty = (float) mt_rand(10, 40);
                 $nominal = mt_rand(4, 15) * 5000;
                 $expenseId = DB::table('expenses')->insertGetId([
                     'outlet_id' => $outletId,

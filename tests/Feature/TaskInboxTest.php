@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\TaskBell;
 use App\Models\Company;
 use App\Models\Outlet;
 use App\Models\User;
 use App\Services\Dsh\TaskInboxService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /** Lonceng tugas: tugas per role, batas SLA (terlambat), dan peringatan manajemen. */
@@ -16,7 +18,9 @@ class TaskInboxTest extends TestCase
     use RefreshDatabase;
 
     private Company $holding;
+
     private Company $penjualan;
+
     private Company $produksi;
 
     protected function setUp(): void
@@ -96,7 +100,7 @@ class TaskInboxTest extends TestCase
     {
         $outlet = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'A']);
         $this->po($outlet->id, 'disetujui_spv', now()->subHours(1));
-        $ing = DB::table('ingredients')->insertGetId(['name' => 'Kopi', 'unit' => 'gram', 'created_at' => now(), 'updated_at' => now()]);
+        $ing = DB::table('ingredients')->insertGetId(['name' => 'Kopi', 'unit' => 'unit', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('production_settings')->insert(['ingredient_id' => $ing, 'target_daily_qty' => 10, 'min_stock_qty' => 100, 'created_at' => now(), 'updated_at' => now()]);
         DB::table('warehouse_stocks')->insert(['company_id' => $this->produksi->id, 'ingredient_id' => $ing, 'current_stock' => 5]);   // menipis
 
@@ -276,7 +280,7 @@ class TaskInboxTest extends TestCase
         $this->po($outletId, 'menunggu_approval_spv', now()->subHours(2));
         $this->actingAs($spv);
 
-        \Livewire\Livewire::test(\App\Livewire\TaskBell::class)
+        Livewire::test(TaskBell::class)
             ->assertSee('Tandai semua dibaca')
             ->call('markRead', 'po_approval')
             ->assertDontSee('Tandai semua dibaca');                  // tidak ada lagi yang belum dibaca

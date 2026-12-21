@@ -13,7 +13,7 @@ class IngredientForm
 {
     public const CATEGORIES = ['Bahan baku', 'Produk antara', 'Kemasan', 'Operasional'];
 
-    public const UNITS = ['g' => 'g (gram)', 'ml' => 'ml (mililiter)', 'pcs' => 'pcs', 'sachet' => 'sachet'];
+    public const UNITS = ['unit' => 'unit'];
 
     public static function configure(Schema $schema): Schema
     {
@@ -35,10 +35,10 @@ class IngredientForm
                 ->description('Stok, resep, dan semua hitungan memakai satuan stok. Satuan beli hanya informasi pembelian.')
                 ->columns(2)
                 ->schema([
-                    Select::make('unit')->label('Satuan stok')->required()->native(false)->options(self::UNITS),
+                    Select::make('unit')->label('Satuan stok')->required()->native(false)->options(self::UNITS)->default('unit'),
                     TextInput::make('purchase_uom')->label('Satuan beli')->maxLength(255)->helperText('Mis. pack, karton, botol'),
                     TextInput::make('purchase_conversion')->label('Isi per satuan beli (dalam satuan stok)')
-                        ->numeric()->minValue(0)->helperText('Mis. 1 case = 600 sachet → 600. Kosongkan bila belum dikonfirmasi.'),
+                        ->numeric()->minValue(0)->helperText('Mis. 1 case = 600 unit → 600. Kosongkan bila belum dikonfirmasi.'),
                     TextInput::make('net_content')->label('Isi bersih per kemasan')->numeric()->minValue(0),
                     TextInput::make('net_content_uom')->label('Satuan isi bersih')->maxLength(10),
                     Toggle::make('needs_confirmation')->label('Perlu konfirmasi klien')
