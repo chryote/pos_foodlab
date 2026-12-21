@@ -39,7 +39,7 @@ class OrderController extends Controller
         // Porsi yang masih bisa dibuat per menu menurut stok bahan outlet ini (null = menu tanpa resep).
         $availability = app(StockDeductionService::class)->availability($outlet->id);
 
-        $categories = ProductCategory::with(['products' => fn ($q) => $q->where('is_active', true)->orderBy('name')])
+        $categories = ProductCategory::with(['products' => fn ($q) => $q->where('is_active', true)->with('documents')->orderBy('name')])
             ->get()
             ->filter(fn ($c) => $c->products->isNotEmpty())
             ->map(fn ($c) => [
@@ -49,6 +49,7 @@ class OrderController extends Controller
                     'id' => $p->id,
                     'name' => $p->name,
                     'price' => (float) $p->price,
+                    'imageUrl' => $p->photoUrl(60 * 24),
                     'portions' => $availability[$p->id]['portions'] ?? null,
                     'shortage' => $availability[$p->id]['shortage'] ?? null,
                 ]),

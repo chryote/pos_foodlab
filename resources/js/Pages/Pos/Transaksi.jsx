@@ -44,10 +44,8 @@ function fmt(n) {
 }
 
 /**
- * Placeholder visual per kategori — bukan foto acak, karena klien belum kirim
- * foto produk asli. Tile ikon+tint ini jujur soal statusnya sebagai placeholder
- * dan gampang diganti nanti (tinggal render <img> kalau `product.imageUrl` ada,
- * fallback ke sini kalau kosong).
+ * Placeholder visual per kategori — tampil sebagai fallback ketika foto produk
+ * (`product.imageUrl`) belum diunggah atau gagal dimuat.
  */
 function categoryVisual(categoryName = '') {
     const name = categoryName.toLowerCase();
@@ -63,6 +61,32 @@ function categoryVisual(categoryName = '') {
         return { Icon: SandwichIcon, className: 'bg-success/10 text-success' };
     }
     return { Icon: UtensilsIcon, className: 'bg-muted text-muted-foreground' };
+}
+
+function ProductThumb({ product, CategoryIcon, categoryTint }) {
+    const [failed, setFailed] = useState(false);
+
+    useEffect(() => {
+        setFailed(false);
+    }, [product.imageUrl]);
+
+    if (product.imageUrl && !failed) {
+        return (
+            <img
+                src={product.imageUrl}
+                alt={product.name}
+                loading="lazy"
+                onError={() => setFailed(true)}
+                className="h-16 w-full rounded-lg object-cover ring-1 ring-border/60"
+            />
+        );
+    }
+
+    return (
+        <div className={`flex size-10 items-center justify-center rounded-lg ${categoryTint}`}>
+            <CategoryIcon className="size-5" />
+        </div>
+    );
 }
 
 function BukaShiftDialog() {
@@ -121,10 +145,21 @@ function AddConfirmDialog({ product, maxQty = null, onConfirm, onClose }) {
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Konfirmasi Tambah Item</DialogTitle>
-                    <DialogDescription>
-                        {product.name} &middot; {fmt(product.price)}
-                    </DialogDescription>
+                    <div className="flex items-center gap-3">
+                        {product.imageUrl && (
+                            <img
+                                src={product.imageUrl}
+                                alt={product.name}
+                                className="size-12 shrink-0 rounded-lg object-cover ring-1 ring-border"
+                            />
+                        )}
+                        <div>
+                            <DialogTitle>Konfirmasi Tambah Item</DialogTitle>
+                            <DialogDescription>
+                                {product.name} &middot; {fmt(product.price)}
+                            </DialogDescription>
+                        </div>
+                    </div>
                 </DialogHeader>
                 <div className="flex items-center justify-between">
                     <span className="text-sm text-muted-foreground">Jumlah</span>
@@ -783,24 +818,22 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                                     key={p.id}
                                     onClick={() => handleProductClick(p)}
                                     aria-disabled={blocked}
-                                    className={`relative h-28 rounded-xl border border-border bg-card p-3 text-left ${blocked ? 'cursor-not-allowed bg-muted/40' : 'hover:bg-muted active:scale-[0.98]'}`}
+                                    className={`relative h-40 overflow-hidden rounded-xl border border-border bg-card p-3 text-left ${blocked ? 'cursor-not-allowed bg-muted/40' : 'hover:bg-muted active:scale-[0.98]'}`}
                                 >
-                                    <div className={`flex h-full flex-col justify-between ${blocked ? 'opacity-45' : ''}`}>
-                                        <div className={`flex size-9 items-center justify-center rounded-lg ${categoryTint}`}>
-                                            <CategoryIcon className="size-4" />
-                                        </div>
+                                    <div className={`flex h-full flex-col justify-between gap-2 ${blocked ? 'opacity-45' : ''}`}>
+                                        <ProductThumb product={p} CategoryIcon={CategoryIcon} categoryTint={categoryTint} />
                                         <div>
                                             <div className="line-clamp-2 text-[15px] font-semibold leading-tight">{p.name}</div>
                                             <div className="mt-0.5 text-sm text-muted-foreground">{fmt(p.price)}</div>
                                         </div>
                                     </div>
                                     {out && (
-                                        <span className="absolute right-2 top-2 rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-white" title={p.shortage ? `Bahan habis: ${p.shortage}` : undefined}>
+                                        <span className="absolute right-2 top-2 rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-white shadow-sm" title={p.shortage ? `Bahan habis: ${p.shortage}` : undefined}>
                                             {stockMode === 'block' ? 'Stok habis' : 'Stok kurang'}
                                         </span>
                                     )}
                                     {low && (
-                                        <span className="absolute right-2 top-2 rounded-full bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white">
+                                        <span className="absolute right-2 top-2 rounded-full bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white shadow-sm">
                                             Sisa {p.portions}
                                         </span>
                                     )}

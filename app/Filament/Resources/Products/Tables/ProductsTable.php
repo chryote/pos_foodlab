@@ -2,10 +2,14 @@
 
 namespace App\Filament\Resources\Products\Tables;
 
+use App\Filament\Resources\Products\ProductResource;
 use App\Filament\Support\Idr;
+use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Services\DocumentService;
 use Filament\Actions\EditAction;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Filters\Filter;
@@ -17,10 +21,22 @@ class ProductsTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn ($query) => $query->with(['category', 'ingredients.ingredient'])->orderByDesc('is_active')->orderBy('category_id')->orderBy('name'))
+            ->modifyQueryUsing(fn ($query) => $query->with(['category', 'ingredients.ingredient', 'documents'])->orderByDesc('is_active')->orderBy('category_id')->orderBy('name'))
             ->persistFiltersInSession(false)
             ->paginated([25, 50, 100])->defaultPaginationPageOption(25)
             ->columns([
+                ImageColumn::make('photo_path')
+                    ->label('Foto')
+                    ->disk(fn (Product $record): string => $record->documents->sortByDesc('id')->first()?->disk ?? app(DocumentService::class)->defaultDisk())
+                    ->visibility(function (Product $record): string {
+                        $documents = app(DocumentService::class);
+
+                        return $record->documents->sortByDesc('id')->first()?->visibility
+                            ?? $documents->resolveVisibility($documents->defaultDisk());
+                    })
+                    ->imageHeight(44)
+                    ->square()
+                    ->placeholder('—'),
                 TextColumn::make('name')->label('Menu')->searchable()->weight('bold'),
                 TextColumn::make('category.name')->label('Kategori')->badge()->color('gray'),
                 TextColumn::make('price')->label('Harga')->formatStateUsing(fn ($state) => Idr::format($state)),
@@ -41,7 +57,7 @@ class ProductsTable
                     ->query(fn ($query) => $query->whereRaw('(select coalesce(sum(pi.qty_per_unit * if(i.transfer_price > 0, i.transfer_price, i.cost_per_unit)), 0) from product_ingredients pi join ingredients i on i.id = pi.ingredient_id where pi.product_id = products.id) > products.price * ?', [1 - config('menu.warn_margin') / 100])),
             ])
             ->recordActions([
-                EditAction::make()->label('Ubah')->visible(fn ($record) => \App\Filament\Resources\Products\ProductResource::canEdit($record)),
+                EditAction::make()->label('Ubah')->visible(fn ($record) => ProductResource::canEdit($record)),
             ], position: RecordActionsPosition::BeforeCells)
             ->recordActionsAlignment('start')
             ->emptyStateIcon(Heroicon::OutlinedBeaker)
