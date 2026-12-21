@@ -4,7 +4,7 @@ namespace App\Filament\Resources\Shipments;
 
 use App\Filament\Support\DocumentActions;
 use App\Models\PackingOrder;
-use App\Models\Shipment;
+use App\Services\DocumentService;
 use App\Services\Scm\ShipmentService;
 use App\Support\QcPhotos;
 use Filament\Actions\Action;
@@ -165,13 +165,22 @@ class ShipmentActions
                 TextInput::make('note')->label('Diterima oleh / catatan (opsional)')->maxLength(255),
                 self::photoField('Foto bukti tiba (opsional)'),
             ])
-            ->action(function (array $data, $record, ShipmentService $service) {
-                $photos = QcPhotos::compress(array_values($data['photos'] ?? []));
+            ->action(function (array $data, $record, ShipmentService $service, DocumentService $documents) {
+                $docs = $documents->registerManyExisting(
+                    array_values($data['photos'] ?? []),
+                    disk: QcPhotos::DISK,
+                    visibility: 'private',
+                    documentable: $record,
+                    uploadedBy: Auth::user(),
+                    collection: 'shipments',
+                    compressImage: true,
+                );
+                $photos = $docs->pluck('path')->all();
 
                 try {
                     $service->markDelivered($record, Auth::user(), $data['note'] ?? null, $photos);
                 } catch (RuntimeException $e) {
-                    QcPhotos::delete($photos);
+                    $documents->delete($docs);
                     Notification::make()->title($e->getMessage())->danger()->send();
 
                     return;
@@ -199,13 +208,22 @@ class ShipmentActions
                 self::photoField('Foto bukti (maksimal '.config('qc.max_photos').', wajib untuk paket rusak)')
                     ->required(fn (Get $get) => $get('type') === 'rusak'),
             ])
-            ->action(function (array $data, $record, ShipmentService $service) {
-                $photos = QcPhotos::compress(array_values($data['photos'] ?? []));
+            ->action(function (array $data, $record, ShipmentService $service, DocumentService $documents) {
+                $docs = $documents->registerManyExisting(
+                    array_values($data['photos'] ?? []),
+                    disk: QcPhotos::DISK,
+                    visibility: 'private',
+                    uploadedBy: Auth::user(),
+                    collection: 'shipments',
+                    compressImage: true,
+                );
+                $photos = $docs->pluck('path')->all();
 
                 try {
-                    $service->reportIncident($record, Auth::user(), $data['type'], $data['note'], $photos);
+                    $incident = $service->reportIncident($record, Auth::user(), $data['type'], $data['note'], $photos);
+                    $documents->attachTo($docs, $incident);
                 } catch (RuntimeException $e) {
-                    QcPhotos::delete($photos);
+                    $documents->delete($docs);
                     Notification::make()->title($e->getMessage())->danger()->send();
 
                     return;

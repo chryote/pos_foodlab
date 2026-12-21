@@ -2,9 +2,10 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasDocuments;
+use App\Services\DocumentService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Storage;
 
 #[Fillable([
     'outlet_id', 'delivery_invoice_id', 'type', 'note', 'photo_paths', 'status', 'requested_by', 'approved_by', 'decision_note',
@@ -12,6 +13,8 @@ use Illuminate\Support\Facades\Storage;
 ])]
 class ReturnRequest extends Model
 {
+    use HasDocuments;
+
     protected function casts(): array
     {
         return [
@@ -59,7 +62,7 @@ class ReturnRequest extends Model
     /** URL publik foto bukti (disk `public`). */
     public function photoUrls(): array
     {
-        return collect($this->photo_paths ?? [])->map(fn ($p) => Storage::disk('public')->url($p))->all();
+        return app(DocumentService::class)->urls($this->photo_paths ?? [], disk: app(DocumentService::class)->publicDisk());
     }
 
     /** Nilai nota kredit: hanya untuk keputusan "kredit" (Rp0 untuk keputusan lain). */

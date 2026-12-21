@@ -29,9 +29,9 @@ class CouponResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Kupon';
 
-    protected static string|\UnitEnum|null $navigationGroup = 'Kas & Keuangan';
+    protected static string|\UnitEnum|null $navigationGroup = 'Master Data';
 
-    protected static ?int $navigationSort = 6;
+    protected static ?int $navigationSort = 5;
 
     public static function canViewAny(): bool
     {
@@ -40,7 +40,7 @@ class CouponResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return false;
+        return static::canViewAny();
     }
 
     public static function canCreate(): bool

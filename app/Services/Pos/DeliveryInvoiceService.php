@@ -5,6 +5,7 @@ namespace App\Services\Pos;
 use App\Models\Company;
 use App\Models\DeliveryInvoice;
 use App\Models\DeliveryInvoiceItem;
+use App\Models\Ingredient;
 use App\Models\Outlet;
 use App\Models\PurchaseOrder;
 use App\Models\ReceivingClaim;
@@ -12,9 +13,10 @@ use App\Models\Shipment;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\DocumentService;
+use App\Services\Scm\ShipmentService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 /**
@@ -108,7 +110,7 @@ class DeliveryInvoiceService
                 }
 
                 if ($locked->status === 'dalam_perjalanan') {
-                    app(\App\Services\Scm\ShipmentService::class)->markDelivered($locked, $by, 'Ditandai tiba otomatis saat kasir outlet mengonfirmasi penerimaan', [], 'outlet');
+                    app(ShipmentService::class)->markDelivered($locked, $by, 'Ditandai tiba otomatis saat kasir outlet mengonfirmasi penerimaan', [], 'outlet');
                 }
             }
 
@@ -292,9 +294,8 @@ class DeliveryInvoiceService
     /** Hapus foto bukti yatim bila pengiriman invoice ditolak (dipanggil controller). */
     public function discardPhotos(array $paths): void
     {
-        foreach ($paths as $p) {
-            Storage::disk('public')->delete($p);
-        }
+        $documents = app(DocumentService::class);
+        $documents->delete($paths, $documents->publicDisk());
     }
 
     // ---- internal ---------------------------------------------------------
@@ -348,7 +349,7 @@ class DeliveryInvoiceService
         }
 
         $tolerance = (float) config('penerimaan.tolerance');
-        $names = \App\Models\Ingredient::whereIn('id', array_keys($rows))->pluck('name', 'id');
+        $names = Ingredient::whereIn('id', array_keys($rows))->pluck('name', 'id');
         $any = false;
         $needsNote = false;
 

@@ -238,10 +238,12 @@ class AdminPusatAuditTest extends TestCase
         $owner = $this->user('owner_nav', 'owner');
         foreach ([$this->admin, $this->manager, $owner] as $user) {
             $this->actingAs($user);
-            foreach ([LaporanKeuangan::class, CashHandoverResource::class, CouponResource::class, DeliveryInvoiceResource::class, ReceivingClaimResource::class] as $hiddenItem) {
+            foreach ([LaporanKeuangan::class, CashHandoverResource::class, DeliveryInvoiceResource::class, ReceivingClaimResource::class] as $hiddenItem) {
                 $this->assertFalse($hiddenItem::shouldRegisterNavigation(), $user->username.' hidden '.$hiddenItem);
             }
             $this->assertTrue(ExpenseResource::shouldRegisterNavigation(), $user->username.' keeps Pengeluaran Outlet');
+            $this->assertTrue(CouponResource::shouldRegisterNavigation(), $user->username.' shows Kupon');
+            $this->assertSame('Master Data', CouponResource::getNavigationGroup());
         }
     }
 

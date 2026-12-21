@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasDocuments;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable(['outlet_id', 'spv_id', 'total_kas_fisik', 'expected_amount', 'taken_note', 'status', 'taken_at', 'deposited_at', 'confirmed_by', 'confirmed_at', 'received_amount', 'variance_note', 'proof_path'])]
 class CashHandover extends Model
 {
+    use HasDocuments;
+
     protected function casts(): array
     {
         return [

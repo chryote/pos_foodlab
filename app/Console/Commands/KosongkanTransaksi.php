@@ -55,9 +55,9 @@ class KosongkanTransaksi extends Command
     /** Saldo & lot stok: dipertahankan kecuali `--termasuk-stok`. */
     public const STOCK = ['ingredient_stocks', 'outlet_stock_lots', 'warehouse_stocks', 'warehouse_stock_lots'];
 
-    /** Foto/berkas milik dokumen yang dihapus (disk => folder). Folder `masukan` (Beri Masukan klien) sengaja TIDAK ikut. */
+    /** Foto/berkas milik dokumen yang dihapus (disk => folder). Folder `masukan` (Beri Masukan klien) dan `face-enrollments` (foto referensi Akun Pengguna) sengaja TIDAK ikut. */
     public const FILE_DIRS = [
-        'local' => ['qc', 'shipments', 'expenses', 'returns'],
+        'local' => ['qc', 'shipments', 'expenses', 'returns', 'attendance'],
         'public' => ['qc', 'receiving', 'returns', 'expenses'],
     ];
 
@@ -157,6 +157,12 @@ class KosongkanTransaksi extends Command
             foreach ($dirs as $dir) {
                 Storage::disk($disk)->deleteDirectory($dir);
             }
+        }
+
+        if (Schema::hasTable('documents')) {
+            DB::table('documents')->where(function ($q): void {
+                $q->whereNull('collection')->orWhereNotIn('collection', ['masukan', 'face_enrollments']);
+            })->delete();
         }
 
         $this->info(count($clear).' tabel dikosongkan, foto dokumen dihapus.');

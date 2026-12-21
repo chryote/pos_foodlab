@@ -2,7 +2,14 @@
 
 namespace App\Filament\Resources\PackingOrders\Tables;
 
+use App\Filament\Resources\PackingOrders\PackingOrderResource;
+use App\Filament\Support\DocumentActions;
+use App\Services\DocumentService;
+use App\Services\Dsh\TaskInboxService;
 use App\Services\Scm\PackingOrderService;
+use App\Support\PackingStatus;
+use App\Support\QcChecklist;
+use App\Support\QcPhotos;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
@@ -10,32 +17,33 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Hidden;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\RecordActionsPosition;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 class PackingOrdersTable
 {
-    public const STATUS_LABELS = \App\Support\PackingStatus::LABELS;
+    public const STATUS_LABELS = PackingStatus::LABELS;
 
-    public const STATUS_COLORS = \App\Support\PackingStatus::COLORS;
+    public const STATUS_COLORS = PackingStatus::COLORS;
 
     /** Menu dokumen: Cetak (tab baru, siap print) atau Unduh (file) — dokumen sama, hak akses sama. */
     private static function documentGroup(bool $print): ActionGroup
     {
         $make = fn (string $name, string $doc, string $label, array $schema = [], ?\Closure $params = null) => $print
-            ? \App\Filament\Support\DocumentActions::print('print'.$name, $doc, $label, $params, $schema)
-            : \App\Filament\Support\DocumentActions::download('download'.$name, $doc, $label, $params, $schema);
+            ? DocumentActions::print('print'.$name, $doc, $label, $params, $schema)
+            : DocumentActions::download('download'.$name, $doc, $label, $params, $schema);
 
         $boxes = [TextInput::make('boxes')->label('Jumlah dus')->numeric()->integer()->minValue(1)->maxValue(30)->default(fn ($record) => $record->box_count ?? 1)->required()];
 
@@ -81,7 +89,7 @@ class PackingOrdersTable
                         }
 
                         return ($record->isOverdue() ? '⚠ lewat batas '.$record->slaHours().' jam · ' : 'menunggu ')
-                            .\App\Services\Dsh\TaskInboxService::ageLabel($since);
+                            .TaskInboxService::ageLabel($since);
                     }),
                 TextColumn::make('productionBatch.batch_no')
                     ->label('No. Batch')
@@ -129,27 +137,27 @@ class PackingOrdersTable
                 ->orderByRaw("case packing_orders.status when 'qc_gagal' then 1 when 'dikemas' then 2 when 'menunggu' then 3 when 'qc_lolos' then 4 else 5 end")
                 ->orderByRaw("case when packing_orders.status in ('qc_gagal','dikemas','menunggu','qc_lolos') then packing_orders.id end asc")
                 ->orderByDesc('packing_orders.id'))
-            ->recordUrl(fn ($record) => \App\Filament\Resources\PackingOrders\PackingOrderResource::getUrl('view', ['record' => $record]))
+            ->recordUrl(fn ($record) => PackingOrderResource::getUrl('view', ['record' => $record]))
             // Antrean kerja: setiap kunjungan mulai tanpa filter tersimpan (filter dari kartu dasbor tidak 'menempel' ke kunjungan berikutnya).
             ->persistFiltersInSession(false)
             ->filters([
                 SelectFilter::make('status')->options(self::STATUS_LABELS),
-                \Filament\Tables\Filters\Filter::make('menunggu_diambil')
+                Filter::make('menunggu_diambil')
                     ->label('Menunggu diambil Pengiriman')
                     ->toggle()
                     ->query(fn ($query) => $query->where('packing_orders.status', 'qc_lolos')->whereDoesntHave('shipment')),
-                \Filament\Tables\Filters\Filter::make('diserahkan_7_hari')
+                Filter::make('diserahkan_7_hari')
                     ->label('Diserahkan 7 hari terakhir')
                     ->toggle()
                     ->query(fn ($query) => $query->whereHas('shipment', fn ($s) => $s->where('shipped_at', '>=', now()->subDays(7)))),
-                \Filament\Tables\Filters\Filter::make('sudah_diambil')
+                Filter::make('sudah_diambil')
                     ->label('Sudah diambil Pengiriman')
                     ->toggle()
                     ->query(fn ($query) => $query->whereHas('shipment')),
-                \Filament\Tables\Filters\Filter::make('perlu_tindakan')
+                Filter::make('perlu_tindakan')
                     ->label('Perlu tindakan saya')
                     ->toggle()
-                    ->query(fn ($query) => $query->whereIn('packing_orders.status', \App\Support\PackingStatus::ACTIONABLE)),
+                    ->query(fn ($query) => $query->whereIn('packing_orders.status', PackingStatus::ACTIONABLE)),
             ])
             ->emptyStateIcon(Heroicon::OutlinedArchiveBox)
             ->emptyStateHeading('Belum ada paket')
@@ -242,10 +250,10 @@ class PackingOrdersTable
                     ->schema([
                         CheckboxList::make('checklist')
                             ->label('Daftar periksa QC')
-                            ->options(\App\Support\QcChecklist::items())
+                            ->options(QcChecklist::items())
                             ->required()
                             ->live()
-                            ->minItems(count(\App\Support\QcChecklist::items()))
+                            ->minItems(count(QcChecklist::items()))
                             ->validationMessages(['min' => 'Semua poin daftar periksa harus dicentang.']),
                         FileUpload::make('photos')
                             ->label('Foto paket (wajib, maksimal '.config('qc.max_photos').' lembar)')
@@ -254,12 +262,12 @@ class PackingOrdersTable
                             ->minFiles(1)
                             ->maxFiles((int) config('qc.max_photos'))
                             ->maxSize(5120)
-                            ->disk(\App\Support\QcPhotos::DISK)
-                            ->directory(\App\Support\QcPhotos::DIRECTORY)
+                            ->disk(QcPhotos::DISK)
+                            ->directory(QcPhotos::DIRECTORY)
                             ->visibility('private')
                             ->imageResizeMode('contain')
-                            ->imageResizeTargetWidth((string) \App\Support\QcPhotos::MAX_SIDE)
-                            ->imageResizeTargetHeight((string) \App\Support\QcPhotos::MAX_SIDE)
+                            ->imageResizeTargetWidth((string) QcPhotos::MAX_SIDE)
+                            ->imageResizeTargetHeight((string) QcPhotos::MAX_SIDE)
                             ->imageResizeUpscale(false)
                             ->required(),
                         TextInput::make('box_count')->label('Jumlah kardus')->live(onBlur: true)->numeric()->integer()->minValue(1)->maxValue(PackingOrderService::MAX_BOXES)->default(fn ($record) => $record->box_count ?? 1)->required(),
@@ -270,13 +278,22 @@ class PackingOrdersTable
                             ->maxLength(255)
                             ->rows(2),
                     ])
-                    ->action(function (array $data, $record, PackingOrderService $service) {
-                        $photos = \App\Support\QcPhotos::compress(array_values($data['photos'] ?? []));
+                    ->action(function (array $data, $record, PackingOrderService $service, DocumentService $documents) {
+                        $docs = $documents->registerManyExisting(
+                            array_values($data['photos'] ?? []),
+                            disk: QcPhotos::DISK,
+                            visibility: 'private',
+                            documentable: $record,
+                            uploadedBy: Auth::user(),
+                            collection: QcPhotos::DIRECTORY,
+                            compressImage: true,
+                        );
+                        $photos = $docs->pluck('path')->all();
 
                         try {
                             $service->qc($record, Auth::user(), true, $data['note'] ?? null, null, $photos, array_values($data['checklist'] ?? []), $data['handover_note'] ?? null, (int) $data['box_count']);
                         } catch (RuntimeException $e) {
-                            \App\Support\QcPhotos::delete($photos);   // ditolak: jangan sisakan foto yatim
+                            $documents->delete($docs);   // ditolak: jangan sisakan foto yatim
                             Notification::make()->title($e->getMessage())->danger()->send();
 
                             return;
@@ -303,24 +320,33 @@ class PackingOrdersTable
                             ->minFiles(1)
                             ->maxFiles((int) config('qc.max_photos'))
                             ->maxSize(5120)
-                            ->disk(\App\Support\QcPhotos::DISK)
-                            ->directory(\App\Support\QcPhotos::DIRECTORY)
+                            ->disk(QcPhotos::DISK)
+                            ->directory(QcPhotos::DIRECTORY)
                             ->visibility('private')
                             ->imageResizeMode('contain')
-                            ->imageResizeTargetWidth((string) \App\Support\QcPhotos::MAX_SIDE)
-                            ->imageResizeTargetHeight((string) \App\Support\QcPhotos::MAX_SIDE)
+                            ->imageResizeTargetWidth((string) QcPhotos::MAX_SIDE)
+                            ->imageResizeTargetHeight((string) QcPhotos::MAX_SIDE)
                             ->imageResizeUpscale(false)
                             ->required(),
                         Textarea::make('note')->label('Catatan')->maxLength(500)
                             ->required(fn (Get $get) => $get('reason') === 'lainnya'),
                     ])
-                    ->action(function (array $data, $record, PackingOrderService $service) {
-                        $photos = \App\Support\QcPhotos::compress(array_values($data['photos'] ?? []));
+                    ->action(function (array $data, $record, PackingOrderService $service, DocumentService $documents) {
+                        $docs = $documents->registerManyExisting(
+                            array_values($data['photos'] ?? []),
+                            disk: QcPhotos::DISK,
+                            visibility: 'private',
+                            documentable: $record,
+                            uploadedBy: Auth::user(),
+                            collection: QcPhotos::DIRECTORY,
+                            compressImage: true,
+                        );
+                        $photos = $docs->pluck('path')->all();
 
                         try {
                             $service->qc($record, Auth::user(), false, $data['note'] ?? null, $data['reason'], $photos);
                         } catch (RuntimeException $e) {
-                            \App\Support\QcPhotos::delete($photos);
+                            $documents->delete($docs);
                             Notification::make()->title($e->getMessage())->danger()->send();
 
                             return;
@@ -344,22 +370,31 @@ class PackingOrdersTable
                             ->multiple()
                             ->maxFiles((int) config('qc.max_photos'))
                             ->maxSize(5120)
-                            ->disk(\App\Support\QcPhotos::DISK)
-                            ->directory(\App\Support\QcPhotos::DIRECTORY)
+                            ->disk(QcPhotos::DISK)
+                            ->directory(QcPhotos::DIRECTORY)
                             ->visibility('private')
                             ->imageResizeMode('contain')
-                            ->imageResizeTargetWidth((string) \App\Support\QcPhotos::MAX_SIDE)
-                            ->imageResizeTargetHeight((string) \App\Support\QcPhotos::MAX_SIDE)
+                            ->imageResizeTargetWidth((string) QcPhotos::MAX_SIDE)
+                            ->imageResizeTargetHeight((string) QcPhotos::MAX_SIDE)
                             ->imageResizeUpscale(false),
                         Textarea::make('note')->label('Catatan koreksi')->maxLength(500)->rows(3),
                     ])
-                    ->action(function (array $data, $record, PackingOrderService $service) {
-                        $photos = \App\Support\QcPhotos::compress(array_values($data['photos'] ?? []));
+                    ->action(function (array $data, $record, PackingOrderService $service, DocumentService $documents) {
+                        $docs = $documents->registerManyExisting(
+                            array_values($data['photos'] ?? []),
+                            disk: QcPhotos::DISK,
+                            visibility: 'private',
+                            documentable: $record,
+                            uploadedBy: Auth::user(),
+                            collection: QcPhotos::DIRECTORY,
+                            compressImage: true,
+                        );
+                        $photos = $docs->pluck('path')->all();
 
                         try {
                             $service->addEvidence($record, Auth::user(), $photos, $data['note'] ?? null);
                         } catch (RuntimeException $e) {
-                            \App\Support\QcPhotos::delete($photos);
+                            $documents->delete($docs);
                             Notification::make()->title($e->getMessage())->danger()->send();
 
                             return;
@@ -438,7 +473,7 @@ class PackingOrdersTable
 
                         Notification::make()->title('Paket dimusnahkan, PO kembali ke Order Masuk untuk produksi ulang.')->success()->send();
                     }),
-            ], position: \Filament\Tables\Enums\RecordActionsPosition::BeforeCells);
+            ], position: RecordActionsPosition::BeforeCells);
     }
 
     /** Baris awal form kemas: hasil batch per bahan, batas atas = min(hasil batch, pesanan PO). */

@@ -4,6 +4,7 @@ namespace App\Livewire;
 
 use App\Models\Feedback;
 use App\Services\ActivityLogger;
+use App\Services\DocumentService;
 use App\Support\QcPhotos;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
@@ -29,8 +30,11 @@ class FeedbackButton extends Component implements HasActions, HasSchemas
     use InteractsWithSchemas;
 
     public string $pageUrl = '';
+
     public string $pageTitle = '';
+
     public string $userAgent = '';
+
     public string $viewport = '';
 
     public function openFeedback(string $url, string $title, string $userAgent, string $viewport): void
@@ -95,6 +99,17 @@ class FeedbackButton extends Component implements HasActions, HasSchemas
                     'screenshot_path' => $data['screenshot'] ?? null,
                     'status' => 'baru',
                 ]);
+
+                if (! empty($data['screenshot'])) {
+                    app(DocumentService::class)->registerExisting(
+                        path: $data['screenshot'],
+                        disk: QcPhotos::DISK,
+                        visibility: 'private',
+                        documentable: $feedback,
+                        uploadedBy: Auth::user(),
+                        collection: 'masukan',
+                    );
+                }
 
                 ActivityLogger::log('feedback.submitted', 'Mengirim masukan #'.$feedback->id.' ('.(Feedback::CATEGORIES[$feedback->category]).')', $feedback);
 

@@ -3,7 +3,7 @@
     $history = collect($pack->qc_history ?? []);
     $users = \App\Models\User::whereIn('id', $addenda->pluck('by')->merge($history->pluck('by'))->filter()->unique())->pluck('name', 'id');
     $when = fn ($iso) => \Illuminate\Support\Carbon::parse($iso)->format('d M Y H:i');
-    $thumbs = fn ($paths) => collect($paths ?? [])->map(fn ($p) => \App\Support\QcPhotos::url($p))->filter();
+    $thumbs = fn ($paths) => collect(app(\App\Services\DocumentService::class)->urls($paths ?? []));
 @endphp
 
 @if ($addenda->isNotEmpty() || $history->isNotEmpty())

@@ -3,7 +3,7 @@
     $pack = $invoice->shipment?->packingOrder;
     $ship = $invoice->shipment;
     $pack?->loadMissing('items.ingredient', 'packedBy', 'qcBy');
-    $photos = collect($pack?->qc_photo_paths ?? [])->map(fn ($p) => \App\Support\QcPhotos::url($p))->filter();
+    $photos = collect(app(\App\Services\DocumentService::class)->urls($pack?->qc_photo_paths ?? []));
 @endphp
 
 <div class="space-y-3 rounded-lg border border-gray-200 p-3 text-sm dark:border-gray-700">

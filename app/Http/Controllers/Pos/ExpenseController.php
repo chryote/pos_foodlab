@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Pos;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\Shift;
+use App\Services\DocumentService;
 use App\Services\Kas\ExpenseService;
-use App\Support\QcPhotos;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
@@ -22,7 +22,7 @@ class ExpenseController extends Controller
 {
     use ResolvesCurrentOutlet;
 
-    public function store(Request $request, ExpenseService $service)
+    public function store(Request $request, ExpenseService $service, DocumentService $documents)
     {
         $data = $request->validate([
             'category' => ['required', Rule::in(config('kas.expense_categories_manual'))],
@@ -41,12 +41,19 @@ class ExpenseController extends Controller
             return back()->withErrors(['nominal' => 'Shift belum dibuka.']);
         }
 
-        $photo = QcPhotos::compress([$request->file('photo')->store('expenses', QcPhotos::DISK)])[0];
+        $document = $documents->upload(
+            $request->file('photo'),
+            directory: 'expenses',
+            uploadedBy: Auth::user(),
+            collection: 'expenses',
+            compressImage: true,
+        );
 
         try {
-            $service->record($this->currentOutlet(), Auth::user(), $shift, $data['category'], (float) $data['nominal'], $data['note'] ?? null, $photo);
+            $expense = $service->record($this->currentOutlet(), Auth::user(), $shift, $data['category'], (float) $data['nominal'], $data['note'] ?? null, $document->path);
+            $documents->attachTo([$document], $expense);
         } catch (RuntimeException $e) {
-            QcPhotos::delete([$photo]);
+            $documents->delete($document);
 
             return back()->withErrors(['nominal' => $e->getMessage()]);
         }
@@ -54,7 +61,7 @@ class ExpenseController extends Controller
         return back()->with('success', 'Pengeluaran tercatat.');
     }
 
-    public function storePurchase(Request $request, ExpenseService $service)
+    public function storePurchase(Request $request, ExpenseService $service, DocumentService $documents)
     {
         $data = $request->validate([
             'items' => ['required', 'array', 'min:1'],
@@ -78,15 +85,20 @@ class ExpenseController extends Controller
             return back()->withErrors(['nominal' => 'Shift belum dibuka.']);
         }
 
-        [$nota, $goods] = QcPhotos::compress([
-            $request->file('photo_nota')->store('expenses', QcPhotos::DISK),
-            $request->file('photo_goods')->store('expenses', QcPhotos::DISK),
-        ]);
+        $uploaded = $documents->uploadMany(
+            [$request->file('photo_nota'), $request->file('photo_goods')],
+            directory: 'expenses',
+            uploadedBy: Auth::user(),
+            collection: 'expenses',
+            compressImage: true,
+        );
+        [$notaDoc, $goodsDoc] = [$uploaded[0], $uploaded[1]];
 
         try {
-            $service->recordPurchase($this->currentOutlet(), Auth::user(), $shift, (float) $data['nominal'], $data['items'], $data['note'] ?? null, $nota, $goods);
+            $expense = $service->recordPurchase($this->currentOutlet(), Auth::user(), $shift, (float) $data['nominal'], $data['items'], $data['note'] ?? null, $notaDoc->path, $goodsDoc->path);
+            $documents->attachTo($uploaded, $expense);
         } catch (RuntimeException $e) {
-            QcPhotos::delete([$nota, $goods]);
+            $documents->delete($uploaded);
 
             return back()->withErrors(['purchase' => $e->getMessage()]);
         }

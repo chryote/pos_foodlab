@@ -3,10 +3,12 @@
 namespace App\Providers;
 
 use App\Filament\Support\TableExporter;
+use App\Support\PrivateFileUrl;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -25,7 +27,8 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureTableDefaults();
-        \App\Support\PrivateFileUrl::install();
+        PrivateFileUrl::install();
+        Blade::directive('documentUrl', fn (string $expression): string => "<?php echo e(app(\\App\\Services\\DocumentService::class)->url({$expression})); ?>");
     }
 
     /**

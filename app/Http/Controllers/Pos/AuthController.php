@@ -7,11 +7,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\AttendanceLog;
 use App\Models\DailyCredential;
-use App\Models\FaceEnrollment;
 use App\Models\Outlet;
 use App\Models\User;
 use App\Models\UserOutletRole;
-use App\Services\Pos\FaceRecognitionService;
+use App\Services\DocumentService;
 use App\Support\ReviewBypass;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -226,16 +225,16 @@ class AuthController extends Controller
     }
 
     /**
-     * Verifikasi wajah nyata (Fase 4, add-on) — deskriptor 128-dimensi dihitung
-     * di browser (face-api.js), dicocokkan di sini terhadap embedding tersimpan
-     * milik kasir yang sedang login (bukan dibandingkan client-side, supaya
-     * tidak bisa dipalsukan dari sisi klien).
+     * Foto check-in outlet — kasir atau SPV mengambil foto kamera saat masuk
+     * untuk dicatat di log absensi dan diperiksa manual oleh admin di menu Absensi.
      */
-    public function verifyFace(Request $request, FaceRecognitionService $faceRecognition)
+    public function verifyFace(Request $request, DocumentService $documents)
     {
-        $data = $request->validate([
-            'descriptor' => ['required', 'array', 'size:128'],
-            'descriptor.*' => ['numeric'],
+        $request->validate([
+            'photo' => ['required', 'image', 'max:5120'],
+        ], [
+            'photo.required' => 'Foto check-in wajib diambil terlebih dahulu.',
+            'photo.image' => 'Foto check-in harus berupa gambar.',
         ]);
 
         $session = $request->session();
@@ -247,18 +246,29 @@ class AuthController extends Controller
 
         if ($role === 'spv') {
             $spvUserId = $session->get('pos_login.spv_user_id');
-            $enrollment = FaceEnrollment::where('user_id', $spvUserId)->latest('enrolled_at')->first();
+            $spvUser = User::findOrFail($spvUserId);
+            $doc = $documents->upload(
+                file: $request->file('photo'),
+                directory: 'attendance',
+                uploadedBy: $spvUser,
+                collection: 'attendance',
+                compressImage: true,
+            );
 
-            if (! $enrollment) {
-                return back()->withErrors([
-                    'descriptor' => 'Wajah belum terdaftar untuk SPV ini. Lakukan enrollment terlebih dahulu.',
+            try {
+                $log = AttendanceLog::create([
+                    'user_id' => $spvUserId,
+                    'outlet_id' => $this->currentOutlet()->id,
+                    'verified_at' => now(),
+                    'method' => 'photo',
+                    'photo_path' => $doc->path,
+                    'verification_status' => 'menunggu',
                 ]);
-            }
+                $documents->attachTo([$doc], $log);
+            } catch (\Throwable $e) {
+                $documents->delete($doc);
 
-            $stored = json_decode($enrollment->embedding_data, true);
-
-            if (! $faceRecognition->matches($data['descriptor'], $stored)) {
-                return back()->withErrors(['descriptor' => 'Wajah tidak cocok, silakan coba lagi.']);
+                throw $e;
             }
 
             // SPV tidak lewat Auth::login() — sesi SPV memang sengaja terpisah
@@ -278,26 +288,30 @@ class AuthController extends Controller
             abort(403);
         }
 
-        $enrollment = FaceEnrollment::where('user_id', $kasirId)->latest('enrolled_at')->first();
+        $kasir = User::findOrFail($kasirId);
+        $doc = $documents->upload(
+            file: $request->file('photo'),
+            directory: 'attendance',
+            uploadedBy: $kasir,
+            collection: 'attendance',
+            compressImage: true,
+        );
 
-        if (! $enrollment) {
-            return back()->withErrors([
-                'descriptor' => 'Wajah belum terdaftar untuk kasir ini. Lakukan enrollment terlebih dahulu.',
+        try {
+            $log = AttendanceLog::create([
+                'user_id' => $kasirId,
+                'outlet_id' => $this->currentOutlet()->id,
+                'verified_at' => now(),
+                'method' => 'photo',
+                'photo_path' => $doc->path,
+                'verification_status' => 'menunggu',
             ]);
+            $documents->attachTo([$doc], $log);
+        } catch (\Throwable $e) {
+            $documents->delete($doc);
+
+            throw $e;
         }
-
-        $stored = json_decode($enrollment->embedding_data, true);
-
-        if (! $faceRecognition->matches($data['descriptor'], $stored)) {
-            return back()->withErrors(['descriptor' => 'Wajah tidak cocok, silakan coba lagi.']);
-        }
-
-        AttendanceLog::create([
-            'user_id' => $kasirId,
-            'outlet_id' => $this->currentOutlet()->id,
-            'verified_at' => now(),
-            'method' => 'face_recognition',
-        ]);
 
         $session->put('pos_login.face_verified_at', now()->toIso8601String());
 

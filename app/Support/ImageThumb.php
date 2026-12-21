@@ -14,7 +14,8 @@ class ImageThumb
         }
 
         // Foto QC kini di disk privat; foto lama (sebelum dipindah) / foto modul lain masih di `public`.
-        $disk = collect([QcPhotos::DISK, 'public'])->map(fn ($d) => Storage::disk($d))->first(fn ($d) => $d->exists($path));
+        $disks = array_unique(array_filter([config('documents.disk'), QcPhotos::DISK, config('documents.public_disk', 'public')]));
+        $disk = collect($disks)->map(fn ($d) => Storage::disk($d))->first(fn ($d) => $d->exists($path));
 
         if (! $disk) {
             return null;

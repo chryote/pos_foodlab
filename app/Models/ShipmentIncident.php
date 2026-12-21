@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasDocuments;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
@@ -9,6 +10,8 @@ use Illuminate\Database\Eloquent\Model;
 #[Fillable(['shipment_id', 'type', 'note', 'photo_paths', 'reported_by'])]
 class ShipmentIncident extends Model
 {
+    use HasDocuments;
+
     protected function casts(): array
     {
         return ['photo_paths' => 'array'];

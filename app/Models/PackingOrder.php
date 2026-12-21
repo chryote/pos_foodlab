@@ -2,12 +2,16 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasDocuments;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 #[Fillable(['production_batch_id', 'status', 'packed_by', 'qc_by', 'qc_note', 'packed_at', 'qc_fail_reason', 'qc_failed_at', 'repack_count', 'disposition', 'disposition_by', 'disposition_at', 'disposition_note', 'shortfall_reason', 'shortfall_note', 'qc_passed_at', 'qc_checklist', 'qc_photo_paths', 'qc_fail_photo_paths', 'handover_note', 'box_count', 'qc_addenda', 'qc_history'])]
 class PackingOrder extends Model
 {
+    use HasDocuments;
+
     protected function casts(): array
     {
         return [
@@ -54,7 +58,7 @@ class PackingOrder extends Model
     }
 
     /** Sejak kapan paket menunggu tindakan pada status sekarang (null bila tidak sedang menunggu siapa pun). */
-    public function waitingSince(): ?\Illuminate\Support\Carbon
+    public function waitingSince(): ?Carbon
     {
         return match ($this->status) {
             'menunggu' => $this->created_at,
