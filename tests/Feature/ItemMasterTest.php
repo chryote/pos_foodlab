@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\Ingredients\IngredientResource;
+use App\Filament\Resources\Ingredients\Pages\CreateIngredient;
 use App\Filament\Resources\Ingredients\Pages\EditIngredient;
 use App\Filament\Resources\Ingredients\Pages\ListIngredients;
 use App\Filament\Resources\Ingredients\Schemas\IngredientForm;
@@ -152,18 +153,58 @@ class ItemMasterTest extends TestCase
     {
         $this->seed(ItemMasterSeeder::class);
         $item = Ingredient::where('code', 'RM-DAI-001')->first();
+        $napkin = Ingredient::where('code', 'PK-NAP-001')->first();
+        $this->assertSame('hpp', $item->cost_group);
+        $this->assertSame('hpp', Ingredient::where('code', 'PK-CUP-016')->value('cost_group'));
+        $this->assertSame('biaya_operasional', $napkin->cost_group);
+        $this->assertSame('biaya_operasional', Ingredient::where('code', 'RM-WAT-001')->value('cost_group'));
+        $this->assertSame('biaya_operasional', Ingredient::where('code', 'PK-STR-001')->value('cost_group'));
+        $this->assertSame('biaya_operasional', Ingredient::where('code', 'PK-BAG-001')->value('cost_group'));
         $this->actingAs($this->companyUser('spv_produksi'));
 
-        Livewire::test(ListIngredients::class)->assertCanSeeTableRecords([$item]);
+        Livewire::test(ListIngredients::class)
+            ->assertCanSeeTableRecords([$item, $napkin])
+            ->assertTableColumnHidden('track_batch')
+            ->assertTableColumnHidden('track_expiry')
+            ->assertTableColumnHidden('shelf_life_days')
+            ->filterTable('cost_group', 'biaya_operasional')
+            ->assertCanSeeTableRecords([$napkin])
+            ->assertCanNotSeeTableRecords([$item]);
 
         Livewire::test(EditIngredient::class, ['record' => $item->getRouteKey()])
-            ->fillForm(['shelf_life_days' => 120, 'outlet_purchasable' => true])
+            ->assertFormFieldIsVisible('cost_group')
+            ->assertFormFieldIsVisible('outlet_purchasable')
+            ->assertFormFieldIsHidden('unit')
+            ->assertFormFieldIsHidden('shelf_life_days')
+            ->assertFormFieldIsHidden('transfer_price')
+            ->fillForm(['name' => 'Susu UHT Full Cream', 'item_form' => 'Kotak 1L', 'cost_group' => 'biaya_operasional', 'outlet_purchasable' => true])
             ->call('save')
             ->assertHasNoFormErrors();
 
         $item->refresh();
-        $this->assertSame(120, $item->shelf_life_days);
+        $this->assertSame('Susu UHT Full Cream', $item->name);
+        $this->assertSame('Kotak 1L', $item->item_form);
+        $this->assertSame('biaya_operasional', $item->cost_group);
         $this->assertTrue($item->outlet_purchasable);
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.item_updated']);
+
+        Livewire::test(CreateIngredient::class)
+            ->fillForm([
+                'code' => 'OP-ELC-001',
+                'name' => 'Token Listrik',
+                'category' => 'Operasional',
+                'cost_group' => 'biaya_operasional',
+                'item_form' => 'Voucher',
+                'is_active' => true,
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $created = Ingredient::where('code', 'OP-ELC-001')->firstOrFail();
+        $this->assertSame('unit', $created->unit);
+        $this->assertSame('biaya_operasional', $created->cost_group);
+
+        $this->seed(ItemMasterSeeder::class);
+        $this->assertSame('biaya_operasional', $item->fresh()->cost_group);
     }
 }

@@ -6,6 +6,102 @@ import { Input } from '@/components/ui/input';
 import { GroupHeading, groupItems } from '@/lib/groups';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
+function fmtQty(n) {
+    return Number(n).toLocaleString('id-ID', { maximumFractionDigits: 4 });
+}
+
+function rugiDisplay(stokAkhir, realValue, unit) {
+    if (realValue === undefined || realValue === '' || realValue === null) {
+        return <span className="text-muted-foreground">-</span>;
+    }
+
+    const diff = Number(realValue) - Number(stokAkhir);
+
+    if (diff < -1e-9) {
+        return <span className="font-semibold text-destructive">{fmtQty(Math.abs(diff))} {unit}</span>;
+    }
+
+    if (diff > 1e-9) {
+        return (
+            <span className="font-medium text-success">
+                0 <span className="text-xs font-normal">(+{fmtQty(diff)})</span>
+            </span>
+        );
+    }
+
+    return <span className="font-medium text-success">0</span>;
+}
+
+function ClosingStockTable({ rows, editable, values, onChangeReal }) {
+    return (
+        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+            <table className="w-full border-collapse text-sm">
+                <thead>
+                    <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        <th className="px-4 py-2.5 text-left">Item</th>
+                        <th className="px-4 py-2.5 text-right">Stok Awal</th>
+                        <th className="px-4 py-2.5 text-right">Penjualan</th>
+                        <th className="px-4 py-2.5 text-right">Stock Akhir</th>
+                        <th className="px-4 py-2.5 text-right">Real</th>
+                        <th className="px-4 py-2.5 text-right">Rugi</th>
+                    </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                    {rows.map((row, idx) => {
+                        const stokAkhir = row.stokAkhir ?? row.stokSistem ?? 0;
+                        const realVal = editable ? values[row.id] : row.stokReal;
+                        const isLoss =
+                            realVal !== undefined &&
+                            realVal !== '' &&
+                            realVal !== null &&
+                            Number(realVal) < Number(stokAkhir) - 1e-9;
+
+                        return (
+                            <tr key={row.id ?? idx} className={isLoss ? 'bg-destructive/5' : 'hover:bg-muted/20'}>
+                                <td className="px-4 py-2.5">
+                                    <div className="font-semibold text-foreground">{row.name}</div>
+                                    <div className="text-xs text-muted-foreground">{row.unit}</div>
+                                </td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">
+                                    <div>{fmtQty(row.stokAwal ?? 0)}</div>
+                                    {editable && Number(row.addedToday) > 0 && (
+                                        <div className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                                            +{fmtQty(row.addedToday)} masuk
+                                        </div>
+                                    )}
+                                </td>
+                                <td className="px-4 py-2.5 text-right tabular-nums text-muted-foreground">
+                                    {fmtQty(row.penjualan ?? 0)}
+                                </td>
+                                <td className="px-4 py-2.5 text-right font-medium tabular-nums">
+                                    {fmtQty(stokAkhir)}
+                                </td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">
+                                    {editable ? (
+                                        <Input
+                                            className="ml-auto h-9 w-28 text-right tabular-nums"
+                                            inputMode="decimal"
+                                            placeholder="0"
+                                            aria-label={`Stok real ${row.name}`}
+                                            value={realVal ?? ''}
+                                            onChange={(e) => onChangeReal(row.id, e.target.value)}
+                                        />
+                                    ) : (
+                                        <span className="font-medium">{fmtQty(row.stokReal)}</span>
+                                    )}
+                                </td>
+                                <td className="px-4 py-2.5 text-right tabular-nums">
+                                    {rugiDisplay(stokAkhir, realVal, row.unit)}
+                                </td>
+                            </tr>
+                        );
+                    })}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
 export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, result }) {
     const { props } = usePage();
     const [values, setValues] = useState({});
@@ -23,6 +119,11 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
     const q = query.trim().toLowerCase();
     const visible = (i) => (!q || i.name.toLowerCase().includes(q)) && (!onlyEmpty || !isFilled(i.id));
 
+    function updateReal(id, raw) {
+        const cleaned = raw.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
+        setValues((prev) => ({ ...prev, [id]: cleaned }));
+    }
+
     function submit() {
         setProcessing(true);
         router.post(
@@ -35,16 +136,6 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
             },
             { onFinish: () => setProcessing(false) }
         );
-    }
-
-    function selisihDisplay(selisih, unit) {
-        if (selisih < 0) {
-            return <span className="font-semibold text-destructive">Kurang {Math.abs(selisih)} {unit}</span>;
-        }
-        if (selisih > 0) {
-            return <span className="font-semibold text-success">Lebih {selisih} {unit}</span>;
-        }
-        return <span className="font-semibold text-success">Sesuai</span>;
     }
 
     return (
@@ -70,25 +161,15 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
             </header>
 
             {done ? (
-                <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 p-6">
+                <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-6">
                     <p className="text-sm text-muted-foreground">
                         Closing stock shift ini sudah tersimpan dan tidak bisa diubah lagi.
                     </p>
                     {groupItems(result.items, (it) => it.group).map((g) => (
-                        <div key={g.label} className="flex flex-col gap-2">
+                        <section key={g.label} className="flex flex-col gap-2">
                             <h3 className="pt-2 text-[15px] font-bold">{g.label}</h3>
-                            {g.items.map((it, idx) => (
-                                <div key={idx} className="flex items-center justify-between rounded-lg border border-border bg-card p-3">
-                                    <div>
-                                        <div className="text-sm font-semibold">{it.name}</div>
-                                        <div className="text-[13px] text-muted-foreground">
-                                            Stok Sistem: {it.stokSistem} {it.unit} &middot; Stok Real: {it.stokReal} {it.unit}
-                                        </div>
-                                    </div>
-                                    {selisihDisplay(it.selisih, it.unit)}
-                                </div>
-                            ))}
-                        </div>
+                            <ClosingStockTable rows={g.items} editable={false} values={values} onChangeReal={updateReal} />
+                        </section>
                     ))}
                 </div>
             ) : (
@@ -117,11 +198,11 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
                         </div>
                     </div>
 
-                    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-3 p-6 pb-4">
+                    <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-6 pb-4">
                         {!hasOpenShift && <p className="text-sm text-destructive">Buka shift dulu di halaman Transaksi.</p>}
                         {props.errors?.items && <p className="text-sm text-destructive">{props.errors.items}</p>}
                         <p className="text-sm text-muted-foreground">
-                            Data stok sistem diambil otomatis dari transaksi hari ini. Masukkan hasil hitung stok fisik riil di outlet — tidak perlu menunggu persetujuan Pusat untuk menyimpan.
+                            Stok Awal adalah stok kemarin ditambah stok masuk hari ini di outlet. Masukkan stok fisik riil (Real) — jika Real lebih kecil dari Stock Akhir akan tercatat sebagai Rugi.
                         </p>
 
                         {groups.map((g) => {
@@ -131,36 +212,7 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
                             return (
                                 <section key={g.label} className="flex flex-col gap-2">
                                     <GroupHeading label={g.label} filled={g.items.filter((i) => isFilled(i.id)).length} total={g.items.length} />
-                                    <div className="grid gap-2 lg:grid-cols-2">
-                                    {rows.map((i) => {
-                                        const real = values[i.id];
-                                        const selisih = isFilled(i.id) ? Number(real) - i.stokSistem : null;
-
-                                        return (
-                                            <div key={i.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3">
-                                                <div className="min-w-0">
-                                                    <div className="text-[15px] font-semibold">{i.name}</div>
-                                                    <div className="text-[13px] text-muted-foreground">
-                                                        Stok Sistem: {i.stokSistem} {i.unit}
-                                                    </div>
-                                                </div>
-                                                <div className="flex items-center gap-3">
-                                                    <Input
-                                                        className="w-32"
-                                                        inputMode="numeric"
-                                                        placeholder="Stok real"
-                                                        aria-label={`Stok real ${i.name}`}
-                                                        value={real ?? ''}
-                                                        onChange={(e) => setValues((prev) => ({ ...prev, [i.id]: e.target.value.replace(/\D/g, '') }))}
-                                                    />
-                                                    <div className="w-28 text-right text-[13px]">
-                                                        {selisih === null ? <span className="text-muted-foreground">-</span> : selisihDisplay(selisih, i.unit)}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        );
-                                    })}
-                                    </div>
+                                    <ClosingStockTable rows={rows} editable values={values} onChangeReal={updateReal} />
                                 </section>
                             );
                         })}

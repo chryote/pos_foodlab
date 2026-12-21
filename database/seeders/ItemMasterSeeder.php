@@ -50,6 +50,9 @@ class ItemMasterSeeder extends Seeder
     /** Contoh item yang boleh dibeli outlet sendiri saat stok habis/darurat. */
     private const OUTLET_PURCHASABLE = ['RM-ICE-001', 'RM-WAT-001', 'RM-SUG-001', 'PK-NAP-001', 'PK-STR-001'];
 
+    /** Item yang dikelompokkan ke Biaya Operasional (bukan HPP langsung per sajian). */
+    public const OPERATIONAL_COST_CODES = ['RM-WAT-001', 'PK-STR-001', 'PK-NAP-001', 'PK-BAG-001'];
+
     /**
      * Kemasan standar pasar — ASUMSI demo (klien belum memberi isi kemasan). Dipakai
      * hanya bila CSV tidak punya angka atau bertanda `*`. [isi per satuan beli
@@ -113,7 +116,9 @@ class ItemMasterSeeder extends Seeder
             }
 
             if (! $item->exists) {
+                $isOperational = $r['category'] === 'Operasional' || in_array($code, self::OPERATIONAL_COST_CODES, true);
                 $item->fill([
+                    'cost_group' => $isOperational ? 'biaya_operasional' : 'hpp',
                     'shelf_life_days' => self::SHELF_LIFE[$code] ?? null,
                     'cost_per_unit' => self::COST[$code] ?? 0,
                     'transfer_price' => round((self::COST[$code] ?? 0) * 1.2, 2),   // ASUMSI demo: biaya + 20%

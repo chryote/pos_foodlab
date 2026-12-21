@@ -8,6 +8,7 @@ use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
 use App\Models\CancellationRequest;
 use App\Models\CashHandover;
 use App\Models\ClosingStock;
+use App\Models\ClosingStockItem;
 use App\Models\Company;
 use App\Models\Coupon;
 use App\Models\DeviceProvisioning;
@@ -19,6 +20,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ProductIngredient;
 use App\Models\Shift;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\Dsh\RegionReportService;
@@ -378,6 +380,63 @@ class PosAuditTest extends TestCase
 
         $row = app(RegionReportService::class)->build(now()->startOfDay(), now()->endOfDay(), [$this->outlet->id])['rows'][0];
         $this->assertEquals(1000, $row['stockLoss']);
+    }
+
+    public function test_closing_stock_computes_stok_awal_penjualan_and_stok_akhir_for_current_outlet_only(): void
+    {
+        $milk = Ingredient::create(['name' => 'Susu', 'unit' => 'unit', 'cost_per_unit' => 10, 'transfer_price' => 12, 'outlet_purchasable' => true]);
+        IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $milk->id, 'current_stock' => 130]);
+        IngredientStock::create(['outlet_id' => $this->other->id, 'ingredient_id' => $milk->id, 'current_stock' => 999]);
+        ProductIngredient::create(['product_id' => $this->product->id, 'ingredient_id' => $milk->id, 'qty_per_unit' => 1]);
+
+        // Mutasi kemarin (tidak masuk tambahan/penjualan hari ini)
+        StockMovement::create([
+            'outlet_id' => $this->outlet->id, 'ingredient_id' => $milk->id, 'type' => 'masuk_manual',
+            'qty' => 100, 'ref_type' => 'pos_incoming', 'ref_id' => $this->kasir->id, 'created_at' => now()->subDay(),
+        ]);
+        // Tambahan stok masuk hari ini di outlet aktif (+50) & penjualan hari ini (-20)
+        StockMovement::create([
+            'outlet_id' => $this->outlet->id, 'ingredient_id' => $milk->id, 'type' => 'masuk_manual',
+            'qty' => 50, 'ref_type' => 'pos_incoming', 'ref_id' => $this->kasir->id, 'created_at' => now(),
+        ]);
+        StockMovement::create([
+            'outlet_id' => $this->outlet->id, 'ingredient_id' => $milk->id, 'type' => 'keluar_penjualan',
+            'qty' => -20, 'ref_type' => 'orders', 'ref_id' => 1, 'created_at' => now(),
+        ]);
+        // Mutasi outlet lain hari ini tidak boleh ikut terhitung
+        StockMovement::create([
+            'outlet_id' => $this->other->id, 'ingredient_id' => $milk->id, 'type' => 'masuk_manual',
+            'qty' => 500, 'ref_type' => 'pos_incoming', 'ref_id' => $this->kasir->id, 'created_at' => now(),
+        ]);
+
+        $page = $this->actingAs($this->kasir)->get($this->url('/pos/closing-stock'))->viewData('page');
+        $this->assertSame('Pos/ClosingStock', $page['component']);
+
+        $row = collect($page['props']['ingredients'])->firstWhere('id', $milk->id);
+        $this->assertEquals(100, $row['yesterdayStock']);
+        $this->assertEquals(50, $row['addedToday']);
+        $this->assertEquals(150, $row['stokAwal']);
+        $this->assertEquals(20, $row['penjualan']);
+        $this->assertEquals(130, $row['stokAkhir']);
+
+        $items = OutletStockScope::ingredients($this->outlet->id)->map(fn ($i) => ['ingredient_id' => $i->id, 'stok_real' => $i->id === $milk->id ? 120 : 0])->values()->all();
+        $this->actingAs($this->kasir)->post($this->url('/pos/closing-stock'), ['items' => $items])->assertSessionHasNoErrors();
+
+        $savedItem = ClosingStockItem::where('ingredient_id', $milk->id)->firstOrFail();
+        $this->assertEquals(150, $savedItem->stok_awal);
+        $this->assertEquals(20, $savedItem->penjualan);
+        $this->assertEquals(130, $savedItem->stok_sistem);
+        $this->assertEquals(120, $savedItem->stok_real);
+        $this->assertEquals(-10, $savedItem->selisih);
+
+        $donePage = $this->actingAs($this->kasir)->get($this->url('/pos/closing-stock'))->viewData('page');
+        $this->assertTrue($donePage['props']['done']);
+        $doneRow = collect($donePage['props']['result']['items'])->firstWhere('name', 'Susu');
+        $this->assertEquals(150, $doneRow['stokAwal']);
+        $this->assertEquals(20, $doneRow['penjualan']);
+        $this->assertEquals(130, $doneRow['stokAkhir']);
+        $this->assertEquals(120, $doneRow['stokReal']);
+        $this->assertEquals(-10, $doneRow['selisih']);
     }
 
     // ---- Struk ----

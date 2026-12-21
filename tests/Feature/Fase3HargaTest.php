@@ -276,16 +276,16 @@ class Fase3HargaTest extends TestCase
         $this->assertEquals(600, $classic->fresh()->transfer_price);        // perubahan admin tidak tertimpa
     }
 
-    public function test_master_item_form_saves_transfer_price_and_logs_the_change(): void
+    public function test_master_item_form_saves_changes_and_logs_the_change(): void
     {
         $this->actingAs($this->spv);
 
         Livewire::test(EditIngredient::class, ['record' => $this->milk->getRouteKey()])
-            ->fillForm(['transfer_price' => 15])
+            ->fillForm(['cost_group' => 'biaya_operasional'])
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertEquals(15, $this->milk->fresh()->transfer_price);
+        $this->assertSame('biaya_operasional', $this->milk->fresh()->cost_group);
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.item_updated']);
     }
 }
