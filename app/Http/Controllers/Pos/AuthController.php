@@ -11,11 +11,13 @@ use App\Models\Outlet;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\DocumentService;
+use App\Services\Sdm\EmployeePinService;
 use App\Support\ReviewBypass;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Inertia;
+use RuntimeException;
 
 class AuthController extends Controller
 {
@@ -44,6 +46,7 @@ class AuthController extends Controller
         $step = match (true) {
             ! $session->has('pos_login.credential_verified_at') => 'credential',
             $role === 'kasir' && ! $kasirId => 'select',
+            ! $session->has('pos_login.pin_verified_at') => 'pin',
             ! $session->has('pos_login.face_verified_at') => 'face',
             default => 'checklist',
         };
@@ -88,19 +91,25 @@ class AuthController extends Controller
             abort(403);
         }
 
+        $request->session()->forget([
+            'pos_login.pin_verified_at',
+            'pos_login.face_verified_at',
+        ]);
         $request->session()->put('pos_outlet_id', $outlet->id);
         $request->session()->put('pos_login.kasir_id', $data['kasir_id']);
 
-        // Akun uji (config review.face_bypass_usernames) melewati langkah wajah — tanpa log absensi.
+        // Akun uji (config review.face_bypass_usernames) melewati langkah PIN & wajah — tanpa log absensi.
         if (ReviewBypass::allows(User::find($data['kasir_id']))) {
-            $request->session()->put('pos_login.face_verified_at', now()->toIso8601String());
+            $now = now()->toIso8601String();
+            $request->session()->put('pos_login.pin_verified_at', $now);
+            $request->session()->put('pos_login.face_verified_at', $now);
         }
 
         return redirect()->route('pos.login');
     }
 
     /**
-     * Dari step "face" balik ke "select" — ganti kasir yang dipilih, TANPA
+     * Dari step "pin" atau "face" balik ke "select" — ganti kasir yang dipilih, TANPA
      * perlu mengetik ulang kredensial harian outlet (itu berlaku untuk seluruh
      * outlet, bukan per-kasir, jadi tidak perlu diulang).
      */
@@ -108,6 +117,7 @@ class AuthController extends Controller
     {
         $request->session()->forget([
             'pos_login.kasir_id',
+            'pos_login.pin_verified_at',
             'pos_login.face_verified_at',
         ]);
 
@@ -117,7 +127,7 @@ class AuthController extends Controller
     /**
      * Reset total ke step "credential" paling awal — dipakai dari step
      * "select" (kalau ternyata bukan outlet/kredensial yang benar) atau dari
-     * step "face" versi SPV (yang tidak punya step "select" untuk kembali).
+     * step "pin"/"face" versi SPV (yang tidak punya step "select" untuk kembali).
      */
     public function restart(Request $request)
     {
@@ -127,6 +137,7 @@ class AuthController extends Controller
             'pos_login.kasir_id',
             'pos_login.spv_user_id',
             'pos_login.credential_verified_at',
+            'pos_login.pin_verified_at',
             'pos_login.face_verified_at',
         ]);
 
@@ -181,6 +192,11 @@ class AuthController extends Controller
                 return redirect()->route('pos.spv.dashboard');
             }
 
+            $session->forget([
+                'pos_login.kasir_id',
+                'pos_login.pin_verified_at',
+                'pos_login.face_verified_at',
+            ]);
             $session->put('pos_login.role', 'spv');
             $session->put('pos_login.spv_user_id', $spvUser->id);
             $session->put('pos_login.credential_verified_at', now()->toIso8601String());
@@ -195,6 +211,12 @@ class AuthController extends Controller
 
         if ($sharedOutlet && Hash::check($data['password'], $sharedOutlet->shared_password)) {
             $this->loginSucceeded($request, 'pos');
+            $session->forget([
+                'pos_login.kasir_id',
+                'pos_login.spv_user_id',
+                'pos_login.pin_verified_at',
+                'pos_login.face_verified_at',
+            ]);
             $session->put('pos_outlet_id', $sharedOutlet->id);
             $session->put('pos_login.role', 'kasir');
             $session->put('pos_login.credential_verified_at', now()->toIso8601String());
@@ -210,6 +232,12 @@ class AuthController extends Controller
 
         if ($credential) {
             $this->loginSucceeded($request, 'pos');
+            $session->forget([
+                'pos_login.kasir_id',
+                'pos_login.spv_user_id',
+                'pos_login.pin_verified_at',
+                'pos_login.face_verified_at',
+            ]);
             $session->put('pos_outlet_id', $credential->outlet_id);
             $session->put('pos_login.role', 'kasir');
             $session->put('pos_login.credential_verified_at', now()->toIso8601String());
@@ -225,24 +253,74 @@ class AuthController extends Controller
     }
 
     /**
-     * Foto check-in outlet — kasir atau SPV mengambil foto kamera saat masuk
-     * untuk dicatat di log absensi dan diperiksa manual oleh admin di menu Absensi.
+     * Verifikasi PIN harian pegawai sebelum mengambil foto check-in absensi.
      */
-    public function verifyFace(Request $request, DocumentService $documents)
+    public function verifyPin(Request $request, EmployeePinService $pinService)
     {
-        $request->validate([
-            'photo' => ['required', 'image', 'max:5120'],
-        ], [
-            'photo.required' => 'Foto check-in wajib diambil terlebih dahulu.',
-            'photo.image' => 'Foto check-in harus berupa gambar.',
-        ]);
-
         $session = $request->session();
         $role = $session->get('pos_login.role');
 
         if (! $role || ! $session->has('pos_login.credential_verified_at')) {
             abort(403);
         }
+
+        $userId = $role === 'spv'
+            ? $session->get('pos_login.spv_user_id')
+            : $session->get('pos_login.kasir_id');
+
+        if (! $userId) {
+            abort(403);
+        }
+
+        $user = User::findOrFail($userId);
+        $throttleId = 'user-'.$user->id;
+
+        if ($locked = $this->lockedOut($request, 'pos_pin', 'pin', $throttleId)) {
+            return $locked;
+        }
+
+        $data = $request->validate([
+            'pin' => ['required', 'string', 'digits:6'],
+        ], [
+            'pin.required' => 'PIN absensi wajib diisi.',
+            'pin.digits' => 'PIN absensi harus terdiri dari 6 digit angka.',
+        ]);
+
+        $outlet = $this->currentOutlet();
+
+        try {
+            $pinService->verifyForUser($user, $data['pin'], $outlet, $role);
+        } catch (RuntimeException $e) {
+            $this->loginFailed($request, 'pos_pin', $throttleId, $user->username);
+
+            return back()->withErrors(['pin' => $e->getMessage()]);
+        }
+
+        $this->loginSucceeded($request, 'pos_pin', $throttleId);
+        $session->put('pos_login.pin_verified_at', now()->toIso8601String());
+
+        return redirect()->route('pos.login');
+    }
+
+    /**
+     * Foto check-in outlet — kasir atau SPV mengambil foto kamera saat masuk
+     * untuk dicatat di log absensi dan diperiksa manual oleh admin di menu Absensi.
+     */
+    public function verifyFace(Request $request, DocumentService $documents)
+    {
+        $session = $request->session();
+        $role = $session->get('pos_login.role');
+
+        if (! $role || ! $session->has('pos_login.credential_verified_at') || ! $session->has('pos_login.pin_verified_at')) {
+            abort(403);
+        }
+
+        $request->validate([
+            'photo' => ['required', 'image', 'max:5120'],
+        ], [
+            'photo.required' => 'Foto check-in wajib diambil terlebih dahulu.',
+            'photo.image' => 'Foto check-in harus berupa gambar.',
+        ]);
 
         if ($role === 'spv') {
             $spvUserId = $session->get('pos_login.spv_user_id');
@@ -276,7 +354,7 @@ class AuthController extends Controller
             // login SPV lewat overlay saat kasir sedang aktif.
             $session->put('spv_session.user_id', $spvUserId);
             $session->put('spv_session.active', true);
-            $session->forget(['pos_login.role', 'pos_login.spv_user_id', 'pos_login.credential_verified_at']);
+            $session->forget(['pos_login.role', 'pos_login.spv_user_id', 'pos_login.credential_verified_at', 'pos_login.pin_verified_at']);
             $session->regenerate();
 
             return redirect()->route('pos.spv.dashboard');
@@ -334,6 +412,7 @@ class AuthController extends Controller
         if (
             $request->session()->get('pos_login.role') !== 'kasir'
             || ! $kasirId
+            || ! $request->session()->has('pos_login.pin_verified_at')
             || ! $request->session()->has('pos_login.face_verified_at')
         ) {
             abort(403);
@@ -344,6 +423,7 @@ class AuthController extends Controller
             'pos_login.role',
             'pos_login.kasir_id',
             'pos_login.credential_verified_at',
+            'pos_login.pin_verified_at',
             'pos_login.face_verified_at',
         ]);
         $request->session()->regenerate();

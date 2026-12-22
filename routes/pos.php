@@ -34,6 +34,7 @@ Route::prefix('pos')->name('pos.')->group(function () {
     Route::post('/login/kasir', [AuthController::class, 'pickKasir'])->name('login.kasir');
     Route::post('/login/back', [AuthController::class, 'backToSelect'])->name('login.back');
     Route::post('/login/restart', [AuthController::class, 'restart'])->name('login.restart');
+    Route::post('/login/pin', [AuthController::class, 'verifyPin'])->name('login.pin');
     Route::post('/login/face', [AuthController::class, 'verifyFace'])->name('login.face');
     Route::post('/login/checklist', [AuthController::class, 'completeChecklist'])->name('login.checklist');
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');

@@ -6,6 +6,7 @@ use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
 use App\Models\CancellationRequest;
 use App\Models\CashHandover;
 use App\Models\Expense;
+use App\Models\ExpenseCategory;
 use App\Models\Outlet;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
@@ -85,12 +86,14 @@ class SpvPanelData
                 'requestedAt' => $rr->created_at->toIso8601String(),
             ]);
 
+        $categoryLabels = ExpenseCategory::labelMap();
+
         $closedShiftsAwaitingHandover = Shift::where('outlet_id', $outlet->id)
             ->where('status', 'ditutup')
             ->whereDoesntHave('cashHandover')
             ->orderBy('closed_at')
             ->get()
-            ->map(function ($s) {
+            ->map(function ($s) use ($categoryLabels) {
                 $summary = $this->shiftSummary($s);
 
                 return [
@@ -101,13 +104,18 @@ class SpvPanelData
                     'selisih' => $summary['selisih'],
                     'pengeluaran' => $summary['pengeluaran'],
                     'setoran' => $summary['setoran'],
-                    'expenses' => Expense::where('shift_id', $s->id)->orderBy('created_at')->get()->map(fn ($e) => [
-                        'id' => $e->id,
-                        'nominal' => (float) $e->nominal,
-                        'category' => config('kas.expense_categories')[$e->category] ?? null,
-                        'note' => $e->note,
-                        'photoUrl' => app(DocumentService::class)->url($e->photo_path),
-                    ]),
+                    'expenses' => Expense::where('shift_id', $s->id)
+                        ->with('outletNeeds.outletNeed:id,name,unit')
+                        ->orderBy('created_at')
+                        ->get()
+                        ->map(fn ($e) => [
+                            'id' => $e->id,
+                            'nominal' => (float) $e->nominal,
+                            'category' => $categoryLabels[$e->category] ?? null,
+                            'note' => $e->note,
+                            'needs' => $e->outletNeeds->map(fn ($n) => $n->outletNeed->name.' '.rtrim(rtrim(number_format((float) $n->qty, 2, ',', '.'), '0'), ',').' '.$n->outletNeed->unit)->implode(', ') ?: null,
+                            'photoUrl' => app(DocumentService::class)->url($e->photo_path),
+                        ]),
                 ];
             });
 

@@ -3,8 +3,11 @@
 namespace App\Filament\Resources\Employees\Tables;
 
 use App\Filament\Resources\Employees\EmployeeResource;
+use App\Filament\Support\EmployeePinSupport;
 use App\Filament\Support\Idr;
 use App\Models\Company;
+use App\Models\Employee;
+use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -12,6 +15,7 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
@@ -49,6 +53,7 @@ class EmployeesTable
                 TextColumn::make('status')
                     ->badge()
                     ->color(fn (string $state) => $state === 'aktif' ? 'success' : 'gray'),
+                EmployeePinSupport::pinColumn(),
             ])
             ->filters([
                 SelectFilter::make('company_id')
@@ -63,15 +68,20 @@ class EmployeesTable
             ->recordActions([
                 ViewAction::make(),
                 EditAction::make(),
+                EmployeePinSupport::generatePinAction(
+                    userResolver: fn (Employee $record): ?User => $record->user,
+                    visibilityResolver: fn (Employee $record): bool => $record->status === 'aktif' && (bool) $record->user?->is_active,
+                ),
                 Action::make('daftarWajah')
                     ->label('Daftar Wajah')
                     ->icon(Heroicon::OutlinedFaceSmile)
                     ->color('gray')
                     ->url(fn ($record) => route('pos.dev.enroll-face', ['user_id' => $record->user_id, 'return' => parse_url(EmployeeResource::getUrl('index'), PHP_URL_PATH)])),
-            ], position: \Filament\Tables\Enums\RecordActionsPosition::BeforeCells)
+            ], position: RecordActionsPosition::BeforeCells)
             ->recordActionsAlignment('start')
             ->toolbarActions([
                 BulkActionGroup::make([
+                    EmployeePinSupport::generateSelectedPinsBulkAction(fn (Employee $record): ?User => $record->user),
                     DeleteBulkAction::make(),
                 ]),
             ]);

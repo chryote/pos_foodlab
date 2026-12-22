@@ -15,6 +15,7 @@ import {
     CircleCheckIcon,
     CoffeeIcon,
     CupSodaIcon,
+    QrCodeIcon,
     SandwichIcon,
     UtensilsIcon,
     TicketIcon,
@@ -228,14 +229,19 @@ function Numpad({ value, onChange }) {
     );
 }
 
-function PaymentDialog({ open, total, onClose, onSubmit, errors, processing }) {
-    const [method, setMethod] = useState('tunai');
+function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit, errors, processing }) {
+    const [method, setMethod] = useState(initialMethod);
     const [tunai, setTunai] = useState('');
     const [kupon, setKupon] = useState('');
 
     const paid = tunai === '' ? null : Number(tunai);
     const kembalian = paid !== null ? paid - total : null;
-    const canPay = method === 'kupon' ? kupon.replace(/[^A-Za-z0-9]/g, '').length >= 8 : paid !== null && paid >= total;
+    const canPay =
+        method === 'kupon'
+            ? kupon.replace(/[^A-Za-z0-9]/g, '').length >= 8
+            : method === 'qris'
+              ? total > 0
+              : paid !== null && paid >= total;
     const quickAmounts = [50000, 100000, 150000, 200000].filter((v) => v > total).slice(0, 3);
 
     return (
@@ -248,7 +254,7 @@ function PaymentDialog({ open, total, onClose, onSubmit, errors, processing }) {
             <DialogContent data-testid="dialog-bayar" className="flex flex-col gap-0 overflow-hidden p-0 tiny:sm:max-w-2xl">
                 <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4 short:gap-2 short:p-3">
                     <DialogHeader>
-                        <DialogTitle>{method === 'kupon' ? 'Pembayaran Kupon' : 'Pembayaran Tunai'}</DialogTitle>
+                        <DialogTitle>{method === 'kupon' ? 'Pembayaran Kupon' : method === 'qris' ? 'Pembayaran QRIS' : 'Pembayaran Tunai'}</DialogTitle>
                         <DialogDescription className="sr-only">Total belanja {fmt(total)}</DialogDescription>
                     </DialogHeader>
                     <div className="flex flex-col gap-3 short:gap-2 tiny:flex-row">
@@ -258,10 +264,14 @@ function PaymentDialog({ open, total, onClose, onSubmit, errors, processing }) {
                                 <span className="text-sm font-medium text-primary">Total belanja</span>
                                 <span className="text-3xl font-extrabold tracking-tight text-primary short:text-2xl">{fmt(total)}</span>
                             </div>
-                            <div className="order-2 grid grid-cols-2 gap-2">
+                            <div className="order-2 grid grid-cols-3 gap-2">
                                 <Button className="short:h-10" variant={method === 'tunai' ? 'default' : 'outline'} onClick={() => setMethod('tunai')}>
                                     <BanknoteIcon className="size-4" />
                                     Tunai
+                                </Button>
+                                <Button className="short:h-10" variant={method === 'qris' ? 'default' : 'outline'} onClick={() => setMethod('qris')}>
+                                    <QrCodeIcon className="size-4" />
+                                    QRIS
                                 </Button>
                                 <Button className="short:h-10" variant={method === 'kupon' ? 'default' : 'outline'} onClick={() => setMethod('kupon')}>
                                     <TicketIcon className="size-4" />
@@ -300,6 +310,26 @@ function PaymentDialog({ open, total, onClose, onSubmit, errors, processing }) {
                                     </div>
                                     {errors.tunai_dibayar && <p className="order-7 text-sm text-destructive">{errors.tunai_dibayar}</p>}
                                 </>
+                            ) : method === 'qris' ? (
+                                <div className="order-3 flex flex-col gap-3 rounded-xl border border-border bg-muted/40 p-4">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 font-semibold">
+                                            <QrCodeIcon className="size-5 text-primary" />
+                                            <span>QRIS lain-lain</span>
+                                        </div>
+                                        <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                                            Sebelum integrasi Midtrans
+                                        </span>
+                                    </div>
+                                    <div className="flex items-baseline justify-between border-t border-border pt-3 text-sm">
+                                        <span className="text-muted-foreground">Nominal QRIS</span>
+                                        <span className="text-lg font-bold tabular-nums">{fmt(total)}</span>
+                                    </div>
+                                    <p className="text-[13px] text-muted-foreground">
+                                        Placeholder untuk pembayaran QRIS manual (QRIS lain-lain) sebelum integrasi Midtrans aktif. Pastikan pembayaran pelanggan sudah masuk sebelum menyelesaikan transaksi. Tidak masuk laci kas tunai.
+                                    </p>
+                                    {errors.payment_method && <p className="text-sm text-destructive">{errors.payment_method}</p>}
+                                </div>
                             ) : (
                                 <div className="order-3 flex flex-col gap-2">
                                     <Label htmlFor="kupon">Kode kupon</Label>
@@ -330,7 +360,18 @@ function PaymentDialog({ open, total, onClose, onSubmit, errors, processing }) {
                     <Button variant="outline" onClick={onClose}>
                         Batal
                     </Button>
-                    <Button size="lg" className="flex-1 sm:flex-none" disabled={!canPay || processing} onClick={() => (method === 'kupon' ? onSubmit({ method, coupon: kupon }) : onSubmit({ method, tunai: paid }))}>
+                    <Button
+                        size="lg"
+                        className="flex-1 sm:flex-none"
+                        disabled={!canPay || processing}
+                        onClick={() =>
+                            method === 'kupon'
+                                ? onSubmit({ method, coupon: kupon })
+                                : method === 'qris'
+                                  ? onSubmit({ method, detail: 'QRIS lain-lain' })
+                                  : onSubmit({ method, tunai: paid })
+                        }
+                    >
                         <CircleCheckIcon className="size-4" />
                         Selesaikan Pembayaran
                     </Button>
@@ -435,6 +476,11 @@ function ReceiptDialog({ receipt, outletName, printerDefault, onNewTransaction, 
                         <div className="flex justify-between text-muted-foreground">
                             <span>Kupon {receipt.couponCode}</span>
                             <span>Rp0 tunai</span>
+                        </div>
+                    ) : receipt.paymentMethod === 'qris' ? (
+                        <div className="flex justify-between text-muted-foreground">
+                            <span>Metode Bayar</span>
+                            <span>{receipt.paymentDetail || 'QRIS lain-lain'}</span>
                         </div>
                     ) : (
                         <>
@@ -569,6 +615,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     const [cart, setCart] = useState([]);
     const [addConfirmProduct, setAddConfirmProduct] = useState(null);
     const [paymentOpen, setPaymentOpen] = useState(false);
+    const [paymentMethod, setPaymentMethod] = useState('tunai');
     const [processing, setProcessing] = useState(false);
     const [printerOpen, setPrinterOpen] = useState(false);
     const [flashId, setFlashId] = useState(null);   // baris keranjang yang baru bertambah (disorot sebentar, pengganti toast)
@@ -689,7 +736,11 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
             {
                 items: cart.map((i) => ({ product_id: i.productId, qty: i.qty })),
                 payment_method: payment.method,
-                ...(payment.method === 'kupon' ? { coupon_code: payment.coupon } : { tunai_dibayar: payment.tunai }),
+                ...(payment.method === 'kupon'
+                    ? { coupon_code: payment.coupon }
+                    : payment.method === 'qris'
+                      ? { payment_detail: payment.detail }
+                      : { tunai_dibayar: payment.tunai }),
             },
             {
                 onSuccess: () => {
@@ -875,10 +926,24 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                             <span>Total</span>
                             <span>{fmt(total)}</span>
                         </div>
-                        <Button variant="outline" disabled className="opacity-50">
-                            QRIS (menunggu Fase 2)
+                        <Button
+                            variant="outline"
+                            disabled={cart.length === 0}
+                            onClick={() => {
+                                setPaymentMethod('qris');
+                                setPaymentOpen(true);
+                            }}
+                        >
+                            <QrCodeIcon className="size-4" />
+                            QRIS (QRIS lain-lain)
                         </Button>
-                        <Button disabled={cart.length === 0} onClick={() => setPaymentOpen(true)}>
+                        <Button
+                            disabled={cart.length === 0}
+                            onClick={() => {
+                                setPaymentMethod('tunai');
+                                setPaymentOpen(true);
+                            }}
+                        >
                             <BanknoteIcon className="size-4" />
                             Bayar {fmt(total)}
                         </Button>
@@ -898,6 +963,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
             {paymentOpen && (
                 <PaymentDialog
                     open
+                    initialMethod={paymentMethod}
                     total={total}
                     onClose={() => setPaymentOpen(false)}
                     onSubmit={submitPayment}

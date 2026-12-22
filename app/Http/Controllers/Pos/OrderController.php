@@ -82,7 +82,8 @@ class OrderController extends Controller
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_id' => ['required', 'exists:products,id'],
             'items.*.qty' => ['required', 'integer', 'min:1'],
-            'payment_method' => ['required', 'in:tunai,kupon'],
+            'payment_method' => ['required', 'in:tunai,qris,kupon'],
+            'payment_detail' => ['nullable', 'string', 'max:100'],
             'tunai_dibayar' => ['required_if:payment_method,tunai', 'nullable', 'numeric', 'min:0'],
             'coupon_code' => ['required_if:payment_method,kupon', 'nullable', 'string', 'max:30'],
         ]);
@@ -111,9 +112,11 @@ class OrderController extends Controller
             fn ($item) => $products[$item['product_id']]->price * $item['qty']
         );
 
+        $isTunai = $data['payment_method'] === 'tunai';
         $isKupon = $data['payment_method'] === 'kupon';
+        $isQris = $data['payment_method'] === 'qris';
 
-        if (! $isKupon && $data['tunai_dibayar'] < $total) {
+        if ($isTunai && $data['tunai_dibayar'] < $total) {
             return back()->withErrors(['tunai_dibayar' => 'Tunai dibayar kurang dari total belanja.']);
         }
 
@@ -126,7 +129,7 @@ class OrderController extends Controller
         }
 
         try {
-            $order = DB::transaction(function () use ($data, $products, $total, $outlet, $shift, $isKupon, $coupons, $stockDeduction) {
+            $order = DB::transaction(function () use ($data, $products, $total, $outlet, $shift, $isTunai, $isKupon, $isQris, $coupons, $stockDeduction) {
                 $queueNo = Order::where('outlet_id', $outlet->id)->whereDate('created_at', today())->count() + 1;
                 // invoice_no unik GLOBAL sedangkan queue_no dihitung per outlet —
                 // tanpa kode outlet, order pertama outlet ke-2 di hari yang sama
@@ -155,12 +158,15 @@ class OrderController extends Controller
                     ]);
                 }
 
+                $detail = $isQris ? (trim((string) ($data['payment_detail'] ?? '')) ?: 'QRIS lain-lain') : null;
+
                 Payment::create([
                     'order_id' => $order->id,
                     'method' => $data['payment_method'],
+                    'detail' => $detail,
                     'amount' => $total,
-                    'tunai_dibayar' => $isKupon ? null : $data['tunai_dibayar'],
-                    'kembalian' => $isKupon ? null : $data['tunai_dibayar'] - $total,
+                    'tunai_dibayar' => $isTunai ? $data['tunai_dibayar'] : null,
+                    'kembalian' => $isTunai ? $data['tunai_dibayar'] - $total : null,
                     'status' => 'berhasil',
                     'paid_at' => now(),
                 ]);
@@ -196,6 +202,7 @@ class OrderController extends Controller
             ]),
             'total' => (float) $order->total,
             'paymentMethod' => $order->payment_method,
+            'paymentDetail' => $order->payment->detail,
             'tunaiDibayar' => (float) $order->payment->tunai_dibayar,
             'kembalian' => (float) $order->payment->kembalian,
             'couponCode' => $order->coupon?->displayCode(),

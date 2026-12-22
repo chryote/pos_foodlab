@@ -23,6 +23,7 @@ class DevelopmentSeeder extends Seeder
         'stock_thresholds',
         'production_settings',
         'daily_credentials',
+        'employee_daily_pins',
         'feedback',
     ];
 

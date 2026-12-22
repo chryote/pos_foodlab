@@ -26,6 +26,11 @@ class Expense extends Model
         return $this->hasMany(ExpenseItem::class);
     }
 
+    public function outletNeeds()
+    {
+        return $this->hasMany(ExpenseOutletNeed::class);
+    }
+
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');

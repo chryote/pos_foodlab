@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Pos\Concerns;
 
+use App\Models\CancellationRequest;
 use App\Models\Expense;
 use App\Models\Order;
 use App\Models\Shift;
@@ -23,7 +24,8 @@ trait ComputesShiftSummary
         // Kupon bukan penerimaan: tidak masuk total penjualan maupun kas (hanya dihitung jumlah transaksinya).
         $totalPenjualan = (float) $nonCancelled->where('payment_method', '!=', 'kupon')->sum('total');
         $tunaiSales = (float) $nonCancelled->where('payment_method', 'tunai')->sum('total');
-        $pendingCancellations = \App\Models\CancellationRequest::whereIn('order_id', $orders->pluck('id'))->where('status', 'menunggu')->count();
+        $qrisSales = (float) $nonCancelled->where('payment_method', 'qris')->sum('total');
+        $pendingCancellations = CancellationRequest::whereIn('order_id', $orders->pluck('id'))->where('status', 'menunggu')->count();
         $pengeluaran = (float) Expense::where('shift_id', $shift->id)->sum('nominal');
         $modal = (float) $shift->modal_awal;
         $kasSistem = $modal + $tunaiSales - $pengeluaran;
@@ -41,7 +43,7 @@ trait ComputesShiftSummary
             'jumlahDibatalkan' => $orders->count() - $nonCancelled->count(),
             'totalPenjualan' => $totalPenjualan,
             'tunaiSales' => $tunaiSales,
-            'qrisSales' => 0,
+            'qrisSales' => $qrisSales,
             'kuponSales' => 0,
             'kuponCount' => $nonCancelled->where('payment_method', 'kupon')->count(),
             'pendingCancellations' => $pendingCancellations,

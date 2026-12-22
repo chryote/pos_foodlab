@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
     'user_id', 'company_id', 'jenis_kelamin', 'no_hp', 'email',
@@ -33,5 +35,16 @@ class Employee extends Model
     public function payslips()
     {
         return $this->hasMany(Payslip::class);
+    }
+
+    public function dailyPins(): HasMany
+    {
+        return $this->hasMany(EmployeeDailyPin::class, 'user_id', 'user_id');
+    }
+
+    public function todayPin(): HasOne
+    {
+        return $this->hasOne(EmployeeDailyPin::class, 'user_id', 'user_id')
+            ->where('valid_date', now()->toDateString());
     }
 }
