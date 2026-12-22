@@ -237,7 +237,7 @@ function Numpad({ value, onChange }) {
     );
 }
 
-function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit, errors, processing }) {
+function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit, errors, processing, receiptFormat = null }) {
     const [method, setMethod] = useState(initialMethod);
     const [tunai, setTunai] = useState('');
     const [kupon, setKupon] = useState('');
@@ -329,13 +329,19 @@ function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit
                                             Sebelum integrasi Midtrans
                                         </span>
                                     </div>
+                                    {receiptFormat?.qrisImageUrl && (
+                                        <div className="flex justify-center rounded-lg border border-border bg-white p-3">
+                                            <img
+                                                src={receiptFormat.qrisImageUrl}
+                                                alt="QRIS pembayaran"
+                                                className="max-h-56 max-w-full object-contain short:max-h-40"
+                                            />
+                                        </div>
+                                    )}
                                     <div className="flex items-baseline justify-between border-t border-border pt-3 text-sm">
                                         <span className="text-muted-foreground">Nominal QRIS</span>
                                         <span className="text-lg font-bold tabular-nums">{fmt(total)}</span>
                                     </div>
-                                    <p className="text-[13px] text-muted-foreground">
-                                        Placeholder untuk pembayaran QRIS manual (QRIS lain-lain) sebelum integrasi Midtrans aktif. Pastikan pembayaran pelanggan sudah masuk sebelum menyelesaikan transaksi. Tidak masuk laci kas tunai.
-                                    </p>
                                     {errors.payment_method && <p className="text-sm text-destructive">{errors.payment_method}</p>}
                                 </div>
                             ) : (
@@ -389,7 +395,7 @@ function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit
     );
 }
 
-function ReceiptDialog({ receipt, outletName, printerDefault, receiptFormat, onNewTransaction, onOpenPrinterSettings }) {
+function ReceiptDialog({ receipt, outletName, outletAddress, printerDefault, receiptFormat, onNewTransaction, onOpenPrinterSettings }) {
     const [printed, setPrinted] = useState(false);
     const [printing, setPrinting] = useState(false);
     const [printError, setPrintError] = useState(null);
@@ -406,7 +412,7 @@ function ReceiptDialog({ receipt, outletName, printerDefault, receiptFormat, onN
         setPrinting(true);
         setPrintError(null);
         try {
-            await printReceipt(receipt, outletName, settings, receiptFormat);
+            await printReceipt(receipt, outletName, settings, receiptFormat, outletAddress);
             setPrinted(true);
             toast.success('Struk dicetak.');
         } catch (e) {
@@ -555,7 +561,7 @@ function ReceiptDialog({ receipt, outletName, printerDefault, receiptFormat, onN
                     <DialogTitle>Pratinjau Struk</DialogTitle>
                     <DialogDescription>Seperti inilah struk yang akan tercetak di printer thermal {settings.width} mm.</DialogDescription>
                 </DialogHeader>
-                <StrukPaper receipt={receipt} outletName={outletName} width={settings.width} format={receiptFormat} />
+                <StrukPaper receipt={receipt} outletName={outletName} outletAddress={outletAddress} width={settings.width} format={receiptFormat} />
                 <DialogFooter>
                     <Button onClick={() => setShowPreview(false)}>Tutup</Button>
                 </DialogFooter>
@@ -1112,6 +1118,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                     onSubmit={submitPayment}
                     errors={props.errors}
                     processing={processing}
+                    receiptFormat={receiptFormat}
                 />
             )}
 
@@ -1119,13 +1126,14 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                 key={receipt?.invoiceNo ?? 'none'}
                 receipt={receipt}
                 outletName={outlet.name}
+                outletAddress={outlet.address}
                 printerDefault={printerDefault}
                 receiptFormat={receiptFormat}
                 onNewTransaction={() => router.reload({ only: ['flash'] })}
                 onOpenPrinterSettings={() => setPrinterOpen(true)}
             />
 
-            {printerOpen && <PrinterSettings open onClose={() => setPrinterOpen(false)} outletName={outlet.name} printerDefault={printerDefault} receiptFormat={receiptFormat} />}
+            {printerOpen && <PrinterSettings open onClose={() => setPrinterOpen(false)} outletName={outlet.name} outletAddress={outlet.address} printerDefault={printerDefault} receiptFormat={receiptFormat} />}
             <ChangelogFab />
         </div>
     );

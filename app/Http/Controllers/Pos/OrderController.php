@@ -59,7 +59,7 @@ class OrderController extends Controller
         $latestWeather = app(RainCounterService::class)->currentStatus($outlet->id);
 
         return Inertia::render('Pos/Transaksi', [
-            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'initials' => OutletInitials::for($outlet->name)],
+            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'address' => $outlet->address, 'initials' => OutletInitials::for($outlet->name)],
             'kasir' => Auth::user()->only(['id', 'name']),
             'shift' => $shift ? [
                 'id' => $shift->id,

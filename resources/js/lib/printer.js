@@ -79,6 +79,13 @@ function ascii(text) {
         .replace(/\s+/g, ' ');
 }
 
+function asciiPreservingSpaces(text) {
+    return String(text)
+        .normalize('NFKD')
+        .replace(/[\t\r\n]+/g, ' ')
+        .replace(/[^\x20-\x7e]/g, '');
+}
+
 function pad(left, right, cols) {
     const l = ascii(left);
     const r = ascii(right);
@@ -105,7 +112,7 @@ function wrap(text, cols) {
 }
 
 /** Isi struk sebagai baris teks terstruktur; dipakai ESC/POS dan tampilan cetak peramban agar isinya selalu sama. */
-export function receiptLines(receipt, outletName, cols, format = null) {
+export function receiptLines(receipt, outletName, cols, format = null, outletAddress = null) {
     const date = new Date(receipt.createdAt);
     const rows = [];
     const add = (text = '', opts = {}) => rows.push({ text, ...opts });
@@ -115,30 +122,46 @@ export function receiptLines(receipt, outletName, cols, format = null) {
         ? format.footerLines
         : ['Terima kasih!', 'Selamat menikmati'];
 
-    add(outletName, { align: 'center', bold: true, big: true });
+    if (!format?.headerImageUrl) {
+        add(outletName, { align: 'center', bold: true, big: true });
+    }
     if (subtitle) {
         add(subtitle, { align: 'center' });
     }
+    if (outletAddress) {
+        for (const line of wrap(outletAddress, cols)) add(line, { align: 'center' });
+    }
     add(rule);
-    add(`${date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })} ${date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`);
-    add(`Invoice: ${receipt.invoiceNo}`);
-    add(`Kasir  : ${receipt.kasir}`);
-    add(`Antrian: #${String(receipt.queueNo).padStart(3, '0')}`, { bold: true });
+    const addDetail = (label, value, options = {}) => {
+        const prefix = `${label.padEnd(7)} : `;
+        const valueLines = wrap(value ?? '', cols - prefix.length);
+
+        add(`${prefix}${valueLines.shift() ?? ''}`, options);
+        for (const line of valueLines) add(`${' '.repeat(prefix.length)}${line}`, options);
+    };
+
+    addDetail('No Nota', receipt.invoiceNo);
+    addDetail(
+        'Waktu',
+        `${date.toLocaleDateString('id-ID', { day: '2-digit', month: '2-digit', year: '2-digit' })} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+    );
+    addDetail('Kasir', receipt.kasir);
+    addDetail('Antrian', `#${String(receipt.queueNo).padStart(3, '0')}`, { bold: true });
     add(rule);
     for (const it of receipt.items) {
         for (const w of wrap(it.name, cols)) add(w);
         add(pad(`  ${it.qty} x ${rupiah(it.price)}`, rupiah(it.price * it.qty), cols));
     }
     add(rule);
+    const productCount = receipt.items.length;
+    add(pad(`Subtotal ${productCount} Produk`, rupiah(receipt.total), cols));
+    add(pad('TOTAL', rupiah(receipt.total), cols), { bold: true });
     if (receipt.paymentMethod === 'kupon') {
-        add(pad('TOTAL', rupiah(receipt.total), cols), { bold: true });
         add(pad(`Kupon ${receipt.couponCode ?? ''}`.trim(), `-${rupiah(receipt.total)}`, cols));
         add(pad('BAYAR', rupiah(0), cols), { bold: true });
     } else if (receipt.paymentMethod === 'qris') {
-        add(pad('TOTAL', rupiah(receipt.total), cols), { bold: true });
         add(pad('QRIS', receipt.paymentDetail ?? 'QRIS lain-lain', cols));
     } else {
-        add(pad('TOTAL', rupiah(receipt.total), cols), { bold: true });
         add(pad('Tunai', rupiah(receipt.tunaiDibayar), cols));
         add(pad('Kembalian', rupiah(receipt.kembalian), cols));
     }
@@ -228,7 +251,7 @@ async function imageToEscPosRaster(url, maxWidthPx, maxHeightPx) {
 }
 
 /** Byte ESC/POS untuk struk. */
-export async function buildEscPos(receipt, outletName, width = 58, { openDrawer = false, drawerPin = 0, format = null } = {}) {
+export async function buildEscPos(receipt, outletName, width = 58, { openDrawer = false, drawerPin = 0, format = null, outletAddress = null } = {}) {
     const cols = width === 80 ? 48 : 32;
     const maxDots = width === 80 ? 576 : 384;
     const bytes = [ESC, 0x40]; // inisialisasi
@@ -241,19 +264,13 @@ export async function buildEscPos(receipt, outletName, width = 58, { openDrawer 
         push(...(await imageToEscPosRaster(format.headerImageUrl, maxDots, 160)));
     }
 
-    for (const row of receiptLines(receipt, outletName, cols, format)) {
+    for (const row of receiptLines(receipt, outletName, cols, format, outletAddress)) {
         push(ESC, 0x61, row.align === 'center' ? 1 : row.align === 'right' ? 2 : 0);
         push(ESC, 0x45, row.bold ? 1 : 0);
         push(GS, 0x21, row.big ? 0x11 : 0x00);
         // Judul besar memakai lebar ganda: potong supaya tidak membungkus.
-        text(row.big ? ascii(row.text).slice(0, Math.floor(cols / 2)) : ascii(row.text).slice(0, cols));
+        text(row.big ? ascii(row.text).slice(0, Math.floor(cols / 2)) : asciiPreservingSpaces(row.text).slice(0, cols));
         push(LF);
-    }
-
-    if (format?.qrisImageUrl) {
-        push(LF);
-        const qrisDots = Math.round(maxDots * 0.65);
-        push(...(await imageToEscPosRaster(format.qrisImageUrl, qrisDots, qrisDots)));
     }
 
     push(ESC, 0x45, 0, GS, 0x21, 0x00, ESC, 0x61, 0);
@@ -451,20 +468,17 @@ function printHtmlViaIframe(html) {
     });
 }
 
-function browserPrint(receipt, outletName, width, format = null) {
+function browserPrint(receipt, outletName, width, format = null, outletAddress = null) {
     const cols = width === 80 ? 48 : 32;
     const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
     const headerImg = format?.headerImageUrl
         ? `<div style="text-align:center;margin-bottom:2mm"><img src="${esc(format.headerImageUrl)}" alt="" style="max-width:100%;max-height:20mm;object-fit:contain"></div>`
         : '';
-    const qrisImg = format?.qrisImageUrl
-        ? `<div style="text-align:center;margin-top:3mm"><img src="${esc(format.qrisImageUrl)}" alt="" style="max-width:40mm;max-height:40mm;object-fit:contain"></div>`
-        : '';
-    const body = receiptLines(receipt, outletName, cols, format)
+    const body = receiptLines(receipt, outletName, cols, format, outletAddress)
         .map((r) => `<div style="text-align:${r.align ?? 'left'};font-weight:${r.bold ? 700 : 400};font-size:${r.big ? '1.3em' : '1em'}">${esc(r.text) || '&nbsp;'}</div>`)
         .join('');
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Struk ${esc(receipt.invoiceNo)}</title>
-<style>@page{size:${width}mm auto;margin:2mm}body{margin:0;width:${width - 4}mm;font-family:'Courier New',monospace;font-size:11px;line-height:1.25;white-space:pre}</style></head><body>${headerImg}${body}${qrisImg}</body></html>`;
+<style>@page{size:${width}mm auto;margin:2mm}body{margin:0;width:${width - 4}mm;font-family:'Courier New',monospace;font-size:11px;line-height:1.25;white-space:pre}</style></head><body>${headerImg}${body}</body></html>`;
 
     return printHtmlViaIframe(html);
 }
@@ -507,12 +521,12 @@ export function pairedPrinterName(mode) {
 }
 
 /** Cetak struk sesuai pengaturan. Melempar error berpesan jelas bila gagal (kasir bisa memilih printer lain / lanjut tanpa struk). */
-export async function printReceipt(receipt, outletName, settings = loadPrinterSettings(), format = null) {
+export async function printReceipt(receipt, outletName, settings = loadPrinterSettings(), format = null, outletAddress = null) {
     // Mode pratinjau tidak mencetak: tampilan struk ditangani pemanggil (ReceiptDialog / Pengaturan Printer).
     if (settings.mode === 'preview') return;
 
     const openDrawer = Boolean(settings.cashDrawer) && receipt?.paymentMethod === 'tunai';
-    const escPosOptions = { openDrawer, drawerPin: settings.drawerPin, format };
+    const escPosOptions = { openDrawer, drawerPin: settings.drawerPin, format, outletAddress };
 
     if (settings.mode === 'bluetooth') {
         if (!printerSupport().bluetooth) throw new Error('Peramban ini tidak mendukung Bluetooth. Gunakan Chrome/Edge atau pilih mode lain.');
@@ -526,7 +540,7 @@ export async function printReceipt(receipt, outletName, settings = loadPrinterSe
         return;
     }
 
-    await browserPrint(receipt, outletName, settings.width, format);
+    await browserPrint(receipt, outletName, settings.width, format, outletAddress);
 }
 
 /** Kirim perintah buka laci kas (cash drawer) sesuai mode printer yang aktif. */
