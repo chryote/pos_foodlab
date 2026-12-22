@@ -8,6 +8,7 @@ use App\Filament\Pages\LaporanPengiriman;
 use App\Filament\Pages\LaporanRegion;
 use App\Filament\Pages\PantauScm;
 use App\Filament\Pages\TelusurLot;
+use App\Filament\Resources\CancellationRequests\CancellationRequestResource;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\CashHandover;
 use App\Services\Dsh\TaskInboxService;
@@ -39,6 +40,7 @@ class ManagementAttentionWidget extends Widget
     private function urlFor(string $key): ?string
     {
         return match ($key) {
+            'cancellation_approval' => CancellationRequestResource::getUrl('index'),
             'invoice_approval', 'claim_open' => LaporanPengiriman::getUrl(),
             'handover_confirm', 'po_approval', 'return_approval', 'alert_selisih_kas', 'outlet_tanpa_spv' => LaporanRegion::getUrl(),
             'payroll_finalize', 'payroll_pay' => LaporanKeuangan::getUrl(),

@@ -10,6 +10,7 @@ use App\Models\OrderItem;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ReceiptFormat;
 use App\Models\Shift;
 use App\Services\ActivityLogger;
 use App\Services\Pos\CouponService;
@@ -70,6 +71,7 @@ class OrderController extends Controller
             'stockMode' => config('pos.out_of_stock_mode'),
             // Nilai tak dikenal jatuh ke 'preview' (aman: tanpa printer, tidak mengunci alur).
             'printerDefault' => in_array(config('pos.printer_default'), ['preview', 'bluetooth', 'usb', 'browser'], true) ? config('pos.printer_default') : 'preview',
+            'receiptFormat' => fn () => ReceiptFormat::forOutlet($outlet->id),
             'serverNow' => now()->getTimestampMs(),
             'cancelBadge' => fn () => CancellationRequest::badgeFor($outlet->id),
             'queueCount' => fn () => Order::activeQueueCount($outlet->id),

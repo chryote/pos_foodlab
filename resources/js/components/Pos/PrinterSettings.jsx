@@ -31,7 +31,7 @@ import StrukPaper from '@/components/Pos/StrukPaper';
  * dialog cetak peramban (cadangan). Pilihan disimpan di perangkat ini; printer Bluetooth/USB harus dihubungkan sekali
  * lewat tombol di sini. `printerDefault` = pilihan awal dari server (config/pos.php) bagi perangkat yang belum memilih.
  */
-export default function PrinterSettings({ open, onClose, outletName, printerDefault = 'preview' }) {
+export default function PrinterSettings({ open, onClose, outletName, printerDefault = 'preview', receiptFormat = null }) {
     const [settings, setSettings] = useState(loadPrinterSettings(printerDefault));
     const [sample, setSample] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -79,7 +79,7 @@ export default function PrinterSettings({ open, onClose, outletName, printerDefa
 
         setBusy(true);
         try {
-            await printReceipt(sampleReceipt(), outletName, settings);
+            await printReceipt(sampleReceipt(), outletName, settings, receiptFormat);
             toast.success('Uji cetak dikirim ke printer.');
         } catch (e) {
             toast.error(e?.message || 'Uji cetak gagal.');
@@ -226,7 +226,7 @@ export default function PrinterSettings({ open, onClose, outletName, printerDefa
                         <DialogTitle>Contoh Struk</DialogTitle>
                         <DialogDescription>Tampilan struk thermal {settings.width} mm (data contoh, bukan transaksi).</DialogDescription>
                     </DialogHeader>
-                    <StrukPaper receipt={sampleReceipt()} outletName={outletName} width={settings.width} />
+                    <StrukPaper receipt={sampleReceipt()} outletName={outletName} width={settings.width} format={receiptFormat} />
                     <DialogFooter>
                         <Button onClick={() => setSample(false)}>Tutup</Button>
                     </DialogFooter>

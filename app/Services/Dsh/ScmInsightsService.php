@@ -10,9 +10,11 @@ use App\Models\ProductionBatchItem;
 use App\Models\ProductionSetting;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
+use App\Models\Shift;
 use App\Models\Shipment;
 use App\Models\User;
 use App\Models\WarehouseStock;
+use App\Models\WarehouseStockLot;
 
 /**
  * Angka dasbor per role SCM (SPV Produksi/Packing/Pengiriman/Regional) —
@@ -85,7 +87,7 @@ class ScmInsightsService
     {
         $produksiId = Company::where('type', 'produksi')->value('id');
         $stocks = WarehouseStock::where('company_id', $produksiId)->pluck('current_stock', 'ingredient_id');
-        $expired = \App\Models\WarehouseStockLot::where('company_id', $produksiId)->where('qty_remaining', '>', 0)
+        $expired = WarehouseStockLot::where('company_id', $produksiId)->where('qty_remaining', '>', 0)
             ->whereNotNull('expiry_date')->where('expiry_date', '<', now()->toDateString())
             ->selectRaw('ingredient_id, sum(qty_remaining) as qty')->groupBy('ingredient_id')->pluck('qty', 'ingredient_id');
 
@@ -151,9 +153,8 @@ class ScmInsightsService
         return [
             'poMenunggu' => PurchaseOrder::whereIn('outlet_id', $outletIds)->where('status', 'menunggu_approval_spv')->count(),
             'returMenunggu' => ReturnRequest::whereIn('outlet_id', $outletIds)->where('status', 'diajukan')->count(),
-            // Hanya informasi (aksinya tetap di kasir, butuh kehadiran fisik): pembatalan transaksi & setoran kas yang menunggu.
-            'pembatalanMenunggu' => \App\Models\CancellationRequest::where('status', 'menunggu')->whereHas('order', fn ($q) => $q->whereIn('outlet_id', $outletIds))->count(),
-            'setoranMenunggu' => \App\Models\Shift::whereIn('outlet_id', $outletIds)->where('status', 'ditutup')->whereDoesntHave('cashHandover')->count(),
+            // Hanya informasi (aksinya tetap di kasir, butuh kehadiran fisik): setoran kas yang menunggu.
+            'setoranMenunggu' => Shift::whereIn('outlet_id', $outletIds)->where('status', 'ditutup')->whereDoesntHave('cashHandover')->count(),
             'penjualanHariIni' => (float) (clone $today)->sum('total'),
             'transaksiHariIni' => (clone $today)->count(),
             'jumlahOutlet' => $outletIds->count(),

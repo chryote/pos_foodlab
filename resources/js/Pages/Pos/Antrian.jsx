@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { TriangleAlertIcon, TvIcon, CheckIcon, XIcon, CheckCheckIcon, ArrowLeftIcon, CircleCheckIcon, InfoIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
     Dialog,
     DialogContent,
@@ -87,6 +89,8 @@ function StatusDialog({ confirm, onClose, onConfirm }) {
 }
 
 function CancelDialog({ order, onClose, onConfirm }) {
+    const [note, setNote] = useState('');
+
     return (
         <Dialog open onOpenChange={(o) => !o && onClose()}>
             <DialogContent>
@@ -95,10 +99,20 @@ function CancelDialog({ order, onClose, onConfirm }) {
                     <DialogDescription>Nomor Antrian #{String(order.queueNo).padStart(3, '0')}</DialogDescription>
                 </DialogHeader>
                 <p className="text-sm text-muted-foreground">
-                    Transaksi ini sudah dibayar. Permintaan pembatalan akan dikirim ke SPV Regional untuk
-                    disetujui dari jarak jauh sebelum benar-benar dibatalkan. Transaksi lain tetap bisa
+                    Transaksi ini sudah dibayar. Permintaan pembatalan akan dikirim ke Admin Pusat untuk
+                    ditinjau dan disetujui sebelum benar-benar dibatalkan. Transaksi lain tetap bisa
                     berjalan seperti biasa.
                 </p>
+                <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="cancel-note">Catatan untuk Admin (opsional)</Label>
+                    <Input
+                        id="cancel-note"
+                        placeholder="Mis. salah input menu atau pelanggan batal..."
+                        maxLength={500}
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                    />
+                </div>
                 <DialogFooter>
                     <Button variant="outline" onClick={onClose}>
                         Batal
@@ -106,12 +120,12 @@ function CancelDialog({ order, onClose, onConfirm }) {
                     <Button
                         className="bg-destructive text-white hover:bg-destructive/90 dark:bg-destructive dark:hover:bg-destructive/90"
                         onClick={() => {
-                            onConfirm(order);
+                            onConfirm(order, note);
                             onClose();
                         }}
                     >
                         <TriangleAlertIcon className="size-4" />
-                        Ajukan ke SPV
+                        Ajukan Pembatalan
                     </Button>
                 </DialogFooter>
             </DialogContent>
@@ -131,8 +145,8 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
         return () => clearInterval(interval);
     }, []);
 
-    function requestCancel(order) {
-        router.post(route('pos.antrian.cancel', order.id));
+    function requestCancel(order, note = '') {
+        router.post(route('pos.antrian.cancel', order.id), { note });
     }
 
     function applyStatus({ type, order }) {
@@ -182,9 +196,14 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                             >
                                 {d.status === 'disetujui' ? <CircleCheckIcon className="size-5 flex-shrink-0" /> : <InfoIcon className="size-5 flex-shrink-0" />}
                                 <div className="flex-1 text-sm font-medium">
-                                    {d.status === 'disetujui'
-                                        ? `Pembatalan #${String(d.queueNo).padStart(3, '0')} disetujui SPV — pesanan dibatalkan.`
-                                        : `Pembatalan #${String(d.queueNo).padStart(3, '0')} ditolak SPV — pesanan dilanjutkan.`}
+                                    <div>
+                                        {d.status === 'disetujui'
+                                            ? `Pembatalan #${String(d.queueNo).padStart(3, '0')} disetujui Admin — pesanan dibatalkan.`
+                                            : `Pembatalan #${String(d.queueNo).padStart(3, '0')} ditolak Admin — pesanan dilanjutkan.`}
+                                    </div>
+                                    {d.decisionNote && (
+                                        <div className="mt-0.5 text-xs font-normal opacity-80">Catatan: {d.decisionNote}</div>
+                                    )}
                                 </div>
                             </div>
                         ))}
@@ -243,7 +262,7 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                 <section>
                     <div className="mb-1 text-lg font-bold">Menunggu Persetujuan Pembatalan</div>
                     <p className="mb-2 text-[13px] text-muted-foreground">
-                        Permintaan sudah dikirim ke SPV Regional untuk disetujui dari jarak jauh.
+                        Permintaan sudah dikirim ke Admin Pusat untuk ditinjau.
                     </p>
                     <div className="flex flex-col gap-2">
                         {pendingCancel.length === 0 && (
@@ -252,8 +271,7 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                         {pendingCancel.map((o) => (
                             <OrderCard key={o.id} order={o} showWait={false}>
                                 <span className="max-w-48 text-right text-[13px] italic text-muted-foreground">
-                                    Menunggu keputusan SPV — SPV login lewat halaman login (dari perangkat
-                                    lain) untuk menyetujui/menolak.
+                                    Menunggu keputusan Admin Pusat melalui panel Admin.
                                 </span>
                             </OrderCard>
                         ))}

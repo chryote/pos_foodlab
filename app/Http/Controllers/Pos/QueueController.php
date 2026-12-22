@@ -7,12 +7,12 @@ use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\CancellationRequest;
 use App\Models\Order;
 use App\Models\Outlet;
-use App\Models\User;
-use App\Services\ActivityLogger;
+use App\Services\Pos\OrderCancellationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
+use RuntimeException;
 
 class QueueController extends Controller
 {
@@ -29,12 +29,12 @@ class QueueController extends Controller
             'siap' => $mapped->filter(fn ($o) => $o['status'] === 'siap' && ! $o['pendingCancellation'])->values(),
             'pendingCancel' => $mapped->filter(fn ($o) => $o['pendingCancellation'])->values(),
             'riwayat' => $mapped->filter(fn ($o) => in_array($o['status'], ['diambil', 'dibatalkan']))->values(),
-            // Keputusan SPV atas permintaan pembatalan yang belum dilihat kasir: disetujui = hijau, ditolak = abu-abu.
+            // Keputusan Admin Pusat atas permintaan pembatalan yang belum dilihat kasir: disetujui = hijau, ditolak = abu-abu.
             'decisions' => $this->unseenDecisions($outlet->id),
         ]);
     }
 
-    /** Kasir sudah melihat keputusan SPV (dipanggil layar Antrian setelah banner tampil). */
+    /** Kasir sudah melihat keputusan Admin (dipanggil layar Antrian setelah banner tampil). */
     public function acknowledgeDecisions()
     {
         $outlet = $this->currentOutlet();
@@ -46,7 +46,7 @@ class QueueController extends Controller
         return back();
     }
 
-    /** @return Collection<int, array{id:int, queueNo:int, status:string, resolvedAt:?string}> */
+    /** @return Collection<int, array{id:int, queueNo:int, status:string, decisionNote:?string, resolvedAt:?string}> */
     protected function unseenDecisions(int $outletId)
     {
         return CancellationRequest::with('order')
@@ -54,7 +54,13 @@ class QueueController extends Controller
             ->whereDate('requested_at', today())
             ->whereIn('status', ['disetujui', 'ditolak'])->whereNull('acknowledged_at')
             ->orderBy('resolved_at')->get()
-            ->map(fn ($r) => ['id' => $r->id, 'queueNo' => $r->order->queue_no, 'status' => $r->status, 'resolvedAt' => $r->resolved_at?->toIso8601String()])
+            ->map(fn ($r) => [
+                'id' => $r->id,
+                'queueNo' => $r->order->queue_no,
+                'status' => $r->status,
+                'decisionNote' => $r->decision_note,
+                'resolvedAt' => $r->resolved_at?->toIso8601String(),
+            ])
             ->values();
     }
 
@@ -105,6 +111,10 @@ class QueueController extends Controller
     {
         $this->ensureOwnOutlet($order);
 
+        if ($order->cancellationRequest?->status === 'menunggu') {
+            return back()->withErrors(['cancel' => 'Pesanan sedang menunggu persetujuan pembatalan.']);
+        }
+
         if ($order->status === 'diproses') {
             $order->update(['status' => 'siap']);
 
@@ -118,6 +128,10 @@ class QueueController extends Controller
     {
         $this->ensureOwnOutlet($order);
 
+        if ($order->cancellationRequest?->status === 'menunggu') {
+            return back()->withErrors(['cancel' => 'Pesanan sedang menunggu persetujuan pembatalan.']);
+        }
+
         if ($order->status === 'siap') {
             $order->update(['status' => 'diambil']);
         }
@@ -125,72 +139,21 @@ class QueueController extends Controller
         return back()->with('success', "Pesanan #{$order->queue_no} sudah diambil pelanggan.");
     }
 
-    public function requestCancellation(Order $order)
+    public function requestCancellation(Request $request, Order $order, OrderCancellationService $service)
     {
         $this->ensureOwnOutlet($order);
 
-        if (in_array($order->status, ['diambil', 'dibatalkan'])) {
-            return back()->withErrors(['cancel' => 'Pesanan ini sudah selesai, tidak bisa diajukan pembatalan.']);
-        }
-
-        if ($order->cancellationRequest?->status === 'menunggu') {
-            return back()->withErrors(['cancel' => 'Sudah ada pengajuan pembatalan yang menunggu untuk pesanan ini.']);
-        }
-
-        CancellationRequest::create([
-            'order_id' => $order->id,
-            'requested_by' => Auth::id(),
-            'status' => 'menunggu',
-            'requested_at' => now(),
+        $data = $request->validate([
+            'note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        return back()->with('success', "Permintaan pembatalan #{$order->queue_no} terkirim ke SPV.");
-    }
-
-    /**
-     * Approve/reject hanya bisa diakses lewat sesi SPV aktif (middleware
-     * `spv.active`, lihat Fase 11) — `approved_by` diisi SPV yang sungguhan
-     * sedang login, bukan lagi placeholder "SPV pertama yang ditemukan".
-     */
-    public function approveCancellation(Request $request, CancellationRequest $cancellationRequest)
-    {
-        abort_unless($cancellationRequest->order->outlet_id === $this->currentOutlet()->id, 404);
-
-        if ($cancellationRequest->status !== 'menunggu') {
-            return back();
+        try {
+            $service->request($order, Auth::user(), $data['note'] ?? null);
+        } catch (RuntimeException $e) {
+            return back()->withErrors(['cancel' => $e->getMessage()]);
         }
 
-        $cancellationRequest->update([
-            'status' => 'disetujui',
-            'approved_by' => $request->session()->get('spv_session.user_id'),
-            'resolved_at' => now(),
-        ]);
-        $cancellationRequest->order->update(['status' => 'dibatalkan']);
-
-        ActivityLogger::log('pos.cancellation_approved', "Menyetujui pembatalan pesanan #{$cancellationRequest->order->queue_no} ({$cancellationRequest->order->invoice_no})", $cancellationRequest, [
-            'total' => (float) $cancellationRequest->order->total,
-        ], User::find($request->session()->get('spv_session.user_id')));
-
-        return back()->with('success', "Pembatalan #{$cancellationRequest->order->queue_no} disetujui SPV.");
-    }
-
-    public function rejectCancellation(Request $request, CancellationRequest $cancellationRequest)
-    {
-        abort_unless($cancellationRequest->order->outlet_id === $this->currentOutlet()->id, 404);
-
-        if ($cancellationRequest->status !== 'menunggu') {
-            return back();
-        }
-
-        $cancellationRequest->update([
-            'status' => 'ditolak',
-            'approved_by' => $request->session()->get('spv_session.user_id'),
-            'resolved_at' => now(),
-        ]);
-
-        ActivityLogger::log('pos.cancellation_rejected', "Menolak pembatalan pesanan #{$cancellationRequest->order->queue_no} ({$cancellationRequest->order->invoice_no})", $cancellationRequest, [], User::find($request->session()->get('spv_session.user_id')));
-
-        return back()->with('success', "Pembatalan #{$cancellationRequest->order->queue_no} ditolak SPV, pesanan dilanjutkan.");
+        return back()->with('success', "Permintaan pembatalan #{$order->queue_no} terkirim ke Admin Pusat.");
     }
 
     protected function todayOrders(int $outletId)
