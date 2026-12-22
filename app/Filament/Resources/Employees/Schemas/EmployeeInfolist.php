@@ -29,6 +29,18 @@ class EmployeeInfolist
                 TextEntry::make('status')
                     ->badge()
                     ->color(fn (string $state) => $state === 'aktif' ? 'success' : 'gray'),
+                TextEntry::make('todayPin.pin')
+                    ->label('PIN Hari Ini')
+                    ->fontFamily('mono')
+                    ->badge()
+                    ->color(fn (?string $state): string => filled($state) ? 'success' : 'gray')
+                    ->placeholder('Belum dibuat')
+                    ->copyable()
+                    ->copyMessage('PIN disalin'),
+                TextEntry::make('todayPin.generated_at')
+                    ->label('PIN Dibuat Pada')
+                    ->dateTime('d M Y H:i')
+                    ->placeholder('—'),
             ]);
     }
 }

@@ -74,7 +74,7 @@ class UserResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->with(['companyRoles.company', 'outletRoles.outlet', 'employee', 'latestFaceEnrollment.documents'])
+            ->with(['companyRoles.company', 'outletRoles.outlet', 'employee', 'todayPin', 'latestFaceEnrollment.documents'])
             ->addSelect('users.*')
             ->addSelect([
                 'last_login_at' => ActivityLog::select('created_at')

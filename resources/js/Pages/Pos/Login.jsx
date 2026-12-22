@@ -130,6 +130,67 @@ function SelectKasirStep({ kasirs }) {
     );
 }
 
+function PinStep({ role, selectedKasir, spvName, errors }) {
+    const { data, setData, post, processing } = useForm({ pin: '' });
+    const [showPin, setShowPin] = useState(false);
+    const name = role === 'spv' ? spvName : selectedKasir?.name;
+
+    function submit(e) {
+        e.preventDefault();
+        post(route('pos.login.pin'));
+    }
+
+    return (
+        <form onSubmit={submit} className="flex flex-col gap-5">
+            <button
+                type="button"
+                onClick={role === 'spv' ? restart : goBack}
+                className="self-start text-sm text-muted-foreground hover:text-foreground"
+            >
+                &larr; {role === 'spv' ? 'Ulangi' : 'Ganti kasir'}
+            </button>
+            <div className="text-center">
+                <h2 className="text-lg font-semibold">PIN Absensi</h2>
+                <p className="text-sm text-muted-foreground">
+                    {role === 'spv'
+                        ? `Masukkan PIN harian untuk check-in SPV ${name ?? ''}.`
+                        : `Masukkan PIN harian untuk ${name ?? ''} sebelum mengambil foto check-in.`}
+                </p>
+            </div>
+            <div className="flex flex-col gap-2">
+                <Label htmlFor="pin">PIN Harian (6 Digit)</Label>
+                <div className="relative">
+                    <Input
+                        id="pin"
+                        type={showPin ? 'text' : 'password'}
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        maxLength={6}
+                        pattern="[0-9]*"
+                        placeholder="••••••"
+                        value={data.pin}
+                        onChange={(e) => setData('pin', e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        className="pr-10 text-center font-mono text-2xl tracking-[0.4em]"
+                        autoFocus
+                    />
+                    <button
+                        type="button"
+                        onClick={() => setShowPin((v) => !v)}
+                        className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground hover:text-foreground"
+                        aria-label={showPin ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
+                    >
+                        {showPin ? <EyeOffIcon className="size-4" /> : <EyeIcon className="size-4" />}
+                    </button>
+                </div>
+                {errors.pin && <p className="text-sm text-destructive">{errors.pin}</p>}
+            </div>
+            <Button type="submit" disabled={processing || data.pin.length !== 6} className="mt-1">
+                Verifikasi PIN
+            </Button>
+        </form>
+    );
+}
+
 function FaceStep({ role, selectedKasir, spvName, errors }) {
     const [processing, setProcessing] = useState(false);
     const name = role === 'spv' ? spvName : selectedKasir?.name;
@@ -262,6 +323,14 @@ export default function Login({ outlet, kasirs, step, role, selectedKasir, spvNa
                     <CardContent className={step === 'select' ? 'px-6 sm:px-10' : undefined}>
                         {step === 'credential' && <CredentialStep errors={errors} />}
                         {step === 'select' && <SelectKasirStep kasirs={kasirs} />}
+                        {step === 'pin' && (
+                            <PinStep
+                                role={role}
+                                selectedKasir={selectedKasir}
+                                spvName={spvName}
+                                errors={errors}
+                            />
+                        )}
                         {step === 'face' && (
                             <FaceStep
                                 role={role}

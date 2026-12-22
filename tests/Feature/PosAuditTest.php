@@ -217,8 +217,38 @@ class PosAuditTest extends TestCase
         $this->pay(['payment_method' => 'kupon', 'tunai_dibayar' => null])->assertSessionHasErrors('coupon_code');
         $this->pay(['payment_method' => 'kupon', 'coupon_code' => 'NOPE2345', 'tunai_dibayar' => null])->assertSessionHasErrors('coupon_code');
         $this->pay(['tunai_dibayar' => 5000])->assertSessionHasErrors('tunai_dibayar');
-        $this->pay(['payment_method' => 'qris'])->assertSessionHasErrors('payment_method');
+        $this->pay(['payment_method' => 'transfer'])->assertSessionHasErrors('payment_method');
         $this->assertSame(0, Order::count());
+    }
+
+    public function test_qris_placeholder_records_order_with_qris_lain_lain_detail_and_excludes_cash_drawer(): void
+    {
+        $response = $this->pay(['payment_method' => 'qris', 'tunai_dibayar' => null]);
+        $response->assertSessionHasNoErrors();
+
+        $order = Order::firstOrFail();
+        $this->assertSame('qris', $order->payment_method);
+        $this->assertSame('qris', $order->payment->method);
+        $this->assertSame('QRIS lain-lain', $order->payment->detail);
+        $this->assertEquals(16000, $order->payment->amount);
+        $this->assertNull($order->payment->tunai_dibayar);
+        $this->assertNull($order->payment->kembalian);
+
+        $receipt = session('receipt');
+        $this->assertSame('qris', $receipt['paymentMethod']);
+        $this->assertSame('QRIS lain-lain', $receipt['paymentDetail']);
+
+        // QRIS masuk total penjualan dan qrisSales, tetapi tidak masuk kas fisik / setoran tunai.
+        $s = $this->summary();
+        $this->assertEquals(16000, $s['totalPenjualan']);
+        $this->assertEquals(16000, $s['qrisSales']);
+        $this->assertEquals(0, $s['tunaiSales']);
+        $this->assertEquals(100000, $s['kasSistem']);
+        $this->assertEquals(0, $s['setoranSistem']);
+
+        $month = now()->format('Y-m');
+        $this->assertEquals(16000, app(KeuReportService::class)->buildForCompany($this->penjualan, $month)['revenue']);
+        $this->assertEquals(16000, app(SalesAnalyticsService::class)->kpi(['period' => 'hari_ini'])['revenue']);
     }
 
     public function test_coupons_page_is_admin_managed_and_visible_to_management(): void

@@ -31,6 +31,7 @@ class ActivityLogger
         'settings' => 'Pengaturan',
         'export' => 'Ekspor & Cetak',
         'user' => 'Akun Pengguna',
+        'attendance' => 'Absensi & PIN',
         'feedback' => 'Masukan',
         'pos' => 'Aplikasi Kasir',
         'auth' => 'Login',
