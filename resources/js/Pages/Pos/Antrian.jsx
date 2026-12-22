@@ -133,14 +133,14 @@ function CancelDialog({ order, onClose, onConfirm }) {
     );
 }
 
-export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat, decisions = [] }) {
+export default function Antrian({ outlet, diproses, siap, pendingCancel, decisions = [] }) {
     const { props } = usePage();
     const [cancelTarget, setCancelTarget] = useState(null);
     const [statusConfirm, setStatusConfirm] = useState(null);
 
     useEffect(() => {
         const interval = setInterval(() => {
-            router.reload({ only: ['diproses', 'siap', 'pendingCancel', 'riwayat', 'decisions'] });
+            router.reload({ only: ['diproses', 'siap', 'pendingCancel', 'decisions'] });
         }, 7000);
         return () => clearInterval(interval);
     }, []);
@@ -257,9 +257,7 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                 </section>
 
                 </div>
-
-                <div className="grid items-start gap-6 md:grid-cols-2">
-                <section>
+                <section className="md:max-w-2xl">
                     <div className="mb-1 text-lg font-bold">Menunggu Persetujuan Pembatalan</div>
                     <p className="mb-2 text-[13px] text-muted-foreground">
                         Permintaan sudah dikirim ke Admin Pusat untuk ditinjau.
@@ -277,30 +275,6 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                         ))}
                     </div>
                 </section>
-
-                <section>
-                    <div className="mb-2 text-lg font-bold">Riwayat Hari Ini</div>
-                    <div className="flex flex-col divide-y divide-border">
-                        {riwayat.length === 0 && (
-                            <p className="text-sm text-muted-foreground">Belum ada riwayat.</p>
-                        )}
-                        {riwayat.map((o) => (
-                            <div key={o.id} className="flex items-center justify-between py-2 text-sm">
-                                <span>
-                                    #{String(o.queueNo).padStart(3, '0')} &middot; {fmt(o.total)}
-                                </span>
-                                <span
-                                    className={`font-semibold ${
-                                        o.status === 'dibatalkan' ? 'text-destructive' : 'text-success'
-                                    }`}
-                                >
-                                    {o.status === 'dibatalkan' ? 'Dibatalkan' : 'Diambil'}
-                                </span>
-                            </div>
-                        ))}
-                    </div>
-                </section>
-                </div>
             </div>
 
             {statusConfirm && (

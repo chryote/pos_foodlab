@@ -12,7 +12,9 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\ReceiptFormat;
 use App\Models\Shift;
+use App\Models\UserOutletRole;
 use App\Services\ActivityLogger;
+use App\Services\Pos\AttendanceService;
 use App\Services\Pos\CouponService;
 use App\Services\Pos\InsufficientStockException;
 use App\Services\Pos\RainCounterService;
@@ -57,10 +59,27 @@ class OrderController extends Controller
             ])->values();
 
         $latestWeather = app(RainCounterService::class)->currentStatus($outlet->id);
+        $checkedInUserIds = app(AttendanceService::class)->checkedInUserIds($outlet);
+        $attendanceKasirs = UserOutletRole::query()
+            ->with('user')
+            ->where('outlet_id', $outlet->id)
+            ->where('role', 'kasir')
+            ->where('is_active', true)
+            ->where('user_id', '!=', Auth::id())
+            ->whereHas('user', fn ($query) => $query->where('is_active', true))
+            ->orderBy('user_id')
+            ->get()
+            ->map(fn (UserOutletRole $role) => [
+                'id' => $role->user->id,
+                'name' => $role->user->name,
+                'checkedIn' => in_array($role->user->id, $checkedInUserIds),
+            ])
+            ->values();
 
         return Inertia::render('Pos/Transaksi', [
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'address' => $outlet->address, 'initials' => OutletInitials::for($outlet->name)],
             'kasir' => Auth::user()->only(['id', 'name']),
+            'attendanceKasirs' => $attendanceKasirs,
             'shift' => $shift ? [
                 'id' => $shift->id,
                 'modal_awal' => (float) $shift->modal_awal,

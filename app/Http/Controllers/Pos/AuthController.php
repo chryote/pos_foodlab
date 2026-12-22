@@ -5,14 +5,15 @@ namespace App\Http\Controllers\Pos;
 use App\Http\Controllers\Concerns\ThrottlesLogins;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
-use App\Models\AttendanceLog;
 use App\Models\DailyCredential;
 use App\Models\Outlet;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\DocumentService;
+use App\Services\Pos\AttendanceService;
 use App\Services\Sdm\EmployeePinService;
 use App\Support\ReviewBypass;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -42,6 +43,7 @@ class AuthController extends Controller
 
         $role = $session->get('pos_login.role');
         $kasirId = $session->get('pos_login.kasir_id');
+        $checkedInUserIds = $outlet ? app(AttendanceService::class)->checkedInUserIds($outlet) : [];
 
         $step = match (true) {
             ! $session->has('pos_login.credential_verified_at') => 'credential',
@@ -59,8 +61,13 @@ class AuthController extends Controller
                 ->where('role', 'kasir')
                 ->where('is_active', true)
                 ->whereHas('user', fn ($q) => $q->where('is_active', true))   // akun dinonaktifkan tidak muncul
+                ->orderBy('user_id')
                 ->get()
-                ->map(fn ($r) => ['id' => $r->user->id, 'name' => $r->user->name])
+                ->map(fn ($r) => [
+                    'id' => $r->user->id,
+                    'name' => $r->user->name,
+                    'checkedIn' => in_array($r->user->id, $checkedInUserIds),
+                ])
                 ->values(),
             'step' => $step,
             'role' => $role,
@@ -306,7 +313,7 @@ class AuthController extends Controller
      * Foto check-in outlet — kasir atau SPV mengambil foto kamera saat masuk
      * untuk dicatat di log absensi dan diperiksa manual oleh admin di menu Absensi.
      */
-    public function verifyFace(Request $request, DocumentService $documents)
+    public function verifyFace(Request $request, DocumentService $documents, AttendanceService $attendance)
     {
         $session = $request->session();
         $role = $session->get('pos_login.role');
@@ -325,29 +332,7 @@ class AuthController extends Controller
         if ($role === 'spv') {
             $spvUserId = $session->get('pos_login.spv_user_id');
             $spvUser = User::findOrFail($spvUserId);
-            $doc = $documents->upload(
-                file: $request->file('photo'),
-                directory: 'attendance',
-                uploadedBy: $spvUser,
-                collection: 'attendance',
-                compressImage: true,
-            );
-
-            try {
-                $log = AttendanceLog::create([
-                    'user_id' => $spvUserId,
-                    'outlet_id' => $this->currentOutlet()->id,
-                    'verified_at' => now(),
-                    'method' => 'photo',
-                    'photo_path' => $doc->path,
-                    'verification_status' => 'menunggu',
-                ]);
-                $documents->attachTo([$doc], $log);
-            } catch (\Throwable $e) {
-                $documents->delete($doc);
-
-                throw $e;
-            }
+            $attendance->recordPhotoCheckIn($spvUser, $this->currentOutlet(), $request->file('photo'), $documents);
 
             // SPV tidak lewat Auth::login() — sesi SPV memang sengaja terpisah
             // dari sesi kasir (lihat SpvController), supaya konsisten dengan
@@ -367,33 +352,71 @@ class AuthController extends Controller
         }
 
         $kasir = User::findOrFail($kasirId);
-        $doc = $documents->upload(
-            file: $request->file('photo'),
-            directory: 'attendance',
-            uploadedBy: $kasir,
-            collection: 'attendance',
-            compressImage: true,
-        );
-
-        try {
-            $log = AttendanceLog::create([
-                'user_id' => $kasirId,
-                'outlet_id' => $this->currentOutlet()->id,
-                'verified_at' => now(),
-                'method' => 'photo',
-                'photo_path' => $doc->path,
-                'verification_status' => 'menunggu',
-            ]);
-            $documents->attachTo([$doc], $log);
-        } catch (\Throwable $e) {
-            $documents->delete($doc);
-
-            throw $e;
-        }
+        $attendance->recordPhotoCheckIn($kasir, $this->currentOutlet(), $request->file('photo'), $documents);
 
         $session->put('pos_login.face_verified_at', now()->toIso8601String());
 
         return redirect()->route('pos.login');
+    }
+
+    public function checkInOtherKasir(
+        Request $request,
+        EmployeePinService $pinService,
+        DocumentService $documents,
+        AttendanceService $attendance,
+    ): RedirectResponse {
+        $data = $request->validate([
+            'kasir_id' => ['required', 'integer', 'exists:users,id'],
+            'pin' => ['required', 'string', 'digits:6'],
+            'photo' => ['required', 'image', 'max:5120'],
+        ], [
+            'kasir_id.required' => 'Pilih kasir yang akan presensi.',
+            'pin.required' => 'PIN absensi wajib diisi.',
+            'pin.digits' => 'PIN absensi harus terdiri dari 6 digit angka.',
+            'photo.required' => 'Foto check-in wajib diambil terlebih dahulu.',
+            'photo.image' => 'Foto check-in harus berupa gambar.',
+        ]);
+
+        $outlet = $this->currentOutlet();
+        $kasir = UserOutletRole::query()
+            ->with('user')
+            ->where('user_id', $data['kasir_id'])
+            ->where('outlet_id', $outlet->id)
+            ->where('role', 'kasir')
+            ->where('is_active', true)
+            ->whereHas('user', fn ($query) => $query->where('is_active', true))
+            ->first()
+            ?->user;
+
+        if (! $kasir || $kasir->id === $request->user()->id) {
+            return back()->withErrors(['kasir_id' => 'Kasir tidak aktif atau bukan karyawan lain di outlet ini.']);
+        }
+
+        if ($attendance->hasCheckedInToday($kasir, $outlet)) {
+            return back()->withErrors(['kasir_id' => 'Kasir ini sudah presensi di outlet hari ini.']);
+        }
+
+        $throttleId = 'user-'.$kasir->id;
+
+        if ($locked = $this->lockedOut($request, 'pos_pin', 'pin', $throttleId)) {
+            return $locked;
+        }
+
+        try {
+            $pinService->verifyForUser($kasir, $data['pin'], $outlet, 'kasir');
+        } catch (RuntimeException $exception) {
+            $this->loginFailed($request, 'pos_pin', $throttleId, $kasir->username);
+
+            return back()->withErrors(['pin' => $exception->getMessage()]);
+        }
+
+        if (! $attendance->recordPhotoCheckIn($kasir, $outlet, $request->file('photo'), $documents)) {
+            return back()->withErrors(['kasir_id' => 'Kasir ini sudah presensi di outlet hari ini.']);
+        }
+
+        $this->loginSucceeded($request, 'pos_pin', $throttleId);
+
+        return back()->with('success', "Presensi {$kasir->name} berhasil dicatat.");
     }
 
     public function completeChecklist(Request $request)
