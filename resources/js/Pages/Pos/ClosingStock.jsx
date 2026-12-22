@@ -3,6 +3,14 @@ import { router, usePage } from '@inertiajs/react';
 import { ArrowLeftIcon, SearchIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { GroupHeading, groupItems } from '@/lib/groups';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
@@ -32,7 +40,7 @@ function rugiDisplay(stokAkhir, realValue, unit) {
     return <span className="font-medium text-success">0</span>;
 }
 
-function ClosingStockTable({ rows, editable, values, onChangeReal }) {
+function ClosingStockTable({ rows, editable, values, onChangeReal, onFocusReal, onBlurReal }) {
     return (
         <div className="overflow-x-auto rounded-lg border border-border bg-card">
             <table className="w-full border-collapse text-sm">
@@ -85,6 +93,8 @@ function ClosingStockTable({ rows, editable, values, onChangeReal }) {
                                             aria-label={`Stok real ${row.name}`}
                                             value={realVal ?? ''}
                                             onChange={(e) => onChangeReal(row.id, e.target.value)}
+                                            onFocus={() => onFocusReal(row.id)}
+                                            onBlur={() => onBlurReal(row.id)}
                                         />
                                     ) : (
                                         <span className="font-medium">{fmtQty(row.stokReal)}</span>
@@ -108,6 +118,8 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
     const [processing, setProcessing] = useState(false);
     const [query, setQuery] = useState('');
     const [onlyEmpty, setOnlyEmpty] = useState(false);
+    const [activeInputId, setActiveInputId] = useState(null);
+    const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
 
     const isFilled = (id) => values[id] !== undefined && values[id] !== '';
     const filledCount = ingredients.filter((i) => isFilled(i.id)).length;
@@ -117,14 +129,21 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
     // Kelompok tetap dihitung dari SELURUH bahan (progres tidak ikut berubah saat dicari/disaring).
     const groups = useMemo(() => groupItems(ingredients, (i) => i.group), [ingredients]);
     const q = query.trim().toLowerCase();
-    const visible = (i) => (!q || i.name.toLowerCase().includes(q)) && (!onlyEmpty || !isFilled(i.id));
+    const visible = (i) =>
+        (!q || i.name.toLowerCase().includes(q)) &&
+        (!onlyEmpty || !isFilled(i.id) || activeInputId === i.id);
 
     function updateReal(id, raw) {
         const cleaned = raw.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
         setValues((prev) => ({ ...prev, [id]: cleaned }));
     }
 
-    function submit() {
+    function finishEditingReal(id) {
+        setActiveInputId((activeId) => (activeId === id ? null : activeId));
+    }
+
+    function save() {
+        setConfirmSaveOpen(false);
         setProcessing(true);
         router.post(
             route('pos.closing-stock.store'),
@@ -212,7 +231,14 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
                             return (
                                 <section key={g.label} className="flex flex-col gap-2">
                                     <GroupHeading label={g.label} filled={g.items.filter((i) => isFilled(i.id)).length} total={g.items.length} />
-                                    <ClosingStockTable rows={rows} editable values={values} onChangeReal={updateReal} />
+                                    <ClosingStockTable
+                                        rows={rows}
+                                        editable
+                                        values={values}
+                                        onChangeReal={updateReal}
+                                        onFocusReal={setActiveInputId}
+                                        onBlurReal={finishEditingReal}
+                                    />
                                 </section>
                             );
                         })}
@@ -230,13 +256,31 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
                             <span className="text-sm text-muted-foreground">
                                 {allFilled ? 'Semua bahan sudah dihitung.' : `${ingredients.length - filledCount} bahan belum diisi.`}
                             </span>
-                            <Button size="lg" disabled={!allFilled || !hasOpenShift || processing} onClick={submit}>
+                            <Button size="lg" disabled={!allFilled || !hasOpenShift || processing} onClick={() => setConfirmSaveOpen(true)}>
                                 Simpan Closing Stock
                             </Button>
                         </div>
                     </div>
                 </>
             )}
+            <Dialog open={confirmSaveOpen} onOpenChange={setConfirmSaveOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Simpan Closing Stock?</DialogTitle>
+                        <DialogDescription>
+                            Stok riil akan disimpan untuk shift ini. Pastikan semua jumlah sudah benar sebelum melanjutkan.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button variant="outline" disabled={processing} onClick={() => setConfirmSaveOpen(false)}>
+                            Periksa Kembali
+                        </Button>
+                        <Button disabled={processing} onClick={save}>
+                            Ya, Simpan Closing Stock
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
             <ChangelogFab lifted />
         </div>
     );

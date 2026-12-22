@@ -26,7 +26,6 @@ class IngredientsTable
                     ->formatStateUsing(fn (?string $state) => IngredientForm::COST_GROUPS[$state] ?? 'HPP')
                     ->color(fn (?string $state) => $state === 'biaya_operasional' ? 'warning' : 'info')
                     ->sortable(),
-                TextColumn::make('unit')->label('Satuan stok'),
                 TextColumn::make('purchase_uom')->label('Satuan beli')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('purchase_conversion')->label('Isi / satuan beli')
                     ->formatStateUsing(fn ($state) => $state === null ? '—' : rtrim(rtrim(number_format((float) $state, 4, ',', '.'), '0'), ','))

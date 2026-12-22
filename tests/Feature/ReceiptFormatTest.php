@@ -19,6 +19,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -105,6 +107,30 @@ class ReceiptFormatTest extends TestCase
         $this->actingAs($this->spv);
         $this->assertFalse(ReceiptFormatResource::shouldRegisterNavigation());
         $this->assertFalse(ReceiptFormatResource::canViewAny());
+    }
+
+    public function test_livewire_temporary_upload_falls_back_to_readable_upload_pathname(): void
+    {
+        Storage::fake('tmp-for-tests');
+
+        $image = UploadedFile::fake()->image('header.png', 400, 120);
+        $upload = new class($image->getPathname(), 'header.png', 'image/png', UPLOAD_ERR_OK, true) extends UploadedFile
+        {
+            public function getRealPath(): string|false
+            {
+                return false;
+            }
+        };
+        $url = URL::temporarySignedRoute('livewire.upload-file', now()->addMinutes(5), [], false);
+
+        $response = $this->post($url, ['files' => [$upload]]);
+
+        $response->assertOk()->assertJsonStructure(['paths' => [0]]);
+
+        $path = TemporaryUploadedFile::extractPathFromSignedPath($response->json('paths.0'));
+
+        $this->assertIsString($path);
+        Storage::disk('tmp-for-tests')->assertExists('livewire-tmp/'.$path);
     }
 
     public function test_admin_can_create_global_format_and_outlet_override_with_images_and_prevents_duplicates(): void

@@ -47,6 +47,10 @@ class KosongkanTransaksiTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        Storage::fake('local');
+        Storage::fake('public');
+
         $this->assertStringEndsWith('_test', config('database.connections.mysql.database'));
 
         $penjualan = Company::create(['name' => 'PT Penjualan', 'code' => 'PENJUALAN', 'type' => 'penjualan']);
@@ -164,8 +168,6 @@ class KosongkanTransaksiTest extends TestCase
 
     public function test_photos_of_deleted_documents_are_removed_but_client_feedback_files_stay(): void
     {
-        Storage::fake('local');
-        Storage::fake('public');
         Storage::disk('local')->put('qc/a.jpg', 'x');
         Storage::disk('local')->put('shipments/b.jpg', 'x');
         Storage::disk('local')->put('expenses/c.jpg', 'x');

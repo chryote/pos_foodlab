@@ -21,7 +21,12 @@ import {
     TicketIcon,
     SettingsIcon,
     EllipsisIcon,
+    EyeIcon,
+    EyeOffIcon,
     UserIcon,
+    SearchIcon,
+    XIcon,
+    LayoutGridIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -38,7 +43,10 @@ import HeaderClock from '@/components/Pos/HeaderClock';
 import PrinterSettings from '@/components/Pos/PrinterSettings';
 import StrukPaper from '@/components/Pos/StrukPaper';
 import { loadPrinterSettings, openCashDrawer, printReceipt, restoreUsbPrinter } from '@/lib/printer';
-import ChangelogFab from '@/components/Pos/ChangelogFab';
+import ChangelogFab, {
+    CHANGELOG_FAB_VISIBILITY_KEY,
+    updateChangelogFabVisibility,
+} from '@/components/Pos/ChangelogFab';
 
 function fmt(n) {
     return 'Rp' + Math.round(n).toLocaleString('id-ID');
@@ -106,18 +114,18 @@ function BukaShiftDialog() {
     }
 
     return (
-        <Dialog open onOpenChange={() => {}}>
-            <DialogContent showCloseButton={false} className={!preview ? 'sm:max-w-md' : undefined}>
+        <Dialog open modal={false} onOpenChange={() => {}}>
+            <DialogContent showCloseButton={false}>
                 <DialogHeader>
                     <DialogTitle>Buka Shift</DialogTitle>
                     <DialogDescription>Masukkan modal kas awal untuk memulai shift.</DialogDescription>
                 </DialogHeader>
                 <div className="flex gap-2">
+                    <Button variant="outline" className="flex-1" onClick={() => setModal('100000')}>
+                        Rp100.000
+                    </Button>
                     <Button variant="outline" className="flex-1" onClick={() => setModal('300000')}>
                         Rp300.000
-                    </Button>
-                    <Button variant="outline" className="flex-1" onClick={() => setModal('500000')}>
-                        Rp500.000
                     </Button>
                 </div>
                 <div className="flex flex-col gap-2">
@@ -229,7 +237,7 @@ function Numpad({ value, onChange }) {
     );
 }
 
-function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit, errors, processing }) {
+function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit, errors, processing, receiptFormat = null }) {
     const [method, setMethod] = useState(initialMethod);
     const [tunai, setTunai] = useState('');
     const [kupon, setKupon] = useState('');
@@ -321,13 +329,19 @@ function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit
                                             Sebelum integrasi Midtrans
                                         </span>
                                     </div>
+                                    {receiptFormat?.qrisImageUrl && (
+                                        <div className="flex justify-center rounded-lg border border-border bg-white p-3">
+                                            <img
+                                                src={receiptFormat.qrisImageUrl}
+                                                alt="QRIS pembayaran"
+                                                className="max-h-56 max-w-full object-contain short:max-h-40"
+                                            />
+                                        </div>
+                                    )}
                                     <div className="flex items-baseline justify-between border-t border-border pt-3 text-sm">
                                         <span className="text-muted-foreground">Nominal QRIS</span>
                                         <span className="text-lg font-bold tabular-nums">{fmt(total)}</span>
                                     </div>
-                                    <p className="text-[13px] text-muted-foreground">
-                                        Placeholder untuk pembayaran QRIS manual (QRIS lain-lain) sebelum integrasi Midtrans aktif. Pastikan pembayaran pelanggan sudah masuk sebelum menyelesaikan transaksi. Tidak masuk laci kas tunai.
-                                    </p>
                                     {errors.payment_method && <p className="text-sm text-destructive">{errors.payment_method}</p>}
                                 </div>
                             ) : (
@@ -381,7 +395,7 @@ function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit
     );
 }
 
-function ReceiptDialog({ receipt, outletName, printerDefault, receiptFormat, onNewTransaction, onOpenPrinterSettings }) {
+function ReceiptDialog({ receipt, outletName, outletAddress, printerDefault, receiptFormat, onNewTransaction, onOpenPrinterSettings }) {
     const [printed, setPrinted] = useState(false);
     const [printing, setPrinting] = useState(false);
     const [printError, setPrintError] = useState(null);
@@ -398,7 +412,7 @@ function ReceiptDialog({ receipt, outletName, printerDefault, receiptFormat, onN
         setPrinting(true);
         setPrintError(null);
         try {
-            await printReceipt(receipt, outletName, settings, receiptFormat);
+            await printReceipt(receipt, outletName, settings, receiptFormat, outletAddress);
             setPrinted(true);
             toast.success('Struk dicetak.');
         } catch (e) {
@@ -547,7 +561,7 @@ function ReceiptDialog({ receipt, outletName, printerDefault, receiptFormat, onN
                     <DialogTitle>Pratinjau Struk</DialogTitle>
                     <DialogDescription>Seperti inilah struk yang akan tercetak di printer thermal {settings.width} mm.</DialogDescription>
                 </DialogHeader>
-                <StrukPaper receipt={receipt} outletName={outletName} width={settings.width} format={receiptFormat} />
+                <StrukPaper receipt={receipt} outletName={outletName} outletAddress={outletAddress} width={settings.width} format={receiptFormat} />
                 <DialogFooter>
                     <Button onClick={() => setShowPreview(false)}>Tutup</Button>
                 </DialogFooter>
@@ -561,7 +575,7 @@ function ReceiptDialog({ receipt, outletName, printerDefault, receiptFormat, onN
  * Menu "Lainnya" (tombol ikon) di header: pengaturan printer dan keluar akun, dipisah dari tombol harian supaya
  * aksi berisiko (Keluar) tidak berdampingan dengan Antrian/Cuaca. Item "danger" tampil merah di bagian bawah.
  */
-function MoreMenu({ items }) {
+function MoreMenu({ items, label = 'Lainnya', icon: MenuIcon = EllipsisIcon, dataSorot }) {
     const [open, setOpen] = useState(false);
     const ref = useRef(null);
 
@@ -581,8 +595,18 @@ function MoreMenu({ items }) {
 
     return (
         <div ref={ref} className="relative">
-            <Button variant="outline" size="icon" aria-label="Lainnya" title="Lainnya" data-sorot="menu-lainnya" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-                <EllipsisIcon className="size-5" />
+            <Button
+                variant="outline"
+                size="icon-xs"
+                className="sm:size-11"
+                aria-label={label}
+                title={label}
+                data-sorot={dataSorot ?? (label === 'Lainnya' ? 'menu-lainnya' : undefined)}
+                aria-haspopup="menu"
+                aria-expanded={open}
+                onClick={() => setOpen((o) => !o)}
+            >
+                <MenuIcon className="size-4 sm:size-5" />
             </Button>
             {open && (
                 <div role="menu" className="absolute right-0 top-full z-40 mt-2 w-64 rounded-xl border border-border bg-card p-1.5 shadow-lg">
@@ -592,6 +616,7 @@ function MoreMenu({ items }) {
                             <button
                                 role="menuitem"
                                 type="button"
+                                data-sorot={it.dataSorot}
                                 onClick={() => {
                                     setOpen(false);
                                     it.onSelect();
@@ -611,7 +636,9 @@ function MoreMenu({ items }) {
 
 export default function Transaksi({ outlet, kasir, shift, categories, weather, cancelBadge, queueCount = 0, serverNow, stockMode = 'block', printerDefault = 'preview', receiptFormat = null }) {
     const { props } = usePage();
-    const [activeCategory, setActiveCategory] = useState(categories[0]?.id);
+    const [activeCategory, setActiveCategory] = useState('all');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [changelogFabVisible, setChangelogFabVisible] = useState(true);
     const [cart, setCart] = useState([]);
     const [addConfirmProduct, setAddConfirmProduct] = useState(null);
     const [paymentOpen, setPaymentOpen] = useState(false);
@@ -623,6 +650,10 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     // Pulihkan izin printer USB yang sebelumnya sudah dipilih di perangkat ini.
     useEffect(() => {
         restoreUsbPrinter();
+    }, []);
+
+    useEffect(() => {
+        setChangelogFabVisible(localStorage.getItem(CHANGELOG_FAB_VISIBILITY_KEY) !== '0');
     }, []);
 
     async function handleOpenDrawer() {
@@ -666,6 +697,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
 
     const receipt = props.flash?.receipt ?? null;
     const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
+    const cancelTotal = (cancelBadge?.approved ?? 0) + (cancelBadge?.rejected ?? 0) + (cancelBadge?.pending ?? 0);
 
     function addToCart(product, qty) {
         setFlashId(product.id);
@@ -752,46 +784,82 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         );
     }
 
+    const logoutMenuItem = {
+        label: 'Keluar',
+        icon: LogOutIcon,
+        danger: true,
+        onSelect: () => router.post(route('pos.logout')),
+    };
+    const changelogFabMenuItem = {
+        label: changelogFabVisible ? 'Sembunyikan Yang Baru' : 'Tampilkan Yang Baru',
+        icon: changelogFabVisible ? EyeOffIcon : EyeIcon,
+        onSelect: () => {
+            const nextVisible = !changelogFabVisible;
+            updateChangelogFabVisibility(nextVisible);
+            setChangelogFabVisible(nextVisible);
+        },
+    };
+
     if (!shift) {
-        return <BukaShiftDialog />;
+        return (
+            <div className="flex h-screen min-h-[32rem] flex-col overflow-hidden bg-background">
+                <header className="sticky top-0 z-[60] flex min-w-0 shrink-0 flex-nowrap items-center gap-1 border-b border-border bg-card px-2 py-2 sm:gap-2 sm:px-4 sm:py-3 xl:px-6">
+                    <div className="ml-auto flex shrink-0 items-center gap-1">
+                        <HeaderClock serverNow={serverNow} showDate={false} />
+                        <MoreMenu items={[logoutMenuItem]} />
+                    </div>
+                </header>
+                <BukaShiftDialog />
+            </div>
+        );
     }
 
-    const activeCategoryObj = categories.find((c) => c.id === activeCategory);
-    const activeProducts = activeCategoryObj?.products ?? [];
-    const { Icon: CategoryIcon, className: categoryTint } = categoryVisual(activeCategoryObj?.name);
+    const normalizedSearch = searchQuery.trim().toLowerCase();
+    const activeProducts = (activeCategory === 'all' ? categories : categories.filter((category) => category.id === activeCategory))
+        .flatMap((category) => category.products.map((product) => ({ ...product, categoryName: category.name })))
+        .filter((product) => !normalizedSearch || product.name.toLowerCase().includes(normalizedSearch));
 
     return (
-        <div className="flex min-h-screen flex-col bg-background">
-            <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-border bg-card px-4 py-4 xl:px-6">
-                <div className="flex shrink-0 items-center gap-3">
+        <div className="flex h-screen min-h-[32rem] flex-col overflow-hidden bg-background">
+            <header className="sticky top-0 z-30 flex min-w-0 shrink-0 flex-nowrap items-center gap-1 border-b border-border bg-card px-2 py-2 sm:gap-2 sm:px-4 sm:py-3 xl:px-6">
+                <div className="flex min-w-0 shrink items-center gap-1.5 sm:gap-3">
                     <div
-                        className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-base font-bold tracking-wide text-primary-foreground"
+                        className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-sm font-bold tracking-wide text-primary-foreground md:size-11 md:text-base"
                         aria-hidden="true"
                     >
                         {outlet.initials}
                     </div>
-                    <div className="flex flex-col items-start gap-1">
-                        <div className="font-semibold leading-none">{outlet.name}</div>
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100 px-2.5 py-0.5 text-sm font-medium leading-5 text-sky-900 dark:bg-sky-900 dark:text-sky-100">
+                    <div className="flex min-w-0 flex-col items-start gap-1">
+                        <div className="max-w-12 truncate text-sm font-semibold leading-none sm:max-w-24 lg:max-w-36 sm:text-base max-[360px]:hidden">{outlet.name}</div>
+                        <span className="hidden items-center gap-1.5 rounded-full bg-sky-100 px-2.5 py-0.5 text-sm font-medium leading-5 text-sky-900 dark:bg-sky-900 dark:text-sky-100 lg:inline-flex">
                             <UserIcon className="size-3.5" />
                             {kasir.name}
                         </span>
                     </div>
                 </div>
-                <div className="flex flex-wrap items-center justify-end gap-1.5 xl:gap-2">
-                    <HeaderClock serverNow={serverNow} />
+                <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-px sm:gap-1">
                     <Button
                         variant={weather === 'hujan' ? 'default' : 'outline'}
-                        className={weather === 'hujan' ? 'bg-sky-600 text-white hover:bg-sky-700' : undefined}
+                        size="icon-xs"
+                        className={`sm:size-11 ${weather === 'hujan' ? 'bg-sky-600 text-white hover:bg-sky-700' : ''}`}
+                        aria-label={weather === 'hujan' ? 'Cuaca hujan' : 'Cuaca normal'}
+                        title={weather === 'hujan' ? 'Hujan' : 'Normal'}
                         data-sorot="tombol-cuaca"
                         onClick={() => router.visit(route('pos.cuaca'))}
                     >
-                        {weather === 'hujan' ? <CloudRainIcon className="size-5" /> : <SunIcon className="size-5" />}
-                        {weather === 'hujan' ? 'Hujan' : 'Normal'}
+                        {weather === 'hujan' ? <CloudRainIcon className="size-4 sm:size-5" /> : <SunIcon className="size-4 sm:size-5" />}
                     </Button>
-                    <Button variant="outline" className="relative" data-sorot="tombol-antrian" onClick={() => router.visit(route('pos.antrian'))}>
-                        <ClipboardListIcon className="hidden size-5 xl:block" />
-                        Antrian
+                    <Button
+                        variant="outline"
+                        size="icon-xs"
+                        className="relative sm:size-11 xl:h-11 xl:w-auto xl:gap-2 xl:px-3"
+                        aria-label={`Antrian: ${queueCount}; pembatalan menunggu ${cancelBadge?.pending ?? 0}, disetujui ${cancelBadge?.approved ?? 0}, ditolak ${cancelBadge?.rejected ?? 0}`}
+                        title="Antrian"
+                        data-sorot="tombol-antrian"
+                        onClick={() => router.visit(route('pos.antrian'))}
+                    >
+                        <ClipboardListIcon className="size-4 sm:size-5" />
+                        <span className="hidden xl:inline">Antrian</span>
                         {queueCount > 0 && (
                             <span
                                 data-testid="queue-count"
@@ -800,6 +868,11 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                                 className="absolute -top-2 -right-2 flex h-[22px] min-w-[22px] items-center justify-center rounded-full bg-blue-600 px-1.5 text-[13px] font-semibold leading-none text-white ring-2 ring-background"
                             >
                                 {queueCount > 99 ? '99+' : queueCount}
+                            </span>
+                        )}
+                        {cancelTotal > 0 && (
+                            <span className="absolute -right-1 -bottom-1 flex min-h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-background xl:hidden" title={`Pembatalan: ${cancelBadge?.pending ?? 0} menunggu, ${cancelBadge?.approved ?? 0} disetujui, ${cancelBadge?.rejected ?? 0} ditolak`}>
+                                {cancelTotal > 99 ? '99+' : cancelTotal}
                             </span>
                         )}
                         {cancelBadge?.approved > 0 && (
@@ -818,51 +891,121 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                             </span>
                         )}
                     </Button>
-                    <Button variant="outline" onClick={() => router.visit(route('pos.dashboard'))}>
-                        <LayoutDashboardIcon className="hidden size-5 xl:block" />
-                        <span>Dashboard<span className="hidden xl:inline"> Kasir</span></span>
-                    </Button>
-                    <Button className="bg-emerald-600 text-white hover:bg-emerald-700" data-sorot="tombol-stok-masuk" onClick={() => router.visit(route('pos.stok-masuk'))}>
-                        <PackagePlusIcon className="hidden size-5 xl:block" />
-                        Stok Masuk
-                    </Button>
-                    <Button className="bg-amber-500 text-amber-950 hover:bg-amber-600" onClick={() => router.visit(route('pos.closing-stock'))}>
-                        <ArchiveIcon className="hidden size-5 xl:block" />
-                        Closing Stock
-                    </Button>
-                    <Button className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => router.visit(route('pos.tutup-shift'))}>
-                        <DoorClosedIcon className="hidden size-5 xl:block" />
-                        Tutup Shift
-                    </Button>
+                    <div role="group" aria-label="Navigasi kasir" className="hidden items-center gap-1 xl:flex">
+                        <Button variant="outline" onClick={() => router.visit(route('pos.dashboard'))}>
+                            <LayoutDashboardIcon className="size-4" />
+                            Dashboard
+                        </Button>
+                        <Button className="bg-emerald-600 text-white hover:bg-emerald-700" data-sorot="tombol-stok-masuk" onClick={() => router.visit(route('pos.stok-masuk'))}>
+                            <PackagePlusIcon className="size-4" />
+                            Stok Masuk
+                        </Button>
+                    </div>
+                    <div role="group" aria-label="Stok dan shift" className="hidden items-center gap-1 xl:flex">
+                        <Button className="bg-amber-500 text-amber-950 hover:bg-amber-600" onClick={() => router.visit(route('pos.closing-stock'))}>
+                            <ArchiveIcon className="size-4" />
+                            Closing Stock
+                        </Button>
+                        <Button className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => router.visit(route('pos.tutup-shift'))}>
+                            <DoorClosedIcon className="size-4" />
+                            Tutup Shift
+                        </Button>
+                    </div>
+                    <div className="flex items-center gap-px xl:hidden">
+                        <MoreMenu
+                            label="Navigasi"
+                            icon={LayoutDashboardIcon}
+                            dataSorot="tombol-stok-masuk"
+                            items={[
+                                { label: 'Dashboard Kasir', icon: LayoutDashboardIcon, onSelect: () => router.visit(route('pos.dashboard')) },
+                                { label: 'Stok Masuk', icon: PackagePlusIcon, dataSorot: 'tombol-stok-masuk', onSelect: () => router.visit(route('pos.stok-masuk')) },
+                            ]}
+                        />
+                        <MoreMenu
+                            label="Stok / Shift"
+                            icon={ArchiveIcon}
+                            items={[
+                                { label: 'Closing Stock', icon: ArchiveIcon, onSelect: () => router.visit(route('pos.closing-stock')) },
+                                { label: 'Tutup Shift', icon: DoorClosedIcon, onSelect: () => router.visit(route('pos.tutup-shift')) },
+                            ]}
+                        />
+                    </div>
                     <MoreMenu
                         items={[
                             { label: 'Buka Laci Kas', icon: BanknoteIcon, onSelect: handleOpenDrawer },
                             { label: 'Pengaturan Printer', icon: SettingsIcon, onSelect: () => setPrinterOpen(true) },
-                            { label: 'Keluar', icon: LogOutIcon, danger: true, onSelect: () => router.post(route('pos.logout')) },
+                            changelogFabMenuItem,
+                            logoutMenuItem,
                         ]}
                     />
                 </div>
+                <div className="ml-1 shrink-0 sm:ml-2">
+                    <HeaderClock serverNow={serverNow} />
+                </div>
             </header>
-            <div className="flex flex-1 overflow-hidden">
-                <div className="flex flex-1 flex-col overflow-hidden">
-                    <div className="flex gap-2 p-3">
-                        {categories.map((c) => (
-                            <Button
-                                key={c.id}
-                                size="lg"
-                                variant={c.id === activeCategory ? 'default' : 'outline'}
-                                className="flex-1 text-base"
-                                onClick={() => setActiveCategory(c.id)}
+            <div className="flex min-h-0 flex-1 overflow-hidden max-md:flex-col">
+                <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                    <div className="flex h-24 shrink-0 flex-col gap-1 border-b border-border bg-background/95 px-3 py-1.5 backdrop-blur">
+                        <nav aria-label="Kategori menu" className="flex min-h-0 flex-1 items-center gap-1 overflow-x-auto">
+                            <button
+                                type="button"
+                                aria-pressed={activeCategory === 'all'}
+                                title="Semua kategori"
+                                onClick={() => setActiveCategory('all')}
+                                className={`sticky left-0 z-10 flex h-9 shrink-0 items-center gap-2 rounded-full border border-border px-3 text-left text-sm font-medium shadow-sm transition-colors ${activeCategory === 'all' ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground hover:bg-muted'}`}
                             >
-                                {c.name}
-                            </Button>
-                        ))}
+                                <LayoutGridIcon className="size-4 shrink-0" />
+                                <span>Semua kategori</span>
+                            </button>
+                            {categories.map((c) => {
+                                const { Icon } = categoryVisual(c.name);
+
+                                return (
+                                    <button
+                                        type="button"
+                                        key={c.id}
+                                        aria-pressed={c.id === activeCategory}
+                                        title={c.name}
+                                        onClick={() => setActiveCategory(c.id)}
+                                        className={`flex h-9 shrink-0 items-center gap-2 rounded-full border border-border px-3 text-sm font-medium transition-colors ${c.id === activeCategory ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground hover:bg-muted'}`}
+                                    >
+                                        <Icon className="size-4 shrink-0" />
+                                        <span>{c.name}</span>
+                                    </button>
+                                );
+                            })}
+                        </nav>
+                        <div className="flex h-9 shrink-0 items-center gap-2">
+                            <div className="relative min-w-0 flex-1">
+                                <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                                <Input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(event) => setSearchQuery(event.target.value)}
+                                    placeholder="Cari menu..."
+                                    aria-label="Cari menu"
+                                    className="h-9 pl-9 pr-10"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        aria-label="Hapus pencarian"
+                                        onClick={() => setSearchQuery('')}
+                                        className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    >
+                                        <XIcon className="size-4" />
+                                    </button>
+                                )}
+                            </div>
+                            <span className="shrink-0 text-xs text-muted-foreground">{activeProducts.length} menu</span>
+                        </div>
                     </div>
-                    <div className="grid flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 overflow-y-auto p-3 pt-0 pb-20">
+                    <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 overflow-y-auto p-3 pb-20">
                         {activeProducts.map((p) => {
                             const out = p.portions === 0;
                             const blocked = out && stockMode === 'block';
                             const low = !out && p.portions !== null && p.portions <= 5;
+                            const { Icon: CategoryIcon, className: categoryTint } = categoryVisual(p.categoryName);
 
                             return (
                                 <button
@@ -891,11 +1034,17 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                                 </button>
                             );
                         })}
+                        {activeProducts.length === 0 && (
+                            <div className="col-span-full flex min-h-40 flex-col items-center justify-center gap-1 text-center text-sm text-muted-foreground">
+                                <SearchIcon className="mb-1 size-5" />
+                                <p>{normalizedSearch ? 'Menu tidak ditemukan.' : 'Belum ada menu di kategori ini.'}</p>
+                            </div>
+                        )}
                     </div>
-                </div>
-                <div className="flex w-80 flex-shrink-0 flex-col border-l border-border bg-muted/30">
-                    <div className="p-4 font-semibold">Keranjang</div>
-                    <div className="flex-1 overflow-y-auto px-4">
+                </main>
+                <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-muted/30 md:w-80 md:border-l md:border-t-0 max-md:max-h-[45%]">
+                    <div className="flex h-24 shrink-0 items-center border-b border-border p-4 font-semibold">Keranjang</div>
+                    <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
                         {cart.length === 0 && (
                             <p className="text-sm text-muted-foreground">Belum ada item.</p>
                         )}
@@ -921,7 +1070,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                             </div>
                         ))}
                     </div>
-                    <div className="flex flex-col gap-3 border-t border-border p-4">
+                    <div className="sticky bottom-0 z-10 flex shrink-0 flex-col gap-3 border-t border-border bg-card p-4">
                         <div className="flex justify-between font-semibold">
                             <span>Total</span>
                             <span>{fmt(total)}</span>
@@ -948,7 +1097,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                             Bayar {fmt(total)}
                         </Button>
                     </div>
-                </div>
+                </aside>
             </div>
 
             {addConfirmProduct && (
@@ -969,6 +1118,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                     onSubmit={submitPayment}
                     errors={props.errors}
                     processing={processing}
+                    receiptFormat={receiptFormat}
                 />
             )}
 
@@ -976,13 +1126,14 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                 key={receipt?.invoiceNo ?? 'none'}
                 receipt={receipt}
                 outletName={outlet.name}
+                outletAddress={outlet.address}
                 printerDefault={printerDefault}
                 receiptFormat={receiptFormat}
                 onNewTransaction={() => router.reload({ only: ['flash'] })}
                 onOpenPrinterSettings={() => setPrinterOpen(true)}
             />
 
-            {printerOpen && <PrinterSettings open onClose={() => setPrinterOpen(false)} outletName={outlet.name} printerDefault={printerDefault} receiptFormat={receiptFormat} />}
+            {printerOpen && <PrinterSettings open onClose={() => setPrinterOpen(false)} outletName={outlet.name} outletAddress={outlet.address} printerDefault={printerDefault} receiptFormat={receiptFormat} />}
             <ChangelogFab />
         </div>
     );

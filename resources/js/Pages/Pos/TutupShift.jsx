@@ -6,6 +6,14 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { loadPrinterSettings, openCashDrawer, restoreUsbPrinter } from '@/lib/printer';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
@@ -18,6 +26,7 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
     const [fisik, setFisik] = useState('');
     const [processing, setProcessing] = useState(false);
     const [drawerBusy, setDrawerBusy] = useState(false);
+    const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
     const printerSettings = loadPrinterSettings(printerDefault);
 
     useEffect(() => {
@@ -40,7 +49,8 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
     const fisikNum = fisik === '' ? null : Number(fisik);
     const selisihPreview = fisikNum !== null ? fisikNum - shift.kasSistem : null;
 
-    function submit() {
+    function closeShift() {
+        setConfirmCloseOpen(false);
         setProcessing(true);
         router.post(
             route('pos.tutup-shift.store'),
@@ -210,7 +220,7 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
                                         {props.errors?.kas_fisik && <p className="text-sm text-destructive">{props.errors.kas_fisik}</p>}
                                         <Button
                                             disabled={fisikNum === null || !closingStockDone || processing}
-                                            onClick={submit}
+                                            onClick={() => setConfirmCloseOpen(true)}
                                         >
                                             <DoorClosedIcon className="size-4" />
                                             Konfirmasi Tutup Shift
@@ -222,6 +232,24 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
                     </>
                 )}
             </div>
+            <Dialog open={confirmCloseOpen} onOpenChange={setConfirmCloseOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Tutup shift sekarang?</DialogTitle>
+                        <DialogDescription>
+                            Kas fisik {fmt(fisikNum)} akan dicatat dan shift ini akan ditutup. Pastikan jumlah kas sudah benar.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button variant="outline" disabled={processing} onClick={() => setConfirmCloseOpen(false)}>
+                            Periksa Kembali
+                        </Button>
+                        <Button disabled={processing} onClick={closeShift}>
+                            Ya, Tutup Shift
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
             <ChangelogFab />
         </div>
     );

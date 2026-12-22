@@ -104,6 +104,44 @@ class AbsensiTest extends TestCase
         $this->assertStringContainsString('/foto?', (string) $log->photoUrl());
     }
 
+    public function test_pos_spv_can_check_in_with_photo_at_another_outlet(): void
+    {
+        $otherOutlet = Outlet::create([
+            'company_id' => $this->penjualan->id,
+            'name' => 'Outlet Sudirman 2',
+        ]);
+        $spv = User::create([
+            'name' => 'SPV Regional',
+            'username' => 'spv.regional',
+            'password' => 'secret',
+            'is_active' => true,
+        ]);
+        UserOutletRole::create([
+            'user_id' => $spv->id,
+            'outlet_id' => $otherOutlet->id,
+            'role' => 'spv_regional',
+            'is_active' => true,
+        ]);
+
+        $response = $this->withSession([
+            'pos_outlet_id' => $otherOutlet->id,
+            'pos_login.role' => 'spv',
+            'pos_login.spv_user_id' => $spv->id,
+            'pos_login.credential_verified_at' => now()->toIso8601String(),
+        ])->post('/pos/login/face', [
+            'photo' => UploadedFile::fake()->image('spv-checkin.png', 640, 480),
+        ]);
+
+        $response->assertRedirect(route('pos.spv.dashboard'));
+        $this->assertTrue(session('spv_session.active'));
+
+        $log = AttendanceLog::where('user_id', $spv->id)->firstOrFail();
+        $this->assertSame($otherOutlet->id, $log->outlet_id);
+        $this->assertSame('photo', $log->method);
+        $this->assertStringEndsWith('.jpg', (string) $log->photo_path);
+        Storage::disk('local')->assertExists($log->photo_path);
+    }
+
     public function test_staff_and_spv_can_check_in_with_photo(): void
     {
         $produksi = Company::create(['name' => 'PT Produksi', 'code' => 'PRODUKSI', 'type' => 'produksi']);
@@ -193,6 +231,25 @@ class AbsensiTest extends TestCase
             'verification_status' => 'menunggu',
         ]);
 
+        Document::create([
+            'disk' => 'public',
+            'path' => 'attendance/unrelated.jpg',
+            'original_name' => 'unrelated.jpg',
+            'visibility' => 'public',
+            'collection' => 'attendance',
+            'documentable_type' => $validLog->getMorphClass(),
+            'documentable_id' => $validLog->id,
+        ]);
+        Document::create([
+            'disk' => 'local',
+            'path' => 'attendance/checkin-1.jpg',
+            'original_name' => 'checkin-1.jpg',
+            'visibility' => 'private',
+            'collection' => 'attendance',
+            'documentable_type' => $validLog->getMorphClass(),
+            'documentable_id' => $validLog->id,
+        ]);
+
         $this->assertSame('2', AttendanceLogResource::getNavigationBadge());
 
         // Halaman Akun Pengguna tetap menampilkan user beserta foto wajahnya
@@ -203,6 +260,7 @@ class AbsensiTest extends TestCase
         // Admin memeriksa dan menandai Sesuai / Tidak Sesuai di menu Absensi
         Livewire::test(ListAttendanceLogs::class)
             ->assertCanSeeTableRecords([$validLog, $flaggedLog])
+            ->assertSee('attendance%2Fcheckin-1.jpg', false)
             ->callAction(TestAction::make('approve')->table($validLog))
             ->callAction(TestAction::make('flag')->table($flaggedLog), data: ['review_note' => 'Foto tidak menunjukkan wajah pegawai'])
             ->assertHasNoFormErrors();

@@ -92,6 +92,27 @@ class DocumentServiceTest extends TestCase
         Storage::disk('local')->assertExists($doc->path);
     }
 
+    public function test_upload_falls_back_to_uploaded_pathname_when_real_path_is_unavailable(): void
+    {
+        $image = UploadedFile::fake()->image('checkin.png');
+        $uploadedFile = new class($image->getPathname(), $image->getClientOriginalName(), $image->getClientMimeType(), UPLOAD_ERR_OK, true) extends UploadedFile
+        {
+            public function getRealPath(): string|false
+            {
+                return false;
+            }
+        };
+
+        $doc = app(DocumentService::class)->upload(
+            file: $uploadedFile,
+            directory: 'attendance',
+            disk: 'local',
+        );
+
+        $this->assertStringStartsWith('attendance/', $doc->path);
+        Storage::disk('local')->assertExists($doc->path);
+    }
+
     public function test_upload_to_public_server_disk_generates_public_url(): void
     {
         $service = app(DocumentService::class);
@@ -163,6 +184,8 @@ class DocumentServiceTest extends TestCase
 
         $failing = $this->createMock(UploadedFile::class);
         $failing->method('getClientOriginalName')->willReturn('fail.pdf');
+        $failing->method('getRealPath')->willReturn(__FILE__);
+        $failing->method('getPathname')->willReturn(__FILE__);
         $failing->method('store')->willThrowException(new RuntimeException('Disk full'));
 
         try {

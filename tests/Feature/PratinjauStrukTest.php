@@ -25,7 +25,7 @@ class PratinjauStrukTest extends TestCase
         parent::setUp();
         $this->assertStringEndsWith('_test', config('database.connections.mysql.database'));
         $company = Company::create(['name' => 'PT Penjualan', 'code' => 'PENJUALAN', 'type' => 'penjualan']);
-        $outlet = Outlet::create(['company_id' => $company->id, 'name' => 'Caturtunggal']);
+        $outlet = Outlet::create(['company_id' => $company->id, 'name' => 'Caturtunggal', 'address' => 'Jl. Kaliurang No. 1']);
         $this->kasir = User::create(['name' => 'Kasir', 'username' => 'kasir', 'password' => 'secret']);
         UserOutletRole::create(['user_id' => $this->kasir->id, 'outlet_id' => $outlet->id, 'role' => 'kasir', 'is_active' => true]);
         DeviceProvisioning::create(['outlet_id' => $outlet->id, 'device_token' => 'tok', 'provisioned_by' => $this->kasir->id, 'provisioned_at' => now(), 'status' => 'aktif']);
@@ -40,6 +40,13 @@ class PratinjauStrukTest extends TestCase
     {
         $this->assertSame('preview', config('pos.printer_default'));
         $this->assertSame('preview', $this->printerDefault());
+    }
+
+    public function test_pos_page_provides_outlet_address_for_receipt_printing(): void
+    {
+        $props = $this->actingAs($this->kasir)->get('/pos?device_token=tok')->viewData('page')['props'];
+
+        $this->assertSame('Jl. Kaliurang No. 1', $props['outlet']['address']);
     }
 
     public function test_real_printer_modes_can_be_set_for_go_live(): void
