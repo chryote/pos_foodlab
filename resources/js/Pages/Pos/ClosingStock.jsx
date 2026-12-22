@@ -3,6 +3,14 @@ import { router, usePage } from '@inertiajs/react';
 import { ArrowLeftIcon, SearchIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import { GroupHeading, groupItems } from '@/lib/groups';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
@@ -111,6 +119,7 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
     const [query, setQuery] = useState('');
     const [onlyEmpty, setOnlyEmpty] = useState(false);
     const [activeInputId, setActiveInputId] = useState(null);
+    const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
 
     const isFilled = (id) => values[id] !== undefined && values[id] !== '';
     const filledCount = ingredients.filter((i) => isFilled(i.id)).length;
@@ -133,7 +142,8 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
         setActiveInputId((activeId) => (activeId === id ? null : activeId));
     }
 
-    function submit() {
+    function save() {
+        setConfirmSaveOpen(false);
         setProcessing(true);
         router.post(
             route('pos.closing-stock.store'),
@@ -246,13 +256,31 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
                             <span className="text-sm text-muted-foreground">
                                 {allFilled ? 'Semua bahan sudah dihitung.' : `${ingredients.length - filledCount} bahan belum diisi.`}
                             </span>
-                            <Button size="lg" disabled={!allFilled || !hasOpenShift || processing} onClick={submit}>
+                            <Button size="lg" disabled={!allFilled || !hasOpenShift || processing} onClick={() => setConfirmSaveOpen(true)}>
                                 Simpan Closing Stock
                             </Button>
                         </div>
                     </div>
                 </>
             )}
+            <Dialog open={confirmSaveOpen} onOpenChange={setConfirmSaveOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Simpan Closing Stock?</DialogTitle>
+                        <DialogDescription>
+                            Stok riil akan disimpan untuk shift ini. Pastikan semua jumlah sudah benar sebelum melanjutkan.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button variant="outline" disabled={processing} onClick={() => setConfirmSaveOpen(false)}>
+                            Periksa Kembali
+                        </Button>
+                        <Button disabled={processing} onClick={save}>
+                            Ya, Simpan Closing Stock
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
             <ChangelogFab lifted />
         </div>
     );

@@ -21,12 +21,12 @@ import {
     TicketIcon,
     SettingsIcon,
     EllipsisIcon,
+    EyeIcon,
+    EyeOffIcon,
     UserIcon,
     SearchIcon,
     XIcon,
     LayoutGridIcon,
-    PanelLeftCloseIcon,
-    PanelLeftOpenIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -43,7 +43,10 @@ import HeaderClock from '@/components/Pos/HeaderClock';
 import PrinterSettings from '@/components/Pos/PrinterSettings';
 import StrukPaper from '@/components/Pos/StrukPaper';
 import { loadPrinterSettings, openCashDrawer, printReceipt, restoreUsbPrinter } from '@/lib/printer';
-import ChangelogFab from '@/components/Pos/ChangelogFab';
+import ChangelogFab, {
+    CHANGELOG_FAB_VISIBILITY_KEY,
+    updateChangelogFabVisibility,
+} from '@/components/Pos/ChangelogFab';
 
 function fmt(n) {
     return 'Rp' + Math.round(n).toLocaleString('id-ID');
@@ -589,7 +592,7 @@ function MoreMenu({ items, label = 'Lainnya', icon: MenuIcon = EllipsisIcon, dat
             <Button
                 variant="outline"
                 size="icon-xs"
-                className={`size-8 sm:size-9 ${label === 'Lainnya' ? '' : 'lg:h-11 lg:w-auto lg:gap-2 lg:px-3'}`}
+                className="sm:size-11"
                 aria-label={label}
                 title={label}
                 data-sorot={dataSorot ?? (label === 'Lainnya' ? 'menu-lainnya' : undefined)}
@@ -598,7 +601,6 @@ function MoreMenu({ items, label = 'Lainnya', icon: MenuIcon = EllipsisIcon, dat
                 onClick={() => setOpen((o) => !o)}
             >
                 <MenuIcon className="size-4 sm:size-5" />
-                {label !== 'Lainnya' && <span className="hidden lg:inline">{label}</span>}
             </Button>
             {open && (
                 <div role="menu" className="absolute right-0 top-full z-40 mt-2 w-64 rounded-xl border border-border bg-card p-1.5 shadow-lg">
@@ -629,8 +631,8 @@ function MoreMenu({ items, label = 'Lainnya', icon: MenuIcon = EllipsisIcon, dat
 export default function Transaksi({ outlet, kasir, shift, categories, weather, cancelBadge, queueCount = 0, serverNow, stockMode = 'block', printerDefault = 'preview' }) {
     const { props } = usePage();
     const [activeCategory, setActiveCategory] = useState('all');
-    const [categorySidebarOpen, setCategorySidebarOpen] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
+    const [changelogFabVisible, setChangelogFabVisible] = useState(true);
     const [cart, setCart] = useState([]);
     const [addConfirmProduct, setAddConfirmProduct] = useState(null);
     const [paymentOpen, setPaymentOpen] = useState(false);
@@ -642,6 +644,10 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     // Pulihkan izin printer USB yang sebelumnya sudah dipilih di perangkat ini.
     useEffect(() => {
         restoreUsbPrinter();
+    }, []);
+
+    useEffect(() => {
+        setChangelogFabVisible(localStorage.getItem(CHANGELOG_FAB_VISIBILITY_KEY) !== '0');
     }, []);
 
     async function handleOpenDrawer() {
@@ -778,6 +784,15 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         danger: true,
         onSelect: () => router.post(route('pos.logout')),
     };
+    const changelogFabMenuItem = {
+        label: changelogFabVisible ? 'Sembunyikan Yang Baru' : 'Tampilkan Yang Baru',
+        icon: changelogFabVisible ? EyeOffIcon : EyeIcon,
+        onSelect: () => {
+            const nextVisible = !changelogFabVisible;
+            updateChangelogFabVisibility(nextVisible);
+            setChangelogFabVisible(nextVisible);
+        },
+    };
 
     if (!shift) {
         return (
@@ -820,18 +835,18 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                     <Button
                         variant={weather === 'hujan' ? 'default' : 'outline'}
                         size="icon-xs"
-                        className={`size-8 sm:size-9 ${weather === 'hujan' ? 'bg-sky-600 text-white hover:bg-sky-700' : ''}`}
+                        className={`sm:size-11 ${weather === 'hujan' ? 'bg-sky-600 text-white hover:bg-sky-700' : ''}`}
                         aria-label={weather === 'hujan' ? 'Cuaca hujan' : 'Cuaca normal'}
                         title={weather === 'hujan' ? 'Hujan' : 'Normal'}
                         data-sorot="tombol-cuaca"
                         onClick={() => router.visit(route('pos.cuaca'))}
                     >
-                        {weather === 'hujan' ? <CloudRainIcon className="size-5" /> : <SunIcon className="size-5" />}
+                        {weather === 'hujan' ? <CloudRainIcon className="size-4 sm:size-5" /> : <SunIcon className="size-4 sm:size-5" />}
                     </Button>
                     <Button
                         variant="outline"
                         size="icon-xs"
-                        className="relative size-8 sm:size-9 lg:h-11 lg:w-auto lg:gap-2 lg:px-3"
+                        className="relative sm:size-11 xl:h-11 xl:w-auto xl:gap-2 xl:px-3"
                         aria-label={`Antrian: ${queueCount}; pembatalan menunggu ${cancelBadge?.pending ?? 0}, disetujui ${cancelBadge?.approved ?? 0}, ditolak ${cancelBadge?.rejected ?? 0}`}
                         title="Antrian"
                         data-sorot="tombol-antrian"
@@ -913,6 +928,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                         items={[
                             { label: 'Buka Laci Kas', icon: BanknoteIcon, onSelect: handleOpenDrawer },
                             { label: 'Pengaturan Printer', icon: SettingsIcon, onSelect: () => setPrinterOpen(true) },
+                            changelogFabMenuItem,
                             logoutMenuItem,
                         ]}
                     />
@@ -922,73 +938,61 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                 </div>
             </header>
             <div className="flex min-h-0 flex-1 overflow-hidden max-md:flex-col">
-                <aside className={`flex min-h-0 shrink-0 flex-col border-r border-border bg-muted/20 transition-[width] duration-200 max-md:h-14 max-md:w-full max-md:flex-row max-md:border-r-0 max-md:border-b ${categorySidebarOpen ? 'w-48 sm:w-56' : 'w-14'}`}>
-                    <div className="flex shrink-0 items-center gap-2 border-b border-border p-2 max-md:border-b-0 max-md:border-r">
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            aria-label={categorySidebarOpen ? 'Ciutkan kategori' : 'Lebarkan kategori'}
-                            title={categorySidebarOpen ? 'Ciutkan kategori' : 'Lebarkan kategori'}
-                            onClick={() => setCategorySidebarOpen((open) => !open)}
-                        >
-                            {categorySidebarOpen ? <PanelLeftCloseIcon className="size-4" /> : <PanelLeftOpenIcon className="size-4" />}
-                        </Button>
-                        {categorySidebarOpen && <span className="truncate text-sm font-semibold">Kategori</span>}
-                    </div>
-                    <nav aria-label="Kategori menu" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-2 max-md:flex-row max-md:overflow-x-auto max-md:overflow-y-hidden">
-                        <button
-                            type="button"
-                            aria-pressed={activeCategory === 'all'}
-                            title="Semua kategori"
-                            onClick={() => setActiveCategory('all')}
-                            className={`flex min-h-11 shrink-0 items-center gap-3 rounded-lg px-3 text-left text-sm font-medium transition-colors max-md:min-h-10 max-md:w-auto ${categorySidebarOpen ? 'w-full' : 'w-full justify-center'} ${activeCategory === 'all' ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted'}`}
-                        >
-                            <LayoutGridIcon className="size-5 shrink-0" />
-                            {categorySidebarOpen && <span className="truncate">Semua kategori</span>}
-                        </button>
-                        {categories.map((c) => {
-                            const { Icon } = categoryVisual(c.name);
-
-                            return (
-                                <button
-                                    type="button"
-                                    key={c.id}
-                                    aria-pressed={c.id === activeCategory}
-                                    title={c.name}
-                                    onClick={() => setActiveCategory(c.id)}
-                                    className={`flex min-h-11 shrink-0 items-center gap-3 rounded-lg px-3 text-left text-sm font-medium transition-colors max-md:min-h-10 max-md:w-auto ${categorySidebarOpen ? 'w-full' : 'w-full justify-center'} ${c.id === activeCategory ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-muted'}`}
-                                >
-                                    <Icon className="size-5 shrink-0" />
-                                    {categorySidebarOpen && <span className="truncate">{c.name}</span>}
-                                </button>
-                            );
-                        })}
-                    </nav>
-                </aside>
                 <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                    <div className="sticky top-0 z-20 flex shrink-0 items-center gap-2 border-b border-border bg-background/95 p-3 backdrop-blur">
-                        <div className="relative min-w-0 flex-1">
-                            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-                            <Input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(event) => setSearchQuery(event.target.value)}
-                                placeholder="Cari menu..."
-                                aria-label="Cari menu"
-                                className="h-11 pl-9 pr-10"
-                            />
-                            {searchQuery && (
-                                <button
-                                    type="button"
-                                    aria-label="Hapus pencarian"
-                                    onClick={() => setSearchQuery('')}
-                                    className="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                                >
-                                    <XIcon className="size-4" />
-                                </button>
-                            )}
+                    <div className="flex h-24 shrink-0 flex-col gap-1 border-b border-border bg-background/95 px-3 py-1.5 backdrop-blur">
+                        <nav aria-label="Kategori menu" className="flex min-h-0 flex-1 items-center gap-1 overflow-x-auto">
+                            <button
+                                type="button"
+                                aria-pressed={activeCategory === 'all'}
+                                title="Semua kategori"
+                                onClick={() => setActiveCategory('all')}
+                                className={`sticky left-0 z-10 flex h-9 shrink-0 items-center gap-2 rounded-full border border-border px-3 text-left text-sm font-medium shadow-sm transition-colors ${activeCategory === 'all' ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground hover:bg-muted'}`}
+                            >
+                                <LayoutGridIcon className="size-4 shrink-0" />
+                                <span>Semua kategori</span>
+                            </button>
+                            {categories.map((c) => {
+                                const { Icon } = categoryVisual(c.name);
+
+                                return (
+                                    <button
+                                        type="button"
+                                        key={c.id}
+                                        aria-pressed={c.id === activeCategory}
+                                        title={c.name}
+                                        onClick={() => setActiveCategory(c.id)}
+                                        className={`flex h-9 shrink-0 items-center gap-2 rounded-full border border-border px-3 text-sm font-medium transition-colors ${c.id === activeCategory ? 'bg-primary text-primary-foreground' : 'bg-background text-foreground hover:bg-muted'}`}
+                                    >
+                                        <Icon className="size-4 shrink-0" />
+                                        <span>{c.name}</span>
+                                    </button>
+                                );
+                            })}
+                        </nav>
+                        <div className="flex h-9 shrink-0 items-center gap-2">
+                            <div className="relative min-w-0 flex-1">
+                                <SearchIcon className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                                <Input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(event) => setSearchQuery(event.target.value)}
+                                    placeholder="Cari menu..."
+                                    aria-label="Cari menu"
+                                    className="h-9 pl-9 pr-10"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        aria-label="Hapus pencarian"
+                                        onClick={() => setSearchQuery('')}
+                                        className="absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    >
+                                        <XIcon className="size-4" />
+                                    </button>
+                                )}
+                            </div>
+                            <span className="shrink-0 text-xs text-muted-foreground">{activeProducts.length} menu</span>
                         </div>
-                        <span className="shrink-0 text-xs text-muted-foreground">{activeProducts.length} menu</span>
                     </div>
                     <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 overflow-y-auto p-3 pb-20">
                         {activeProducts.map((p) => {
@@ -1033,7 +1037,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                     </div>
                 </main>
                 <aside className="flex min-h-0 w-full shrink-0 flex-col border-t border-border bg-muted/30 md:w-80 md:border-l md:border-t-0 max-md:max-h-[45%]">
-                    <div className="shrink-0 border-b border-border p-4 font-semibold">Keranjang</div>
+                    <div className="flex h-24 shrink-0 items-center border-b border-border p-4 font-semibold">Keranjang</div>
                     <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
                         {cart.length === 0 && (
                             <p className="text-sm text-muted-foreground">Belum ada item.</p>

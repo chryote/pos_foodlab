@@ -145,19 +145,24 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
 
     return (
         <div className="flex min-h-screen flex-col bg-background">
-            <header className="flex items-center justify-between border-b border-border bg-card px-6 py-4">
-                <div>
-                    <div className="font-semibold">{outlet.name}</div>
+            <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-3 py-3 sm:px-6 sm:py-4">
+                <div className="min-w-0">
+                    <div className="truncate font-semibold">{outlet.name}</div>
                     <div className="text-sm text-muted-foreground">Antrian Pesanan</div>
                 </div>
-                <div className="flex gap-2">
+                <div className="ml-auto flex shrink-0 gap-2">
                     <Button variant="outline" onClick={() => window.open(route('pos.tv-board', { outlet: outlet.id }), '_blank')}>
                         <TvIcon className="size-4" />
                         Tampilan Layar TV
                     </Button>
-                    <Button variant="outline" onClick={() => router.visit(route('pos.home'))}>
+                    <Button
+                        variant="outline"
+                        aria-label="Kembali ke Transaksi"
+                        title="Kembali ke Transaksi"
+                        onClick={() => router.visit(route('pos.home'))}
+                    >
                         <ArrowLeftIcon className="size-4" />
-                        Kembali ke Transaksi
+                        <span className="hidden sm:inline">Kembali ke Transaksi</span>
                     </Button>
                 </div>
             </header>
