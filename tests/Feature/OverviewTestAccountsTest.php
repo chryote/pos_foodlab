@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
- * 6 outlet demo dalam 2 wilayah: halaman Ringkasan Modul `/` menampilkan Wilayah 1 (wajah sungguhan) dan — hanya saat bypass
+ * 6 outlet demo dalam 2 wilayah: halaman Ringkasan Modul `/preview` menampilkan Wilayah 1 (wajah sungguhan) dan — hanya saat bypass
  * review menyala dan bukan production — Wilayah 2 (mode demo tanpa wajah). Penataan outlet/akun lewat `DemoOutlets::ensure()`.
  */
 class OverviewTestAccountsTest extends TestCase
@@ -106,7 +106,7 @@ class OverviewTestAccountsTest extends TestCase
         DemoOutlets::ensure();
         config(['review.demo_face_bypass' => true]);
 
-        $this->get('/')
+        $this->get('/preview')
             ->assertOk()
             ->assertSee('Wilayah 1 — Kec. Gondokusuman')
             ->assertSee('Wilayah 2 — Kec. Depok (Sleman)')
@@ -127,7 +127,7 @@ class OverviewTestAccountsTest extends TestCase
         $outlet = Outlet::where('name', 'Caturtunggal')->first();
 
         $shown = function () use ($outlet): string {
-            $this->get('/')->assertOk();
+            $this->get('/preview')->assertOk();
 
             return Cache::get('erp-overview.kasir-credential.'.$outlet->id.'.'.now()->toDateString())['password'];
         };
@@ -152,12 +152,12 @@ class OverviewTestAccountsTest extends TestCase
     {
         DemoOutlets::ensure();
 
-        $this->get('/')->assertOk()->assertSeeInOrder([
+        $this->get('/preview')->assertOk()->assertSeeInOrder([
             'Holding', 'Manajer Holding / Owner', 'Admin Pusat',
             'Perusahaan Afiliasi', 'SPV Produksi', 'SPV Packing', 'SPV Pengiriman',
             'Wilayah 1',
         ], false);
-        $this->get('/')->assertDontSee('Login langsung')->assertDontSee('Pimpinan');
+        $this->get('/preview')->assertDontSee('Login langsung')->assertDontSee('Pimpinan');
     }
 
     public function test_every_module_card_is_collapsible_and_starts_closed_with_open_close_all_buttons(): void
@@ -165,7 +165,7 @@ class OverviewTestAccountsTest extends TestCase
         DemoOutlets::ensure();
         config(['review.demo_face_bypass' => true]);
 
-        $html = $this->get('/')->assertOk()->getContent();
+        $html = $this->get('/preview')->assertOk()->getContent();
 
         preg_match_all('/<details [^>]*data-module[^>]*>/', $html, $cards);
         $this->assertGreaterThanOrEqual(12, count($cards[0]));                         // 5 pusat + 2 SPV Regional + 6 kasir = 13
@@ -184,10 +184,10 @@ class OverviewTestAccountsTest extends TestCase
         DemoOutlets::ensure();
 
         config(['review.demo_face_bypass' => false]);
-        $this->get('/')->assertOk()->assertSee('Wilayah 1')->assertDontSee('Wilayah 2')->assertDontSee('tes.spv')->assertDontSee('Caturtunggal');
+        $this->get('/preview')->assertOk()->assertSee('Wilayah 1')->assertDontSee('Wilayah 2')->assertDontSee('tes.spv')->assertDontSee('Caturtunggal');
 
         config(['review.demo_face_bypass' => true]);
         $this->app['env'] = 'production';
-        $this->get('/')->assertOk()->assertDontSee('Wilayah 2')->assertDontSee('tes.spv');
+        $this->get('/preview')->assertOk()->assertDontSee('Wilayah 2')->assertDontSee('tes.spv');
     }
 }
