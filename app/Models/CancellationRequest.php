@@ -5,13 +5,19 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['order_id', 'requested_by', 'status', 'approved_by', 'requested_at', 'resolved_at', 'acknowledged_at'])]
+#[Fillable(['order_id', 'requested_by', 'note', 'status', 'approved_by', 'decision_note', 'requested_at', 'resolved_at', 'acknowledged_at'])]
 class CancellationRequest extends Model
 {
     public $timestamps = false;
 
+    public const STATUSES = [
+        'menunggu' => 'Menunggu',
+        'disetujui' => 'Disetujui',
+        'ditolak' => 'Ditolak',
+    ];
+
     /**
-     * Lencana di layar kasir: permintaan yang masih menunggu (kuning) dan keputusan SPV yang belum dilihat kasir —
+     * Lencana di layar kasir: permintaan yang masih menunggu (kuning) dan keputusan Admin yang belum dilihat kasir —
      * disetujui (hijau) atau ditolak. Hanya permintaan hari ini di outlet ini.
      *
      * @return array{pending:int, approved:int, rejected:int}

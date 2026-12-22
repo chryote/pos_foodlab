@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Models\UserCompanyRole;
 use App\Models\UserOutletRole;
 use App\Services\ActivityLogger;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -274,8 +275,8 @@ class UserAdministrationService
         }
     }
 
-    /** Outlet yang tidak punya SPV Regional aktif — pengajuan PO/retur/pembatalannya tidak ada yang menyetujui. */
-    public static function outletsWithoutRegional(): \Illuminate\Support\Collection
+    /** Outlet yang tidak punya SPV Regional aktif — pengajuan PO/returnya tidak ada yang menyetujui. */
+    public static function outletsWithoutRegional(): Collection
     {
         return Outlet::orderBy('name')->get()->filter(fn ($o) => ! UserOutletRole::where('outlet_id', $o->id)->where('role', 'spv_regional')->where('is_active', true)
             ->whereHas('user', fn ($q) => $q->where('is_active', true))->exists())->values();

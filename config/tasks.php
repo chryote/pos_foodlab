@@ -22,6 +22,7 @@ return [
         'ship_deliver' => 48,
         'return_pickup' => 48,
         'invoice_approval' => 24,
+        'cancellation_approval' => 24,
         'claim_open' => 168,
         'claim_pt_packing' => 168,
         'claim_pt_pengiriman' => 168,

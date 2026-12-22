@@ -168,7 +168,6 @@ export default function SpvDashboard({ outlet }) {
     const { props } = usePage();
     const panel = props.spv?.panel ?? {
         shift: null,
-        pendingCancellations: [],
         pendingPurchaseOrders: [],
         pendingReturnRequests: [],
         closedShiftsAwaitingHandover: [],
@@ -219,43 +218,6 @@ export default function SpvDashboard({ outlet }) {
                             <p className="text-sm text-muted-foreground">Tidak ada shift yang sedang berjalan.</p>
                         )}
 
-                    </CardContent>
-                </Card>
-
-                <Card>
-                    <CardContent className="flex flex-col gap-2 pt-4">
-                        <div className="text-base font-semibold">Permintaan Pembatalan Menunggu</div>
-                        {panel.pendingCancellations.length === 0 && (
-                            <p className="text-sm text-muted-foreground">Tidak ada permintaan menunggu.</p>
-                        )}
-                        {panel.pendingCancellations.map((cr) => (
-                            <div
-                                key={cr.id}
-                                className="flex items-center justify-between rounded-lg border border-border bg-card p-3"
-                            >
-                                <div className="text-sm">
-                                    <div className="font-semibold">#{String(cr.queueNo).padStart(3, '0')}</div>
-                                    <div className="text-[13px] text-muted-foreground">
-                                        {fmt(cr.total)} &middot; diajukan {cr.requestedBy}
-                                    </div>
-                                </div>
-                                <div className="flex gap-2">
-                                    <Button
-                                        size="sm"
-                                        onClick={() => router.post(route('pos.antrian.cancellation.approve', cr.id))}
-                                    >
-                                        Setujui
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        onClick={() => router.post(route('pos.antrian.cancellation.reject', cr.id))}
-                                    >
-                                        Tolak
-                                    </Button>
-                                </div>
-                            </div>
-                        ))}
                     </CardContent>
                 </Card>
 

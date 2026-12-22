@@ -381,7 +381,7 @@ function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit
     );
 }
 
-function ReceiptDialog({ receipt, outletName, printerDefault, onNewTransaction, onOpenPrinterSettings }) {
+function ReceiptDialog({ receipt, outletName, printerDefault, receiptFormat, onNewTransaction, onOpenPrinterSettings }) {
     const [printed, setPrinted] = useState(false);
     const [printing, setPrinting] = useState(false);
     const [printError, setPrintError] = useState(null);
@@ -398,7 +398,7 @@ function ReceiptDialog({ receipt, outletName, printerDefault, onNewTransaction, 
         setPrinting(true);
         setPrintError(null);
         try {
-            await printReceipt(receipt, outletName, settings);
+            await printReceipt(receipt, outletName, settings, receiptFormat);
             setPrinted(true);
             toast.success('Struk dicetak.');
         } catch (e) {
@@ -547,7 +547,7 @@ function ReceiptDialog({ receipt, outletName, printerDefault, onNewTransaction, 
                     <DialogTitle>Pratinjau Struk</DialogTitle>
                     <DialogDescription>Seperti inilah struk yang akan tercetak di printer thermal {settings.width} mm.</DialogDescription>
                 </DialogHeader>
-                <StrukPaper receipt={receipt} outletName={outletName} width={settings.width} />
+                <StrukPaper receipt={receipt} outletName={outletName} width={settings.width} format={receiptFormat} />
                 <DialogFooter>
                     <Button onClick={() => setShowPreview(false)}>Tutup</Button>
                 </DialogFooter>
@@ -609,7 +609,7 @@ function MoreMenu({ items }) {
     );
 }
 
-export default function Transaksi({ outlet, kasir, shift, categories, weather, cancelBadge, queueCount = 0, serverNow, stockMode = 'block', printerDefault = 'preview' }) {
+export default function Transaksi({ outlet, kasir, shift, categories, weather, cancelBadge, queueCount = 0, serverNow, stockMode = 'block', printerDefault = 'preview', receiptFormat = null }) {
     const { props } = usePage();
     const [activeCategory, setActiveCategory] = useState(categories[0]?.id);
     const [cart, setCart] = useState([]);
@@ -641,7 +641,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         }
     }
 
-    // Keputusan SPV atas permintaan pembatalan dan jumlah antrian (dari perangkat lain di outlet yang sama) datang
+    // Keputusan Admin atas permintaan pembatalan dan jumlah antrian (dari perangkat lain di outlet yang sama) datang
     // kapan saja: perbarui lencana tombol Antrian secara berkala.
     useEffect(() => {
         const t = setInterval(() => router.reload({ only: ['cancelBadge', 'queueCount'] }), 10000);
@@ -803,17 +803,17 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                             </span>
                         )}
                         {cancelBadge?.approved > 0 && (
-                            <span className="ml-1 rounded-full bg-green-600 px-2 text-[13px] font-semibold text-white" title="Pembatalan disetujui SPV">
+                            <span className="ml-1 rounded-full bg-green-600 px-2 text-[13px] font-semibold text-white" title="Pembatalan disetujui Admin">
                                 {cancelBadge.approved}
                             </span>
                         )}
                         {cancelBadge?.rejected > 0 && (
-                            <span className="ml-1 rounded-full bg-gray-500 px-2 text-[13px] font-semibold text-white" title="Pembatalan ditolak SPV">
+                            <span className="ml-1 rounded-full bg-gray-500 px-2 text-[13px] font-semibold text-white" title="Pembatalan ditolak Admin">
                                 {cancelBadge.rejected}
                             </span>
                         )}
                         {cancelBadge?.pending > 0 && (
-                            <span className="ml-1 rounded-full bg-amber-500 px-2 text-[13px] font-semibold text-white" title="Menunggu keputusan SPV">
+                            <span className="ml-1 rounded-full bg-amber-500 px-2 text-[13px] font-semibold text-white" title="Menunggu keputusan Admin">
                                 {cancelBadge.pending}
                             </span>
                         )}
@@ -977,11 +977,12 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                 receipt={receipt}
                 outletName={outlet.name}
                 printerDefault={printerDefault}
+                receiptFormat={receiptFormat}
                 onNewTransaction={() => router.reload({ only: ['flash'] })}
                 onOpenPrinterSettings={() => setPrinterOpen(true)}
             />
 
-            {printerOpen && <PrinterSettings open onClose={() => setPrinterOpen(false)} outletName={outlet.name} printerDefault={printerDefault} />}
+            {printerOpen && <PrinterSettings open onClose={() => setPrinterOpen(false)} outletName={outlet.name} printerDefault={printerDefault} receiptFormat={receiptFormat} />}
             <ChangelogFab />
         </div>
     );

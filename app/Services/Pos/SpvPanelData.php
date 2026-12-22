@@ -3,7 +3,6 @@
 namespace App\Services\Pos;
 
 use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
-use App\Models\CancellationRequest;
 use App\Models\CashHandover;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
@@ -25,18 +24,6 @@ class SpvPanelData
             ->where('status', 'berjalan')
             ->latest('id')
             ->first();
-
-        $pendingCancellations = CancellationRequest::where('status', 'menunggu')
-            ->whereHas('order', fn ($q) => $q->where('outlet_id', $outlet->id))
-            ->with(['order', 'requestedBy'])
-            ->get()
-            ->map(fn ($cr) => [
-                'id' => $cr->id,
-                'queueNo' => $cr->order->queue_no,
-                'total' => (float) $cr->order->total,
-                'requestedBy' => $cr->requestedBy->name,
-                'requestedAt' => $cr->requested_at->toIso8601String(),
-            ]);
 
         $pendingPurchaseOrders = PurchaseOrder::where('outlet_id', $outlet->id)
             ->where('status', 'menunggu_approval_spv')
@@ -136,7 +123,6 @@ class SpvPanelData
 
         return [
             'shift' => $shift ? $this->shiftSummary($shift) : null,
-            'pendingCancellations' => $pendingCancellations,
             'pendingPurchaseOrders' => $pendingPurchaseOrders,
             'pendingReturnRequests' => $pendingReturnRequests,
             'closedShiftsAwaitingHandover' => $closedShiftsAwaitingHandover,

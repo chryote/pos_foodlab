@@ -105,14 +105,20 @@ function wrap(text, cols) {
 }
 
 /** Isi struk sebagai baris teks terstruktur; dipakai ESC/POS dan tampilan cetak peramban agar isinya selalu sama. */
-export function receiptLines(receipt, outletName, cols) {
+export function receiptLines(receipt, outletName, cols, format = null) {
     const date = new Date(receipt.createdAt);
     const rows = [];
     const add = (text = '', opts = {}) => rows.push({ text, ...opts });
     const rule = '-'.repeat(cols);
+    const subtitle = format?.headerSubtitle ?? 'Kopi Booth';
+    const footerLines = Array.isArray(format?.footerLines) && format.footerLines.length > 0
+        ? format.footerLines
+        : ['Terima kasih!', 'Selamat menikmati'];
 
     add(outletName, { align: 'center', bold: true, big: true });
-    add('Kopi Booth', { align: 'center' });
+    if (subtitle) {
+        add(subtitle, { align: 'center' });
+    }
     add(rule);
     add(`${date.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })} ${date.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}`);
     add(`Invoice: ${receipt.invoiceNo}`);
@@ -137,8 +143,9 @@ export function receiptLines(receipt, outletName, cols) {
         add(pad('Kembalian', rupiah(receipt.kembalian), cols));
     }
     add(rule);
-    add('Terima kasih!', { align: 'center' });
-    add('Selamat menikmati', { align: 'center' });
+    for (const line of footerLines) {
+        for (const w of wrap(line, cols)) add(w, { align: 'center' });
+    }
 
     return rows;
 }
@@ -148,16 +155,93 @@ export function buildCashDrawerKick(pin = 0) {
     return new Uint8Array([ESC, 0x70, pin === 1 ? 1 : 0, 0x19, 0xfa]);
 }
 
+/** Konversi gambar URL menjadi byte raster ESC/POS (`GS v 0`). Mengembalikan array kosong bila gagal dimuat. */
+async function imageToEscPosRaster(url, maxWidthPx, maxHeightPx) {
+    if (!url || typeof document === 'undefined' || typeof Image === 'undefined') return [];
+
+    try {
+        const img = await new Promise((resolve, reject) => {
+            const el = new Image();
+            el.crossOrigin = 'anonymous';
+            const timer = setTimeout(() => reject(new Error('timeout')), 4000);
+            el.onload = () => {
+                clearTimeout(timer);
+                resolve(el);
+            };
+            el.onerror = () => {
+                clearTimeout(timer);
+                reject(new Error('load failed'));
+            };
+            el.src = url;
+        });
+
+        const srcW = img.naturalWidth || img.width;
+        const srcH = img.naturalHeight || img.height;
+        if (!srcW || !srcH) return [];
+
+        const scale = Math.min(1, maxWidthPx / srcW, maxHeightPx / srcH);
+        const w = Math.max(8, Math.floor((srcW * scale) / 8) * 8);
+        const h = Math.max(1, Math.round(srcH * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return [];
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+
+        const pixels = ctx.getImageData(0, 0, w, h).data;
+        const widthBytes = w / 8;
+        const out = [
+            ESC, 0x61, 1, // rata tengah
+            GS, 0x76, 0x30, 0,
+            widthBytes & 0xff,
+            (widthBytes >> 8) & 0xff,
+            h & 0xff,
+            (h >> 8) & 0xff,
+        ];
+
+        for (let y = 0; y < h; y++) {
+            for (let bx = 0; bx < widthBytes; bx++) {
+                let byte = 0;
+                for (let bit = 0; bit < 8; bit++) {
+                    const x = bx * 8 + bit;
+                    const idx = (y * w + x) * 4;
+                    const lum = 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
+                    if (lum < 160) {
+                        byte |= 1 << (7 - bit);
+                    }
+                }
+                out.push(byte);
+            }
+        }
+
+        out.push(LF, ESC, 0x61, 0);
+
+        return out;
+    } catch {
+        return [];
+    }
+}
+
 /** Byte ESC/POS untuk struk. */
-export function buildEscPos(receipt, outletName, width = 58, { openDrawer = false, drawerPin = 0 } = {}) {
+export async function buildEscPos(receipt, outletName, width = 58, { openDrawer = false, drawerPin = 0, format = null } = {}) {
     const cols = width === 80 ? 48 : 32;
+    const maxDots = width === 80 ? 576 : 384;
     const bytes = [ESC, 0x40]; // inisialisasi
     const push = (...b) => bytes.push(...b);
     const text = (t) => {
         for (const ch of t) bytes.push(ch.charCodeAt(0) & 0x7f);
     };
 
-    for (const row of receiptLines(receipt, outletName, cols)) {
+    if (format?.headerImageUrl) {
+        push(...(await imageToEscPosRaster(format.headerImageUrl, maxDots, 160)));
+    }
+
+    for (const row of receiptLines(receipt, outletName, cols, format)) {
         push(ESC, 0x61, row.align === 'center' ? 1 : row.align === 'right' ? 2 : 0);
         push(ESC, 0x45, row.bold ? 1 : 0);
         push(GS, 0x21, row.big ? 0x11 : 0x00);
@@ -165,6 +249,13 @@ export function buildEscPos(receipt, outletName, width = 58, { openDrawer = fals
         text(row.big ? ascii(row.text).slice(0, Math.floor(cols / 2)) : ascii(row.text).slice(0, cols));
         push(LF);
     }
+
+    if (format?.qrisImageUrl) {
+        push(LF);
+        const qrisDots = Math.round(maxDots * 0.65);
+        push(...(await imageToEscPosRaster(format.qrisImageUrl, qrisDots, qrisDots)));
+    }
+
     push(ESC, 0x45, 0, GS, 0x21, 0x00, ESC, 0x61, 0);
     push(LF, LF, LF); // tarik kertas
     push(GS, 0x56, 0x42, 0x00); // potong (diabaikan printer tanpa pemotong)
@@ -323,8 +414,18 @@ function printHtmlViaIframe(html) {
         document.body.appendChild(frame);
         const cleanup = () => setTimeout(() => frame.remove(), 1000);
 
-        frame.onload = () => {
+        frame.onload = async () => {
             try {
+                const imgs = Array.from(frame.contentDocument?.images ?? []);
+                if (imgs.length > 0) {
+                    await Promise.race([
+                        Promise.all(imgs.map((img) => (img.complete ? Promise.resolve() : new Promise((r) => {
+                            img.addEventListener('load', r, { once: true });
+                            img.addEventListener('error', r, { once: true });
+                        })))),
+                        new Promise((r) => setTimeout(r, 2500)),
+                    ]);
+                }
                 frame.contentWindow.addEventListener('afterprint', () => {
                     cleanup();
                     resolve();
@@ -342,14 +443,20 @@ function printHtmlViaIframe(html) {
     });
 }
 
-function browserPrint(receipt, outletName, width) {
+function browserPrint(receipt, outletName, width, format = null) {
     const cols = width === 80 ? 48 : 32;
-    const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-    const body = receiptLines(receipt, outletName, cols)
+    const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+    const headerImg = format?.headerImageUrl
+        ? `<div style="text-align:center;margin-bottom:2mm"><img src="${esc(format.headerImageUrl)}" alt="" style="max-width:100%;max-height:20mm;object-fit:contain"></div>`
+        : '';
+    const qrisImg = format?.qrisImageUrl
+        ? `<div style="text-align:center;margin-top:3mm"><img src="${esc(format.qrisImageUrl)}" alt="" style="max-width:40mm;max-height:40mm;object-fit:contain"></div>`
+        : '';
+    const body = receiptLines(receipt, outletName, cols, format)
         .map((r) => `<div style="text-align:${r.align ?? 'left'};font-weight:${r.bold ? 700 : 400};font-size:${r.big ? '1.3em' : '1em'}">${esc(r.text) || '&nbsp;'}</div>`)
         .join('');
     const html = `<!doctype html><html><head><meta charset="utf-8"><title>Struk ${esc(receipt.invoiceNo)}</title>
-<style>@page{size:${width}mm auto;margin:2mm}body{margin:0;width:${width - 4}mm;font-family:'Courier New',monospace;font-size:11px;line-height:1.25;white-space:pre}</style></head><body>${body}</body></html>`;
+<style>@page{size:${width}mm auto;margin:2mm}body{margin:0;width:${width - 4}mm;font-family:'Courier New',monospace;font-size:11px;line-height:1.25;white-space:pre}</style></head><body>${headerImg}${body}${qrisImg}</body></html>`;
 
     return printHtmlViaIframe(html);
 }
@@ -392,26 +499,26 @@ export function pairedPrinterName(mode) {
 }
 
 /** Cetak struk sesuai pengaturan. Melempar error berpesan jelas bila gagal (kasir bisa memilih printer lain / lanjut tanpa struk). */
-export async function printReceipt(receipt, outletName, settings = loadPrinterSettings()) {
+export async function printReceipt(receipt, outletName, settings = loadPrinterSettings(), format = null) {
     // Mode pratinjau tidak mencetak: tampilan struk ditangani pemanggil (ReceiptDialog / Pengaturan Printer).
     if (settings.mode === 'preview') return;
 
     const openDrawer = Boolean(settings.cashDrawer) && receipt?.paymentMethod === 'tunai';
-    const escPosOptions = { openDrawer, drawerPin: settings.drawerPin };
+    const escPosOptions = { openDrawer, drawerPin: settings.drawerPin, format };
 
     if (settings.mode === 'bluetooth') {
         if (!printerSupport().bluetooth) throw new Error('Peramban ini tidak mendukung Bluetooth. Gunakan Chrome/Edge atau pilih mode lain.');
-        await btWrite(buildEscPos(receipt, outletName, settings.width, escPosOptions));
+        await btWrite(await buildEscPos(receipt, outletName, settings.width, escPosOptions));
         return;
     }
 
     if (settings.mode === 'usb') {
         if (!printerSupport().usb) throw new Error('Peramban ini tidak mendukung USB. Gunakan Chrome/Edge atau pilih mode lain.');
-        await usbWrite(buildEscPos(receipt, outletName, settings.width, escPosOptions));
+        await usbWrite(await buildEscPos(receipt, outletName, settings.width, escPosOptions));
         return;
     }
 
-    await browserPrint(receipt, outletName, settings.width);
+    await browserPrint(receipt, outletName, settings.width, format);
 }
 
 /** Kirim perintah buka laci kas (cash drawer) sesuai mode printer yang aktif. */

@@ -30,7 +30,7 @@ class ErpOverviewController extends Controller
 
     /** Bullet fitur per modul, ditampilkan di kartu masing-masing role. */
     protected const MODULE_FEATURES = [
-        'spv_regional' => ['Konfirmasi setoran kas outlet', 'Approve/reject pembatalan pesanan', 'Approve order bahan & retur lintas-outlet di region (panel Filament)'],
+        'spv_regional' => ['Konfirmasi setoran kas outlet', 'Approve order bahan & retur lintas-outlet di region (panel Filament)'],
         'spv_produksi' => ['Approval pipeline produksi antar PT', 'Pantau status pesanan masuk'],
         'spv_packing' => ['Approval pipeline packing & QC', 'Pantau status pesanan masuk'],
         'spv_pengiriman' => ['Approval pipeline pengiriman', 'Pantau status pesanan masuk'],
@@ -120,7 +120,7 @@ class ErpOverviewController extends Controller
         return [
             [
                 'title' => 'Admin Pusat',
-                'features' => ['Kelola Pegawai & Penggajian', 'Approve Kas & Invoice Pengiriman', 'Laporan Keuangan konsolidasi semua PT', 'Dashboard analitik real-time'],
+                'features' => ['Kelola Pegawai & Penggajian', 'Approve Kas, Invoice & Pembatalan Pesanan', 'Laporan Keuangan konsolidasi semua PT', 'Dashboard analitik real-time'],
                 'url' => $staffLoginUrl,
                 'username' => 'admin',
                 'password' => self::DEMO_PASSWORD,
