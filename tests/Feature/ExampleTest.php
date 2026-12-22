@@ -7,19 +7,25 @@ use Tests\TestCase;
 
 class ExampleTest extends TestCase
 {
-    /**
-     * Root sekarang halaman ringkasan ERP publik (masa review klien, lihat
-     * ErpOverviewController) — bukan redirect ke pos.login lagi. Cuma cek
-     * routing (bukan full request) karena test suite ini tidak punya DB
-     * kerja: sqlite in-memory bawaan phpunit.xml gagal migrate (salah satu
-     * migration pakai raw SQL MySQL-only, `MODIFY COLUMN`), dan mengarahkan
-     * test ke MySQL dev sungguhan ditolak sengaja oleh classifier permission
-     * sesi ini (mengubah config test DB dianggap aksi berisiko). Verifikasi
-     * request penuh (`/` render 200 dengan semua link+kredensial benar)
-     * sudah dilakukan manual lewat curl terhadap Apache dev sungguhan.
-     */
-    public function test_root_route_maps_to_erp_overview(): void
+    public function test_root_and_preview_routes_are_registered(): void
     {
-        $this->assertSame('/', route('erp.overview', absolute: false));
+        $this->assertSame('/', route('home', absolute: false));
+        $this->assertSame('/preview', route('erp.overview', absolute: false));
+    }
+
+    public function test_root_displays_only_three_portal_button_cards(): void
+    {
+        $response = $this->get('/');
+
+        $response->assertOk()
+            ->assertSee('Admin')
+            ->assertSee(route('staff.login'), false)
+            ->assertSee('POS')
+            ->assertSee(route('pos.home'), false)
+            ->assertSee('Preview')
+            ->assertSee(route('erp.overview'), false)
+            ->assertDontSee('Masa review')
+            ->assertDontSee('Buka semua')
+            ->assertDontSee('Demo@2026');
     }
 }

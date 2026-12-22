@@ -4,25 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\DailyCredential;
 use App\Models\Outlet;
-use App\Models\User;
 use App\Services\Pos\DailyCredentialGenerator;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\View\View;
 
 /**
- * Halaman ringkasan ERP di `/` — PUBLIK, cuma untuk pengunjung yang BELUM
- * login (masa review klien): semua role + kredensial demo + link login
- * (device token disertakan).
- *
- * Sempat ada mode "launcher" (kartu per-modul untuk admin_pusat/manajer_
- * holding/owner setelah login) — DIHAPUS (2026-09-23) atas masukan user:
- * begitu masuk Filament, sidebar-nya sendiri SUDAH menampilkan semua modul
- * yang bisa diakses role itu, jadi kartu di sini cuma navigasi ganda untuk
- * hal yang sama persis. Sekarang login Filament langsung ke `/admin`
- * (lihat Staff\AuthController::redirectAfterLogin()), dan kalau user yang
- * sudah login tetap membuka `/` secara manual, di-redirect ke `/admin` di
- * bawah — TIDAK PERNAH lagi menampilkan kartu ke user yang sudah login.
+ * Halaman portal di `/` (3 kartu aksi: Admin, POS, Preview) dan halaman
+ * ringkasan/preview ERP di `/preview` (kredensial demo + link login masa review).
  */
 class ErpOverviewController extends Controller
 {
@@ -37,14 +26,14 @@ class ErpOverviewController extends Controller
         'kasir' => ['Transaksi harian & pembayaran tunai', 'Cetak struk & panggil antrian', 'Verifikasi wajah saat login'],
     ];
 
-    public function index(DailyCredentialGenerator $generator)
+    /** Menampilkan halaman portal utama dengan 3 kartu pilihan: Admin, POS, dan Preview. */
+    public function landing(): View
     {
-        $user = Auth::user();
+        return view('home');
+    }
 
-        if ($user && $this->isFilamentRole($user)) {
-            return redirect()->route('filament.admin.pages.dashboard');
-        }
-
+    public function index(DailyCredentialGenerator $generator): View
+    {
         // Urutan tampilan: bagian "Holding" (Manajer Holding / Owner, lalu Admin Pusat), bagian "Perusahaan Afiliasi" (SPV Produksi,
         // Packing, Pengiriman), lalu satu bagian per wilayah (SPV Regional + kasir tiap outlet wilayah itu).
         $central = collect($this->reviewModules());
@@ -94,23 +83,6 @@ class ErpOverviewController extends Controller
         ];
 
         return view('erp-overview', ['sections' => $sections, 'stats' => $stats]);
-    }
-
-    /**
-     * Disinkronkan dengan whitelist `User::canAccessPanel()` (2026-09-23,
-     * sore) — sempat tertinggal cuma 3 role lama sejak migrasi SCM pagi
-     * tadi menambahkan spv_produksi/packing/pengiriman, jadi user role
-     * SCM yang sudah login lalu buka `/` manual masih sempat lihat kartu
-     * lagi alih-alih langsung diarahkan ke `/admin`. Bukan bug fatal
-     * (klik kartunya sendiri tetap otomatis redirect karena sudah
-     * ter-autentikasi), tapi tidak konsisten — diperbaiki sekalian.
-     */
-    protected function isFilamentRole(User $user): bool
-    {
-        return $user->companyRoles()
-            ->whereIn('role', ['admin_pusat', 'manajer_holding', 'owner', 'spv_produksi', 'spv_packing', 'spv_pengiriman', 'spv_regional'])
-            ->where('is_active', true)
-            ->exists();
     }
 
     protected function reviewModules(): array

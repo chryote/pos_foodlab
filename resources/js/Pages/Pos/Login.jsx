@@ -360,11 +360,11 @@ export default function Login({ outlet, kasirs, step, role, selectedKasir, spvNa
 
                 {step === 'credential' && (
                     <a
-                        href={route('erp.overview')}
+                        href={route('home')}
                         className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition hover:text-foreground"
                     >
                         <ArrowLeftIcon className="size-4" />
-                        Kembali ke Ringkasan Modul
+                        Kembali ke Beranda
                     </a>
                 )}
             </div>
