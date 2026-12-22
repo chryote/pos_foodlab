@@ -43,8 +43,8 @@ class AttendanceLogsTable
                     ->state(fn (AttendanceLog $record) => $record->outlet?->name ?? $record->company?->name ?? '—'),
                 ImageColumn::make('photo_path')
                     ->label('Foto Check-In')
-                    ->disk(fn (AttendanceLog $record) => $record->documents->first()?->disk ?? app(DocumentService::class)->defaultDisk())
-                    ->visibility(fn (AttendanceLog $record) => $record->documents->first()?->visibility ?? 'private')
+                    ->disk(fn (AttendanceLog $record) => $record->documents->firstWhere('path', $record->photo_path)?->disk ?? app(DocumentService::class)->defaultDisk())
+                    ->visibility(fn (AttendanceLog $record) => $record->documents->firstWhere('path', $record->photo_path)?->visibility ?? 'private')
                     ->imageHeight(56)
                     ->square(),
                 ImageColumn::make('reference_photo')
