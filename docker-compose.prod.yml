@@ -1,0 +1,98 @@
+services:
+  pos_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    expose:
+      - "80"
+    depends_on:
+      pos_mysql:
+        condition: service_healthy
+    volumes:
+      - pos_storage_data:/var/www/html/storage/app
+    environment:
+      APP_NAME: "${APP_NAME:-CBMS - POS FoodLab}"
+      APP_ENV: "${APP_ENV:-production}"
+      APP_KEY: "${APP_KEY:?APP_KEY is required}"
+      APP_DEBUG: "${APP_DEBUG:-false}"
+      APP_URL: "${APP_URL:?APP_URL is required}"
+      APP_LOCALE: "${APP_LOCALE:-id}"
+      APP_FALLBACK_LOCALE: "${APP_FALLBACK_LOCALE:-en}"
+      APP_FAKER_LOCALE: "${APP_FAKER_LOCALE:-id_ID}"
+      APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Jakarta}"
+      LOG_CHANNEL: "${LOG_CHANNEL:-stderr}"
+      LOG_LEVEL: "${LOG_LEVEL:-warning}"
+      DB_CONNECTION: "mysql"
+      DB_HOST: "pos_mysql"
+      DB_PORT: "3306"
+      DB_DATABASE: "${MYSQL_DATABASE:-pos_foodlab}"
+      DB_USERNAME: "${MYSQL_USER:-pos_foodlab}"
+      DB_PASSWORD: "${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}"
+      DB_TIMEZONE: "${DB_TIMEZONE:-+07:00}"
+      SESSION_DRIVER: "${SESSION_DRIVER:-database}"
+      SESSION_LIFETIME: "${SESSION_LIFETIME:-120}"
+      SESSION_SECURE_COOKIE: "${SESSION_SECURE_COOKIE:-true}"
+      SESSION_COOKIE: "${SESSION_COOKIE:-pos_foodlab_session}"
+      CACHE_STORE: "${CACHE_STORE:-database}"
+      CACHE_PREFIX: "${CACHE_PREFIX:-pos_foodlab_cache_}"
+      QUEUE_CONNECTION: "${QUEUE_CONNECTION:-database}"
+      FILESYSTEM_DISK: "${FILESYSTEM_DISK:-local}"
+      DOCUMENTS_DISK: "${DOCUMENTS_DISK:-local}"
+      MAIL_MAILER: "${MAIL_MAILER:-log}"
+      MAIL_FROM_ADDRESS: "${MAIL_FROM_ADDRESS:-noreply@example.com}"
+      MAIL_FROM_NAME: "${MAIL_FROM_NAME:-CBMS - POS FoodLab}"
+      RUN_MIGRATIONS: "${RUN_MIGRATIONS:-true}"
+      RUN_SEEDERS: "${RUN_SEEDERS:-if-empty}"
+      RUN_SCHEDULER: "${RUN_SCHEDULER:-true}"
+      RUN_QUEUE_WORKER: "${RUN_QUEUE_WORKER:-true}"
+      DEV_SEED_SCALE: "${DEV_SEED_SCALE:-0}"
+      REVIEW_BANNER: "${REVIEW_BANNER:-false}"
+      REVIEW_OPEN_LOGIN: "${REVIEW_OPEN_LOGIN:-false}"
+      REVIEW_DEMO_FACE_BYPASS: "${REVIEW_DEMO_FACE_BYPASS:-false}"
+      POS_PRINTER_DEFAULT: "${POS_PRINTER_DEFAULT:-preview}"
+      POS_OUT_OF_STOCK_MODE: "${POS_OUT_OF_STOCK_MODE:-block}"
+      PANEL_IDLE_MINUTES: "${PANEL_IDLE_MINUTES:-60}"
+    networks:
+      - pos_foodlab_net
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  pos_mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+07:00
+    environment:
+      MYSQL_DATABASE: "${MYSQL_DATABASE:-pos_foodlab}"
+      MYSQL_USER: "${MYSQL_USER:-pos_foodlab}"
+      MYSQL_PASSWORD: "${MYSQL_PASSWORD:?MYSQL_PASSWORD is required}"
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD is required}"
+    volumes:
+      - pos_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - pos_foodlab_net
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+networks:
+  pos_foodlab_net:
+    driver: bridge
+
+volumes:
+  pos_mysql_data:
+  pos_storage_data:
