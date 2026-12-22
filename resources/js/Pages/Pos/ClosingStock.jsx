@@ -32,7 +32,7 @@ function rugiDisplay(stokAkhir, realValue, unit) {
     return <span className="font-medium text-success">0</span>;
 }
 
-function ClosingStockTable({ rows, editable, values, onChangeReal }) {
+function ClosingStockTable({ rows, editable, values, onChangeReal, onFocusReal, onBlurReal }) {
     return (
         <div className="overflow-x-auto rounded-lg border border-border bg-card">
             <table className="w-full border-collapse text-sm">
@@ -85,6 +85,8 @@ function ClosingStockTable({ rows, editable, values, onChangeReal }) {
                                             aria-label={`Stok real ${row.name}`}
                                             value={realVal ?? ''}
                                             onChange={(e) => onChangeReal(row.id, e.target.value)}
+                                            onFocus={() => onFocusReal(row.id)}
+                                            onBlur={() => onBlurReal(row.id)}
                                         />
                                     ) : (
                                         <span className="font-medium">{fmtQty(row.stokReal)}</span>
@@ -108,6 +110,7 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
     const [processing, setProcessing] = useState(false);
     const [query, setQuery] = useState('');
     const [onlyEmpty, setOnlyEmpty] = useState(false);
+    const [activeInputId, setActiveInputId] = useState(null);
 
     const isFilled = (id) => values[id] !== undefined && values[id] !== '';
     const filledCount = ingredients.filter((i) => isFilled(i.id)).length;
@@ -117,11 +120,17 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
     // Kelompok tetap dihitung dari SELURUH bahan (progres tidak ikut berubah saat dicari/disaring).
     const groups = useMemo(() => groupItems(ingredients, (i) => i.group), [ingredients]);
     const q = query.trim().toLowerCase();
-    const visible = (i) => (!q || i.name.toLowerCase().includes(q)) && (!onlyEmpty || !isFilled(i.id));
+    const visible = (i) =>
+        (!q || i.name.toLowerCase().includes(q)) &&
+        (!onlyEmpty || !isFilled(i.id) || activeInputId === i.id);
 
     function updateReal(id, raw) {
         const cleaned = raw.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1');
         setValues((prev) => ({ ...prev, [id]: cleaned }));
+    }
+
+    function finishEditingReal(id) {
+        setActiveInputId((activeId) => (activeId === id ? null : activeId));
     }
 
     function submit() {
@@ -212,7 +221,14 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
                             return (
                                 <section key={g.label} className="flex flex-col gap-2">
                                     <GroupHeading label={g.label} filled={g.items.filter((i) => isFilled(i.id)).length} total={g.items.length} />
-                                    <ClosingStockTable rows={rows} editable values={values} onChangeReal={updateReal} />
+                                    <ClosingStockTable
+                                        rows={rows}
+                                        editable
+                                        values={values}
+                                        onChangeReal={updateReal}
+                                        onFocusReal={setActiveInputId}
+                                        onBlurReal={finishEditingReal}
+                                    />
                                 </section>
                             );
                         })}
