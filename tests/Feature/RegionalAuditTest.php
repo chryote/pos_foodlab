@@ -282,7 +282,7 @@ class RegionalAuditTest extends TestCase
         $byLabel = collect($cards)->keyBy('label');
         $this->assertSame(1, $byLabel['Order Bahan Menunggu']['value']);
         $this->assertSame(1, $byLabel['Retur Menunggu']['value']);
-        $this->assertArrayHasKey('Pembatalan Menunggu', $byLabel->all());
+        $this->assertArrayNotHasKey('Pembatalan Menunggu', $byLabel->all());
         $this->assertArrayHasKey('Setoran Menunggu Diambil', $byLabel->all());
         foreach (['Order Bahan Menunggu', 'Retur Menunggu', 'Penjualan Hari Ini'] as $label) {
             $this->assertNotEmpty($byLabel[$label]['url'] ?? null, "$label harus bisa diklik");

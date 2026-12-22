@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Resources\CancellationRequests\CancellationRequestResource;
 use App\Filament\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
 use App\Filament\Resources\Feedbacks\FeedbackResource;
@@ -39,6 +40,7 @@ class AdminWorkListWidget extends Widget
     private function urlFor(string $key, string $fallback): string
     {
         return match ($key) {
+            'cancellation_approval' => CancellationRequestResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
             'invoice_approval' => DeliveryInvoiceResource::getUrl('index').'?filters[status][value]=menunggu_approval',
             'handover_confirm' => CashHandoverResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
             'claim_open' => ReceivingClaimResource::getUrl('index').'?filters[status][value]=ditagihkan',
@@ -51,9 +53,9 @@ class AdminWorkListWidget extends Widget
     /** @return Collection<int, array<string, mixed>> */
     public function getItems(): Collection
     {
-        $keys = ['invoice_approval', 'handover_confirm', 'claim_open', 'payroll_finalize', 'payroll_pay', 'feedback_baru', 'outlet_tanpa_spv'];
+        $keys = ['cancellation_approval', 'invoice_approval', 'handover_confirm', 'claim_open', 'payroll_finalize', 'payroll_pay', 'feedback_baru', 'outlet_tanpa_spv'];
 
-        // Outlet tanpa SPV Regional aktif: pengajuan PO/retur/pembatalannya tidak ada yang menyetujui.
+        // Outlet tanpa SPV Regional aktif: pengajuan PO/returnya tidak ada yang menyetujui.
         $orphans = UserAdministrationService::outletsWithoutRegional();
         $extra = $orphans->isEmpty() ? [] : [[
             'key' => 'outlet_tanpa_spv', 'count' => $orphans->count(), 'overdue' => true, 'age_label' => null,

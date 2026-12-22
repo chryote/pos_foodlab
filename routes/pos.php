@@ -50,9 +50,6 @@ Route::prefix('pos')->name('pos.')->group(function () {
     Route::post('/spv/face', [SpvController::class, 'verifyFace'])->name('spv.face');
     Route::post('/spv/logout', [SpvController::class, 'logout'])->name('spv.logout');
     Route::middleware('spv.active')->group(function () {
-        Route::post('/antrian/cancellation-requests/{cancellationRequest}/approve', [QueueController::class, 'approveCancellation'])->name('antrian.cancellation.approve');
-        Route::post('/antrian/cancellation-requests/{cancellationRequest}/reject', [QueueController::class, 'rejectCancellation'])->name('antrian.cancellation.reject');
-
         // SCM Fase 2 — approval PO hasil auto-order (Fase 1 STK) oleh SPV Regional.
         Route::post('/purchase-orders/{purchaseOrder}/approve', [PurchaseOrderController::class, 'approve'])->name('purchase-orders.approve');
         Route::post('/purchase-orders/{purchaseOrder}/reject', [PurchaseOrderController::class, 'reject'])->name('purchase-orders.reject');

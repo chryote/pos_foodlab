@@ -2,18 +2,22 @@
 
 namespace App\Filament\Widgets;
 
+use App\Filament\Pages\LaporanKeuangan;
+use App\Filament\Pages\LaporanRegion;
+use App\Filament\Pages\PantauScm;
+use App\Filament\Resources\CancellationRequests\CancellationRequestResource;
 use App\Filament\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
 use App\Filament\Resources\Feedbacks\FeedbackResource;
 use App\Filament\Resources\PackingOrders\PackingOrderResource;
 use App\Filament\Resources\PayrollPeriods\PayrollPeriodResource;
 use App\Filament\Resources\ProductionBatches\ProductionBatchResource;
+use App\Filament\Resources\ProductionOrders\ProductionOrderResource;
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
 use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
 use App\Filament\Resources\Shipments\ShipmentResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Resources\WarehouseStocks\WarehouseStockResource;
-use App\Filament\Pages\LaporanKeuangan;
 use App\Filament\Support\CompanyRoleAccess;
 use Filament\Widgets\Widget;
 use Illuminate\Support\Facades\Auth;
@@ -49,19 +53,20 @@ class QuickActionsWidget extends Widget
                     $add('Invoice Pengiriman', 'Validasi penerimaan yang ada selisih', 'document-text', DeliveryInvoiceResource::getUrl('index')),
                     $add('Setoran Kas', 'Konfirmasi setoran lunas', 'banknotes', CashHandoverResource::getUrl('index')),
                     $add('Penggajian', 'Buat dan finalkan slip gaji', 'wallet', PayrollPeriodResource::getUrl('index')),
+                    $add('Pembatalan Pesanan', 'Setujui atau tolak pembatalan pesanan POS', 'x-circle', CancellationRequestResource::getUrl('index')),
                     $add('Masukan Pengguna', 'Tinjau temuan dan ide dari pengguna', 'chat-bubble-left-ellipsis', FeedbackResource::getUrl('index')),
                 ],
                 'manajer_holding', 'owner' => [
                     $add('Laporan Keuangan', 'Konsolidasi seluruh PT', 'document-chart-bar', LaporanKeuangan::getUrl()),
-                    $add('Ringkasan Rantai Pasok', 'Antrean tiap tahap dan umur tertua', 'eye', \App\Filament\Pages\PantauScm::getUrl()),
-                    $add('Laporan Region', 'Penjualan, kas, dan antrean per outlet', 'chart-bar', \App\Filament\Pages\LaporanRegion::getUrl()),
+                    $add('Ringkasan Rantai Pasok', 'Antrean tiap tahap dan umur tertua', 'eye', PantauScm::getUrl()),
+                    $add('Laporan Region', 'Penjualan, kas, dan antrean per outlet', 'chart-bar', LaporanRegion::getUrl()),
                 ],
                 'spv_regional' => [
                     $add('Order Bahan', 'Setujui atau tolak order outlet', 'clipboard-document-check', PurchaseOrderResource::getUrl('index')),
                     $add('Retur', 'Tinjau pengajuan retur outlet', 'arrow-uturn-left', ReturnRequestResource::getUrl('index')),
                 ],
                 'spv_produksi' => [
-                    $add('Order Masuk', 'Mulai produksi dari PO yang disetujui', 'inbox-arrow-down', \App\Filament\Resources\ProductionOrders\ProductionOrderResource::getUrl('index')),
+                    $add('Order Masuk', 'Mulai produksi dari PO yang disetujui', 'inbox-arrow-down', ProductionOrderResource::getUrl('index')),
                     $add('Batch Produksi', 'Selesaikan atau batalkan batch berjalan', 'building-office-2', ProductionBatchResource::getUrl('index')),
                     $add('Stok Gudang', 'Cek stok dan lakukan koreksi', 'cube', WarehouseStockResource::getUrl('index')),
                 ],

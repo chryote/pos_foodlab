@@ -2,29 +2,36 @@
 
 namespace App\Services\Dsh;
 
-use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
+use App\Filament\Resources\CancellationRequests\CancellationRequestResource;
 use App\Filament\Resources\CashHandovers\CashHandoverResource;
+use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
+use App\Filament\Resources\Feedbacks\FeedbackResource;
 use App\Filament\Resources\PackingOrders\PackingOrderResource;
 use App\Filament\Resources\PayrollPeriods\PayrollPeriodResource;
 use App\Filament\Resources\ProductionBatches\ProductionBatchResource;
 use App\Filament\Resources\ProductionOrders\ProductionOrderResource;
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
+use App\Filament\Resources\ReceivingClaims\ReceivingClaimResource;
 use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
 use App\Filament\Resources\Shipments\ShipmentResource;
 use App\Filament\Resources\WarehouseStocks\WarehouseStockResource;
+use App\Models\CancellationRequest;
 use App\Models\CashHandover;
+use App\Models\ClosingStock;
 use App\Models\DeliveryInvoice;
+use App\Models\Feedback;
+use App\Models\OutletStockLot;
 use App\Models\PackingOrder;
 use App\Models\PayrollPeriod;
 use App\Models\ProductionBatch;
 use App\Models\PurchaseOrder;
+use App\Models\ReceivingClaim;
 use App\Models\ReturnRequest;
 use App\Models\Shift;
 use App\Models\Shipment;
-use App\Models\OutletStockLot;
-use App\Models\WarehouseStockLot;
 use App\Models\TaskRead;
 use App\Models\User;
+use App\Models\WarehouseStockLot;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -211,8 +218,8 @@ class TaskInboxService
     {
         return collect([
             $this->fromQuery('claim_pt_'.$responsible, 'Tagihan selisih dibebankan ke PT Anda', 'receipt-percent',
-                \App\Models\ReceivingClaim::where('responsible', $responsible)->where('status', 'ditagihkan'), 'created_at',
-                \App\Filament\Resources\ReceivingClaims\ReceivingClaimResource::getUrl('index')),
+                ReceivingClaim::where('responsible', $responsible)->where('status', 'ditagihkan'), 'created_at',
+                ReceivingClaimResource::getUrl('index')),
         ])->filter();
     }
 
@@ -223,12 +230,14 @@ class TaskInboxService
         $finalUnpaid = PayrollPeriod::where('status', 'final');
 
         return collect([
+            $this->fromQuery('cancellation_approval', 'Pengajuan pembatalan pesanan menunggu persetujuan', 'x-circle',
+                CancellationRequest::where('status', 'menunggu'), 'requested_at', CancellationRequestResource::getUrl('index')),
             $this->fromQuery('invoice_approval', 'Penerimaan outlet dengan selisih menunggu validasi', 'document-text',
                 DeliveryInvoice::where('status', 'menunggu_approval'), 'created_at', DeliveryInvoiceResource::getUrl('index')),
             $this->fromQuery('claim_open', 'Tagihan selisih belum diselesaikan', 'receipt-percent',
-                \App\Models\ReceivingClaim::where('status', 'ditagihkan'), 'created_at', \App\Filament\Resources\ReceivingClaims\ReceivingClaimResource::getUrl('index')),
+                ReceivingClaim::where('status', 'ditagihkan'), 'created_at', ReceivingClaimResource::getUrl('index')),
             $this->fromQuery('feedback_baru', 'Masukan baru dari pengguna', 'chat-bubble-left-ellipsis',
-                \App\Models\Feedback::where('status', 'baru'), 'created_at', \App\Filament\Resources\Feedbacks\FeedbackResource::getUrl('index')),
+                Feedback::where('status', 'baru'), 'created_at', FeedbackResource::getUrl('index')),
             $this->fromQuery('handover_confirm', 'Setoran menunggu konfirmasi lunas', 'banknotes',
                 CashHandover::where('status', 'disetor'), 'deposited_at', CashHandoverResource::getUrl('index')),
             $this->make('payroll_finalize', 'Periode gaji belum difinalkan', 'wallet', (clone $draftPast)->count(),
@@ -297,7 +306,7 @@ class TaskInboxService
     private function closingLossAlert($outletIds): Collection
     {
         $days = (int) config('tasks.closing_loss_days');
-        $rows = \App\Models\ClosingStock::where('has_kerugian', true)->where('created_at', '>=', now()->subDays($days)->startOfDay())
+        $rows = ClosingStock::where('has_kerugian', true)->where('created_at', '>=', now()->subDays($days)->startOfDay())
             ->when($outletIds !== null, fn ($q) => $q->whereIn('outlet_id', collect($outletIds)->all()));
 
         $count = (clone $rows)->count();
@@ -375,7 +384,7 @@ class TaskInboxService
      */
     public function managementQueues(): Collection
     {
-        $keys = ['invoice_approval', 'claim_open', 'handover_confirm', 'payroll_finalize', 'payroll_pay'];
+        $keys = ['cancellation_approval', 'invoice_approval', 'claim_open', 'handover_confirm', 'payroll_finalize', 'payroll_pay'];
 
         $po = PurchaseOrder::where('status', 'menunggu_approval_spv');
         $retur = ReturnRequest::where('status', 'diajukan');
