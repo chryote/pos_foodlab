@@ -412,7 +412,17 @@ function printHtmlViaIframe(html) {
         const frame = document.createElement('iframe');
         frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
         document.body.appendChild(frame);
-        const cleanup = () => setTimeout(() => frame.remove(), 1000);
+        let fallbackTimer;
+        let cleanupTimer;
+        let settled = false;
+
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(fallbackTimer);
+            cleanupTimer = setTimeout(() => frame.remove(), 1000);
+            resolve();
+        };
 
         frame.onload = async () => {
             try {
@@ -426,16 +436,14 @@ function printHtmlViaIframe(html) {
                         new Promise((r) => setTimeout(r, 2500)),
                     ]);
                 }
-                frame.contentWindow.addEventListener('afterprint', () => {
-                    cleanup();
-                    resolve();
-                });
+                frame.contentWindow.addEventListener('afterprint', finish, { once: true });
                 frame.contentWindow.focus();
+                fallbackTimer = setTimeout(finish, 1500);
                 frame.contentWindow.print();
-                // Beberapa peramban tidak memicu afterprint: anggap selesai setelah dialog ditutup.
-                setTimeout(resolve, 1500);
             } catch (e) {
-                cleanup();
+                clearTimeout(fallbackTimer);
+                clearTimeout(cleanupTimer);
+                frame.remove();
                 reject(e);
             }
         };
