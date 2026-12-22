@@ -55,10 +55,16 @@ class DocumentService
         $directory = trim($directory, '/');
         $originalName = $file->getClientOriginalName() ?: basename((string) $file->getFilename());
 
-        $path = $file->store($directory, [
-            'disk' => $disk,
-            'visibility' => $visibility,
-        ]);
+        $realPath = $file->getRealPath();
+
+        if (is_string($realPath) && $realPath !== '') {
+            $path = $file->store($directory, [
+                'disk' => $disk,
+                'visibility' => $visibility,
+            ]);
+        } else {
+            $path = $this->storeFromPathname($file, $directory, $disk, $visibility);
+        }
 
         if (! is_string($path) || $path === '') {
             throw new RuntimeException('Gagal menyimpan berkas yang diunggah.');
@@ -487,5 +493,40 @@ class DocumentService
         }
 
         return explode('/', $clean)[0];
+    }
+
+    private function storeFromPathname(UploadedFile $file, string $directory, string $disk, string $visibility): string
+    {
+        $sourcePath = $file->getPathname();
+
+        if ($sourcePath === '' || ! is_file($sourcePath) || ! is_readable($sourcePath)) {
+            throw new RuntimeException('Berkas unggahan tidak memiliki lokasi sementara yang dapat dibaca.');
+        }
+
+        $path = trim($directory.'/'.$file->hashName(), '/');
+
+        if ($path === '') {
+            throw new RuntimeException('Lokasi tujuan berkas unggahan tidak boleh kosong.');
+        }
+
+        $stream = fopen($sourcePath, 'r');
+
+        if (! is_resource($stream)) {
+            throw new RuntimeException('Berkas unggahan tidak dapat dibuka dari lokasi sementaranya.');
+        }
+
+        try {
+            $stored = Storage::disk($disk)->put($path, $stream, [
+                'visibility' => $visibility,
+            ]);
+        } finally {
+            fclose($stream);
+        }
+
+        if (! $stored) {
+            throw new RuntimeException('Gagal menyimpan berkas yang diunggah.');
+        }
+
+        return $path;
     }
 }
