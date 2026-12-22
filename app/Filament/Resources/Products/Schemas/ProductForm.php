@@ -4,7 +4,10 @@ namespace App\Filament\Resources\Products\Schemas;
 
 use App\Filament\Support\Idr;
 use App\Models\Ingredient;
+use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Services\DocumentService;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -47,6 +50,23 @@ class ProductForm
                         ->createOptionUsing(fn (array $data) => ProductCategory::create($data)->id),
                     TextInput::make('price')->label('Harga jual (Rp)')->numeric()->minValue(1000)->required()->live(onBlur: true),
                     Toggle::make('is_active')->label('Aktif (tampil di kasir)')->default(true)->inline(false),
+                    FileUpload::make('photo_path')
+                        ->label('Foto menu (opsional)')
+                        ->image()
+                        ->maxSize(5120)
+                        ->disk(fn (?Product $record): string => $record?->documents()->latest('id')->value('disk') ?? app(DocumentService::class)->defaultDisk())
+                        ->directory('products')
+                        ->visibility(function (?Product $record): string {
+                            $documents = app(DocumentService::class);
+                            $visibility = $record?->documents()->latest('id')->value('visibility');
+
+                            return $visibility ?? $documents->resolveVisibility($documents->defaultDisk());
+                        })
+                        ->imageResizeMode('contain')
+                        ->imageResizeTargetWidth((string) config('documents.image_max_side', 1600))
+                        ->imageResizeTargetHeight((string) config('documents.image_max_side', 1600))
+                        ->imageResizeUpscale(false)
+                        ->columnSpanFull(),
                 ]),
 
             Section::make('Resep per 1 porsi')

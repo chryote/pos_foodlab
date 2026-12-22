@@ -84,6 +84,7 @@ class AbsensiTest extends TestCase
             'pos_login.role' => 'kasir',
             'pos_login.kasir_id' => $this->kasir->id,
             'pos_login.credential_verified_at' => now()->toIso8601String(),
+            'pos_login.pin_verified_at' => now()->toIso8601String(),
         ])->post('/pos/login/face?device_token='.$this->token, [
             'photo' => UploadedFile::fake()->image('checkin.png', 640, 480),
         ]);

@@ -91,6 +91,7 @@ function CashHandoverPanel({ closedShiftsAwaitingHandover, myHandovers, errors }
                                         {s.expenses.map((e) => (
                                             <li key={e.id}>
                                                 {fmt(e.nominal)} &middot; {e.category ?? 'Tanpa kategori'}
+                                                {e.needs ? ` (${e.needs})` : ''}
                                                 {e.note ? ` · ${e.note}` : ''}
                                                 {e.photoUrl && (
                                                     <>

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Pos;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
+use App\Models\ExpenseCategory;
 use App\Models\Shift;
 use App\Services\DocumentService;
 use App\Services\Kas\ExpenseService;
@@ -25,14 +26,20 @@ class ExpenseController extends Controller
     public function store(Request $request, ExpenseService $service, DocumentService $documents)
     {
         $data = $request->validate([
-            'category' => ['required', Rule::in(config('kas.expense_categories_manual'))],
+            'category' => ['required', 'string', 'max:30', Rule::notIn(ExpenseCategory::RESERVED_KEYS), Rule::exists('expense_categories', 'key')->where('is_active', true)],
             'nominal' => ['required', 'numeric', 'min:1'],
             'note' => ['nullable', 'string', 'max:255'],
             'photo' => ['required', 'image', 'max:5120'],
+            'needs' => ['nullable', 'array', 'min:1'],
+            'needs.*.outlet_need_id' => ['required_with:needs', 'integer', 'exists:outlet_needs,id'],
+            'needs.*.qty' => ['required_with:needs', 'numeric', 'min:0.01'],
         ], [
             'category.required' => 'Pilih kategori pengeluaran.',
             'category.in' => 'Kategori tidak dikenal. Untuk membeli bahan pakai "Belanja bahan".',
+            'category.not_in' => 'Kategori tidak dikenal. Untuk membeli bahan pakai "Belanja bahan".',
+            'category.exists' => 'Kategori tidak dikenal. Untuk membeli bahan pakai "Belanja bahan".',
             'photo.required' => 'Foto bukti nota wajib dilampirkan.',
+            'needs.*.qty.min' => 'Jumlah tiap kebutuhan harus lebih dari 0.',
         ]);
 
         $shift = $this->openShift();
@@ -50,7 +57,7 @@ class ExpenseController extends Controller
         );
 
         try {
-            $expense = $service->record($this->currentOutlet(), Auth::user(), $shift, $data['category'], (float) $data['nominal'], $data['note'] ?? null, $document->path);
+            $expense = $service->record($this->currentOutlet(), Auth::user(), $shift, $data['category'], (float) $data['nominal'], $data['note'] ?? null, $document->path, $data['needs'] ?? []);
             $documents->attachTo([$document], $expense);
         } catch (RuntimeException $e) {
             $documents->delete($document);

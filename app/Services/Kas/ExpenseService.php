@@ -5,12 +5,14 @@ namespace App\Services\Kas;
 use App\Models\Expense;
 use App\Models\Ingredient;
 use App\Models\Outlet;
+use App\Models\OutletNeed;
 use App\Models\Shift;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\Pos\OutletLotService;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -24,9 +26,14 @@ use RuntimeException;
  */
 class ExpenseService
 {
-    public function record(Outlet $outlet, User $user, Shift $shift, string $category, float $nominal, ?string $note, string $photoPath): Expense
+    /**
+     * @param  array<int, array{outlet_need_id:int|string, qty:int|float|string}>  $outletNeeds
+     */
+    public function record(Outlet $outlet, User $user, Shift $shift, string $category, float $nominal, ?string $note, string $photoPath, array $outletNeeds = []): Expense
     {
-        return DB::transaction(function () use ($outlet, $user, $shift, $category, $nominal, $note, $photoPath) {
+        $needsById = $this->validateOutletNeeds($outletNeeds);
+
+        return DB::transaction(function () use ($outlet, $user, $shift, $category, $nominal, $note, $photoPath, $outletNeeds, $needsById) {
             $this->assertWithinLimits($shift, $nominal);
 
             $expense = Expense::create([
@@ -34,10 +41,55 @@ class ExpenseService
                 'note' => $note, 'photo_path' => $photoPath, 'created_by' => $user->id, 'created_at' => now(),
             ]);
 
-            ActivityLogger::log('expense.recorded', "Pengeluaran Rp".number_format($nominal, 0, ',', '.')." ({$category}) di {$outlet->name}", $expense, [], $user);
+            foreach ($outletNeeds as $row) {
+                $need = $needsById[(int) $row['outlet_need_id']];
+                $expense->outletNeeds()->create([
+                    'outlet_need_id' => $need->id,
+                    'qty' => (float) $row['qty'],
+                ]);
+            }
+
+            $context = $outletNeeds !== []
+                ? ['kebutuhan' => collect($outletNeeds)->map(fn ($r) => $needsById[(int) $r['outlet_need_id']]->name.' x'.$r['qty'])->all()]
+                : [];
+
+            ActivityLogger::log('expense.recorded', 'Pengeluaran Rp'.number_format($nominal, 0, ',', '.')." ({$category}) di {$outlet->name}", $expense, $context, $user);
 
             return $expense;
         });
+    }
+
+    /**
+     * @param  array<int, array{outlet_need_id:int|string, qty:int|float|string}>  $outletNeeds
+     * @return Collection<int, OutletNeed>
+     */
+    private function validateOutletNeeds(array $outletNeeds)
+    {
+        if ($outletNeeds === []) {
+            return collect();
+        }
+
+        $needs = OutletNeed::whereIn('id', collect($outletNeeds)->pluck('outlet_need_id'))->get()->keyBy('id');
+        $seen = [];
+
+        foreach ($outletNeeds as $row) {
+            $need = $needs[(int) $row['outlet_need_id']] ?? null;
+
+            if (! $need || ! $need->is_active) {
+                throw new RuntimeException('Kebutuhan outlet tidak tersedia atau sudah dinonaktifkan.');
+            }
+
+            if (isset($seen[$need->id])) {
+                throw new RuntimeException("{$need->name} diisi lebih dari satu kali. Gabungkan jumlahnya dalam satu baris.");
+            }
+            $seen[$need->id] = true;
+
+            if ((float) $row['qty'] <= 0) {
+                throw new RuntimeException("Jumlah {$need->name} harus lebih dari 0.");
+            }
+        }
+
+        return $needs;
     }
 
     /**

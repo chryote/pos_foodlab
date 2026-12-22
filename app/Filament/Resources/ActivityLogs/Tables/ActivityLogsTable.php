@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ActivityLogs\Tables;
 
+use App\Models\ActivityLog;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use Filament\Forms\Components\DatePicker;
@@ -35,6 +36,7 @@ class ActivityLogsTable
                     ->color(fn (string $state) => match ($state) {
                         'auth' => 'gray',
                         'profile' => 'info',
+                        'attendance' => 'success',
                         'stock', 'cash', 'payroll', 'settings' => 'warning',
                         default => 'primary',
                     }),
@@ -52,7 +54,7 @@ class ActivityLogsTable
             ->filters([
                 SelectFilter::make('user_id')
                     ->label('Pengguna')
-                    ->options(fn () => User::whereIn('id', \App\Models\ActivityLog::query()->select('user_id')->whereNotNull('user_id')->distinct())->orderBy('name')->pluck('name', 'id'))
+                    ->options(fn () => User::whereIn('id', ActivityLog::query()->select('user_id')->whereNotNull('user_id')->distinct())->orderBy('name')->pluck('name', 'id'))
                     ->searchable(),
                 SelectFilter::make('group')
                     ->label('Kategori')

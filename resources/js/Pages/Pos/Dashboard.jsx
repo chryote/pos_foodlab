@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { router, useForm, usePage } from '@inertiajs/react';
-import { ArrowLeftIcon, BanknoteIcon, CameraIcon, ClockIcon, ReceiptIcon, TrendingUpIcon, PaperclipIcon, PlusIcon, SearchIcon, ShoppingBasketIcon, TriangleAlertIcon, XIcon } from 'lucide-react';
+import { ArrowLeftIcon, BanknoteIcon, CameraIcon, ClockIcon, ReceiptIcon, TrendingUpIcon, PaperclipIcon, PlusIcon, SearchIcon, ShoppingBasketIcon, TriangleAlertIcon, WrenchIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -258,7 +258,150 @@ function OtherExpenseForm({ expenseRules, hasOpenShift, errors }) {
     );
 }
 
-function PengeluaranTab({ expenses, expenseRules, ingredients, hasOpenShift, errors }) {
+function OutletNeedForm({ outletNeeds, expenseRules, hasOpenShift, errors }) {
+    const emptyRow = () => ({ outlet_need_id: '', qty: '' });
+    const [rows, setRows] = useState([emptyRow()]);
+    const [category, setCategory] = useState('');
+    const [nominal, setNominal] = useState('');
+    const [note, setNote] = useState('');
+    const [photoFile, setPhotoFile] = useState(null);
+    const [fileKey, setFileKey] = useState(0);
+    const [processing, setProcessing] = useState(false);
+
+    const byId = useMemo(() => Object.fromEntries(outletNeeds.map((n) => [String(n.id), n])), [outletNeeds]);
+    const used = rows.map((r) => r.outlet_need_id).filter(Boolean);
+    const rowValid = (r) => r.outlet_need_id && Number(r.qty) > 0;
+    const valid = outletNeeds.length > 0 && rows.every(rowValid) && category && Number(nominal) > 0 && photoFile;
+
+    function setRow(idx, patch) {
+        setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
+    }
+
+    function pick(idx, id) {
+        const need = byId[id];
+        setRow(idx, { outlet_need_id: id });
+        if (!category && need?.defaultCategoryKey) {
+            setCategory(need.defaultCategoryKey);
+        }
+    }
+
+    function submit(e) {
+        e.preventDefault();
+        setProcessing(true);
+        router.post(
+            route('pos.dashboard.expenses.store'),
+            {
+                category,
+                needs: rows.map((r) => ({ outlet_need_id: r.outlet_need_id, qty: r.qty })),
+                nominal,
+                note,
+                photo: photoFile,
+            },
+            {
+                forceFormData: true,
+                preserveScroll: true,
+                onSuccess: () => {
+                    setRows([emptyRow()]);
+                    setCategory('');
+                    setNominal('');
+                    setNote('');
+                    setPhotoFile(null);
+                    setFileKey((k) => k + 1);
+                },
+                onFinish: () => setProcessing(false),
+            }
+        );
+    }
+
+    const messages = Object.entries(errors ?? {}).filter(([k]) => k === 'category' || k === 'nominal' || k === 'photo' || k === 'needs' || k.startsWith('needs.'));
+
+    return (
+        <form onSubmit={submit} className="flex flex-col gap-4">
+            <p className="text-[13px] text-muted-foreground">
+                Untuk kebutuhan operasional non-stok (seperti gunting, lakban, perlengkapan). Tidak menambah stok bahan.
+            </p>
+
+            {outletNeeds.length === 0 ? (
+                <p className="rounded-lg border border-dashed border-border px-3 py-3 text-sm text-muted-foreground">
+                    Belum ada item kebutuhan outlet aktif. Tambahkan di Admin &rarr; Master Data &rarr; Kebutuhan Outlet.
+                </p>
+            ) : (
+                <div className="flex flex-col gap-3">
+                    {rows.map((r, idx) => {
+                        const need = byId[r.outlet_need_id];
+
+                        return (
+                            <div key={idx} className="flex flex-col gap-2 rounded-xl border border-border bg-muted/30 p-3">
+                                <div className="flex items-center gap-2">
+                                    <select className={selectClass} aria-label={`Kebutuhan ${idx + 1}`} value={r.outlet_need_id} onChange={(e) => pick(idx, e.target.value)}>
+                                        <option value="">Pilih kebutuhan…</option>
+                                        {outletNeeds.map((n) => (
+                                            <option key={n.id} value={n.id} disabled={used.includes(String(n.id)) && String(n.id) !== r.outlet_need_id}>
+                                                {n.name} ({n.unit})
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {rows.length > 1 && (
+                                        <Button type="button" variant="outline" size="icon" aria-label={`Hapus kebutuhan ${idx + 1}`} onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}>
+                                            <XIcon className="size-5" />
+                                        </Button>
+                                    )}
+                                </div>
+                                <Input
+                                    className="w-40"
+                                    inputMode="decimal"
+                                    aria-label={`Jumlah kebutuhan ${idx + 1}`}
+                                    placeholder={need ? `Jumlah (${need.unit})` : 'Jumlah'}
+                                    value={r.qty}
+                                    onChange={(e) => setRow(idx, { qty: e.target.value.replace(/[^0-9.]/g, '') })}
+                                />
+                            </div>
+                        );
+                    })}
+                    {rows.length < outletNeeds.length && (
+                        <Button type="button" variant="outline" className="self-start" onClick={() => setRows((prev) => [...prev, emptyRow()])}>
+                            <PlusIcon className="size-4" />
+                            Tambah kebutuhan
+                        </Button>
+                    )}
+                </div>
+            )}
+
+            <div className="flex flex-col gap-1">
+                <Label htmlFor="need-category">Kategori</Label>
+                <select id="need-category" value={category} onChange={(e) => setCategory(e.target.value)} className={selectClass}>
+                    <option value="">Pilih kategori…</option>
+                    {expenseRules.categories.map((c) => (
+                        <option key={c.key} value={c.key}>
+                            {c.label}
+                        </option>
+                    ))}
+                </select>
+            </div>
+            <div className="flex flex-col gap-1">
+                <Label htmlFor="nominal-need">Total nota (Rp)</Label>
+                <Input id="nominal-need" inputMode="numeric" value={nominal} onChange={(e) => setNominal(e.target.value.replace(/\D/g, ''))} />
+            </div>
+            <div className="flex flex-col gap-1">
+                <Label htmlFor="note-need">Keterangan (opsional)</Label>
+                <Input id="note-need" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Toko / keperluan" />
+            </div>
+            <div key={fileKey}>
+                <FileField id="photo-need" label="Foto bukti nota (wajib)" file={photoFile} onChange={setPhotoFile} />
+            </div>
+            {messages.map(([k, v]) => (
+                <p key={k} className="text-sm text-destructive">{v}</p>
+            ))}
+            <Button type="submit" size="lg" disabled={!hasOpenShift || processing || !valid}>
+                <WrenchIcon className="size-5" />
+                Simpan Kebutuhan Outlet
+            </Button>
+            {!hasOpenShift && <p className="text-sm text-destructive">Buka shift dulu di halaman Transaksi.</p>}
+        </form>
+    );
+}
+
+function PengeluaranTab({ expenses, expenseRules, ingredients, outletNeeds, hasOpenShift, errors }) {
     const [mode, setMode] = useState('bahan');
     const purchasable = ingredients.filter((i) => i.outletPurchasable);
     const sisaShift = Math.max(0, expenseRules.limitPerShift - expenseRules.spentThisShift);
@@ -267,10 +410,14 @@ function PengeluaranTab({ expenses, expenseRules, ingredients, hasOpenShift, err
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,34rem)_minmax(0,1fr)]">
             <Card>
                 <CardContent className="flex flex-col gap-4 pt-4">
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                         <Button type="button" variant={mode === 'bahan' ? 'default' : 'outline'} onClick={() => setMode('bahan')}>
                             <ShoppingBasketIcon className="size-5" />
                             Belanja bahan
+                        </Button>
+                        <Button type="button" variant={mode === 'kebutuhan' ? 'default' : 'outline'} onClick={() => setMode('kebutuhan')}>
+                            <WrenchIcon className="size-5" />
+                            Kebutuhan outlet
                         </Button>
                         <Button type="button" variant={mode === 'lain' ? 'default' : 'outline'} onClick={() => setMode('lain')}>
                             Pengeluaran lain
@@ -279,11 +426,9 @@ function PengeluaranTab({ expenses, expenseRules, ingredients, hasOpenShift, err
                     <p className="rounded-lg bg-muted/60 px-3 py-2 text-[13px] text-muted-foreground">
                         Dibayar dari laci kasir. Maksimal {fmt(expenseRules.limitPerTransaction)} per pengeluaran, sisa batas shift ini {fmt(sisaShift)}. Pembelian lebih besar diajukan ke pusat.
                     </p>
-                    {mode === 'bahan' ? (
-                        <PurchaseForm purchasable={purchasable} expenseRules={expenseRules} hasOpenShift={hasOpenShift} errors={errors} />
-                    ) : (
-                        <OtherExpenseForm expenseRules={expenseRules} hasOpenShift={hasOpenShift} errors={errors} />
-                    )}
+                    {mode === 'bahan' && <PurchaseForm purchasable={purchasable} expenseRules={expenseRules} hasOpenShift={hasOpenShift} errors={errors} />}
+                    {mode === 'kebutuhan' && <OutletNeedForm outletNeeds={outletNeeds} expenseRules={expenseRules} hasOpenShift={hasOpenShift} errors={errors} />}
+                    {mode === 'lain' && <OtherExpenseForm expenseRules={expenseRules} hasOpenShift={hasOpenShift} errors={errors} />}
                 </CardContent>
             </Card>
 
@@ -302,6 +447,7 @@ function PengeluaranTab({ expenses, expenseRules, ingredients, hasOpenShift, err
                                 <div className="text-[15px] font-semibold">{fmt(e.nominal)}</div>
                                 <div className="flex flex-wrap justify-end gap-1">
                                     {e.isPurchase && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">Belanja bahan</span>}
+                                    {e.needs?.length > 0 && <span className="rounded-full bg-secondary px-2 py-0.5 text-xs font-semibold text-secondary-foreground">{e.category ?? 'Kebutuhan outlet'}</span>}
                                     {e.flagged && (
                                         <span className="flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-700">
                                             <TriangleAlertIcon className="size-3" />
@@ -312,6 +458,8 @@ function PengeluaranTab({ expenses, expenseRules, ingredients, hasOpenShift, err
                             </div>
                             {e.isPurchase ? (
                                 <div className="mt-1 text-sm">{e.items.map((it) => `${it.name} ${fmtQty(it.qty)} ${it.unit}`).join(' · ')}</div>
+                            ) : e.needs?.length > 0 ? (
+                                <div className="mt-1 text-sm">{e.needs.map((n) => `${n.name} ${fmtQty(n.qty)} ${n.unit}`).join(' · ')}</div>
                             ) : (
                                 <div className="mt-1 text-sm">{e.category ?? 'Pengeluaran'}</div>
                             )}
@@ -412,7 +560,7 @@ function StokOutletTab({ stockList }) {
     );
 }
 
-export default function Dashboard({ outlet, hasOpenShift, shiftInfo, expenses, expenseRules, ingredients, stockList, invoices, incomingShipments, recentPurchaseOrders, receivingRules, returnRules, returns, expiryLots, expiryReasons }) {
+export default function Dashboard({ outlet, hasOpenShift, shiftInfo, expenses, expenseRules, ingredients, outletNeeds = [], stockList, invoices, incomingShipments, recentPurchaseOrders, receivingRules, returnRules, returns, expiryLots, expiryReasons }) {
     const { props } = usePage();
     const [tab, setTab] = useState('pengeluaran');
     const lowCount = stockList.filter((i) => i.status !== 'aman').length;
@@ -447,7 +595,7 @@ export default function Dashboard({ outlet, hasOpenShift, shiftInfo, expenses, e
             <div className="flex-1 overflow-y-auto p-4 pb-24">
                 <div className="mx-auto w-full max-w-[1600px]">
                     {tab === 'pengeluaran' && (
-                        <PengeluaranTab expenses={expenses} expenseRules={expenseRules} ingredients={ingredients} hasOpenShift={hasOpenShift} errors={props.errors} />
+                        <PengeluaranTab expenses={expenses} expenseRules={expenseRules} ingredients={ingredients} outletNeeds={outletNeeds} hasOpenShift={hasOpenShift} errors={props.errors} />
                     )}
                     {tab === 'stok' && <StokOutletTab stockList={stockList} />}
                     {tab === 'kedaluwarsa' && <ExpiryTab lots={expiryLots} reasons={expiryReasons} errors={props.errors} />}

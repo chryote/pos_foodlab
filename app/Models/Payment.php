@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['order_id', 'method', 'amount', 'tunai_dibayar', 'kembalian', 'status', 'paid_at'])]
+#[Fillable(['order_id', 'method', 'detail', 'amount', 'tunai_dibayar', 'kembalian', 'status', 'paid_at'])]
 class Payment extends Model
 {
     public $timestamps = false;

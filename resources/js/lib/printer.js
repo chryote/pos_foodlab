@@ -128,6 +128,9 @@ export function receiptLines(receipt, outletName, cols) {
         add(pad('TOTAL', rupiah(receipt.total), cols), { bold: true });
         add(pad(`Kupon ${receipt.couponCode ?? ''}`.trim(), `-${rupiah(receipt.total)}`, cols));
         add(pad('BAYAR', rupiah(0), cols), { bold: true });
+    } else if (receipt.paymentMethod === 'qris') {
+        add(pad('TOTAL', rupiah(receipt.total), cols), { bold: true });
+        add(pad('QRIS', receipt.paymentDetail ?? 'QRIS lain-lain', cols));
     } else {
         add(pad('TOTAL', rupiah(receipt.total), cols), { bold: true });
         add(pad('Tunai', rupiah(receipt.tunaiDibayar), cols));
@@ -393,7 +396,7 @@ export async function printReceipt(receipt, outletName, settings = loadPrinterSe
     // Mode pratinjau tidak mencetak: tampilan struk ditangani pemanggil (ReceiptDialog / Pengaturan Printer).
     if (settings.mode === 'preview') return;
 
-    const openDrawer = Boolean(settings.cashDrawer) && receipt?.paymentMethod !== 'kupon';
+    const openDrawer = Boolean(settings.cashDrawer) && receipt?.paymentMethod === 'tunai';
     const escPosOptions = { openDrawer, drawerPin: settings.drawerPin };
 
     if (settings.mode === 'bluetooth') {

@@ -33,3 +33,6 @@ Schedule::call(function () {
 
 // POS — tutup otomatis periode hujan yang lupa diakhiri kasir pada pukul 22:00 WIB.
 Schedule::command('pos:close-rain-cutoff')->dailyAt('22:00')->withoutOverlapping();
+
+// SDM/POS — generate PIN absensi harian untuk seluruh pegawai aktif setiap tengah malam.
+Schedule::command('pos:generate-employee-pins')->dailyAt('00:05')->withoutOverlapping();

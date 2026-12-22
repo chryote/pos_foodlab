@@ -8,6 +8,7 @@ use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Filament\Resources\Products\ProductResource;
 use App\Models\Company;
 use App\Models\DeviceProvisioning;
+use App\Models\Document;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Order;
@@ -19,10 +20,13 @@ use App\Models\Shift;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\Pos\StockDeductionService;
+use App\Support\PrivateFileUrl;
 use Database\Seeders\RecipeDummySeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -160,6 +164,81 @@ class MenuResepTest extends TestCase
             ->fillForm(['price' => 22000])->call('save')->assertHasNoFormErrors();
         $this->assertEquals(22000, $product->fresh()->price);
         $this->assertDatabaseHas('activity_logs', ['action' => 'menu.updated']);
+    }
+
+    public function test_admin_can_upload_replace_and_remove_menu_photo_and_pos_displays_it_via_document_service(): void
+    {
+        Storage::fake('local');
+        PrivateFileUrl::install();
+
+        $milk = $this->ingredient('Susu', 20);
+        $category = ProductCategory::create(['name' => 'Kopi']);
+        $this->menu('Tanpa Foto', 10000, ['Susu' => 50]);
+
+        $this->actingAs($this->admin);
+
+        Livewire::test(CreateProduct::class)
+            ->fillForm([
+                'name' => 'Matcha Foto',
+                'category_id' => $category->id,
+                'price' => 18000,
+                'is_active' => true,
+                'photo_path' => UploadedFile::fake()->image('matcha.png', 800, 600),
+                'ingredients' => [['ingredient_id' => $milk->id, 'qty_per_unit' => 100]],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $product = Product::where('name', 'Matcha Foto')->firstOrFail();
+        $this->assertNotNull($product->photo_path);
+        $this->assertStringEndsWith('.jpg', $product->photo_path);
+        Storage::disk('local')->assertExists($product->photo_path);
+
+        $this->assertDatabaseHas('documents', [
+            'documentable_type' => Product::class,
+            'documentable_id' => $product->id,
+            'collection' => 'products',
+            'path' => $product->photo_path,
+        ]);
+
+        // POS menu menerima imageUrl dari DocumentService yang dapat diakses kasir.
+        $props = $this->actingAs($this->kasir)->get('/pos?device_token='.$this->token)->viewData('page')['props'];
+        $listed = collect($props['categories'])->flatMap(fn ($c) => $c['products'])->keyBy('name');
+        $this->assertNull($listed['Tanpa Foto']['imageUrl']);
+        $this->assertNotNull($listed['Matcha Foto']['imageUrl']);
+        $this->assertStringContainsString('/foto?', $listed['Matcha Foto']['imageUrl']);
+        $this->actingAs($this->kasir)->get($listed['Matcha Foto']['imageUrl'])->assertOk();
+
+        // Ganti foto: foto lama & catatan Document lama terhapus, foto baru tersimpan.
+        $oldPath = $product->photo_path;
+        $this->actingAs($this->admin);
+        Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
+            ->set('data.photo_path', [])
+            ->fillForm(['photo_path' => [UploadedFile::fake()->image('matcha-baru.png', 800, 600)]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $product->refresh();
+        $this->assertNotSame($oldPath, $product->photo_path);
+        Storage::disk('local')->assertMissing($oldPath);
+        Storage::disk('local')->assertExists($product->photo_path);
+        $this->assertSame(1, Document::where('documentable_type', Product::class)->where('documentable_id', $product->id)->count());
+
+        // Hapus foto: photo_path menjadi null, file & catatan Document ikut terhapus.
+        $replacedPath = $product->photo_path;
+        Livewire::test(EditProduct::class, ['record' => $product->getRouteKey()])
+            ->set('data.photo_path', null)
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $product->refresh();
+        $this->assertNull($product->photo_path);
+        Storage::disk('local')->assertMissing($replacedPath);
+        $this->assertSame(0, Document::where('documentable_type', Product::class)->where('documentable_id', $product->id)->count());
+
+        $propsAfterRemove = $this->actingAs($this->kasir)->get('/pos?device_token='.$this->token)->viewData('page')['props'];
+        $listedAfterRemove = collect($propsAfterRemove['categories'])->flatMap(fn ($c) => $c['products'])->keyBy('name');
+        $this->assertNull($listedAfterRemove['Matcha Foto']['imageUrl']);
     }
 
     public function test_a_menu_needs_at_least_one_recipe_line_and_a_unique_name(): void

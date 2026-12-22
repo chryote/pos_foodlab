@@ -16,17 +16,20 @@ use Illuminate\Support\Facades\RateLimiter;
 trait ThrottlesLogins
 {
     private const LOGIN_MAX_ATTEMPTS = 5;
+
     private const LOGIN_DECAY_SECONDS = 300;
 
-    private function loginKey(Request $request, string $scope): string
+    private function loginKey(Request $request, string $scope, ?string $identifier = null): string
     {
-        return $scope.'|'.mb_strtolower((string) $request->input('username')).'|'.$request->ip();
+        $id = $identifier ?? (string) $request->input('username');
+
+        return $scope.'|'.mb_strtolower($id).'|'.$request->ip();
     }
 
     /** Kembalikan redirect berisi pesan terkunci bila sudah terlalu banyak gagal; null bila boleh lanjut. */
-    protected function lockedOut(Request $request, string $scope, string $field = 'password'): ?RedirectResponse
+    protected function lockedOut(Request $request, string $scope, string $field = 'password', ?string $identifier = null): ?RedirectResponse
     {
-        $key = $this->loginKey($request, $scope);
+        $key = $this->loginKey($request, $scope, $identifier);
 
         if (! RateLimiter::tooManyAttempts($key, self::LOGIN_MAX_ATTEMPTS)) {
             return null;
@@ -39,18 +42,19 @@ trait ThrottlesLogins
         ]);
     }
 
-    protected function loginFailed(Request $request, string $scope): void
+    protected function loginFailed(Request $request, string $scope, ?string $identifier = null, ?string $displayUsername = null): void
     {
-        $key = $this->loginKey($request, $scope);
+        $key = $this->loginKey($request, $scope, $identifier);
         RateLimiter::hit($key, self::LOGIN_DECAY_SECONDS);
 
         if (RateLimiter::attempts($key) === self::LOGIN_MAX_ATTEMPTS) {
-            ActivityLogger::log('auth.locked', 'Login dikunci sementara setelah '.self::LOGIN_MAX_ATTEMPTS.' percobaan gagal untuk username "'.$request->input('username').'"', null, ['scope' => $scope]);
+            $label = $displayUsername ?? (string) $request->input('username');
+            ActivityLogger::log('auth.locked', 'Login dikunci sementara setelah '.self::LOGIN_MAX_ATTEMPTS.' percobaan gagal untuk username "'.$label.'"', null, ['scope' => $scope]);
         }
     }
 
-    protected function loginSucceeded(Request $request, string $scope): void
+    protected function loginSucceeded(Request $request, string $scope, ?string $identifier = null): void
     {
-        RateLimiter::clear($this->loginKey($request, $scope));
+        RateLimiter::clear($this->loginKey($request, $scope, $identifier));
     }
 }

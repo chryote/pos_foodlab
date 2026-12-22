@@ -2,11 +2,13 @@
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Filament\Support\EmployeePinSupport;
 use App\Models\User;
 use App\Services\DocumentService;
 use App\Services\Sdm\UserAdministrationService as Svc;
 use Carbon\Carbon;
 use Filament\Actions\Action;
+use Filament\Actions\BulkActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
@@ -60,6 +62,7 @@ class UsersTable
                 IconColumn::make('pegawai')->label('Pegawai')->boolean()
                     ->state(fn ($record) => (bool) $record->employee)
                     ->tooltip('Sudah punya data kepegawaian'),
+                EmployeePinSupport::pinColumn(),
                 TextColumn::make('last_login_at')->label('Login terakhir')
                     ->formatStateUsing(fn ($state) => $state ? Carbon::parse($state)->format('d M Y H:i') : '—'),
             ])
@@ -116,8 +119,17 @@ class UsersTable
                     ->icon(Heroicon::OutlinedFaceSmile)
                     ->color('gray')
                     ->url(fn (User $record) => route('pos.dev.enroll-face', ['user_id' => $record->id, 'return' => '/admin/akun-pengguna'])),
+                EmployeePinSupport::generatePinAction(
+                    userResolver: fn (User $record): User => $record,
+                    visibilityResolver: fn (User $record): bool => (bool) $record->is_active && ($record->employee?->status ?? 'aktif') === 'aktif',
+                ),
             ], position: RecordActionsPosition::BeforeCells)
             ->recordActionsAlignment('start')
+            ->toolbarActions([
+                BulkActionGroup::make([
+                    EmployeePinSupport::generateSelectedPinsBulkAction(fn (User $record): User => $record),
+                ]),
+            ])
             ->emptyStateIcon(Heroicon::OutlinedKey)
             ->emptyStateHeading('Belum ada akun')
             ->emptyStateDescription('Klik "Buat" untuk menambahkan akun login pertama.');
