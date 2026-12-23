@@ -179,7 +179,7 @@ class OverviewTestAccountsTest extends TestCase
         $this->assertStringContainsString('Buka semua', $html);
     }
 
-    public function test_region_two_is_hidden_without_review_mode_or_in_production(): void
+    public function test_region_two_is_hidden_without_review_mode_and_preview_is_404_in_production(): void
     {
         DemoOutlets::ensure();
 
@@ -188,6 +188,6 @@ class OverviewTestAccountsTest extends TestCase
 
         config(['review.demo_face_bypass' => true]);
         $this->app['env'] = 'production';
-        $this->get('/preview')->assertOk()->assertDontSee('Wilayah 2')->assertDontSee('tes.spv');
+        $this->get('/preview')->assertNotFound();
     }
 }
