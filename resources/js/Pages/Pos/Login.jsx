@@ -117,12 +117,25 @@ function SelectKasirStep({ kasirs }) {
                         key={k.id}
                         disabled={processing}
                         onClick={() => pick(k.id)}
-                        className="flex min-h-40 flex-col items-center justify-center gap-4 rounded-2xl border border-border bg-card px-4 py-7 transition hover:bg-muted active:scale-[0.98] disabled:opacity-50"
+                        className={`flex min-h-40 flex-col items-center justify-center gap-4 rounded-2xl border px-4 py-7 transition active:scale-[0.98] disabled:opacity-50 ${
+                            k.checkedIn
+                                ? 'border-emerald-500 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950 dark:hover:bg-emerald-900'
+                                : 'border-border bg-card hover:bg-muted'
+                        }`}
                     >
-                        <div className="flex size-14 items-center justify-center rounded-full bg-muted text-lg font-bold text-muted-foreground">
+                        <div className={`flex size-14 items-center justify-center rounded-full text-lg font-bold ${
+                            k.checkedIn
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100'
+                                : 'bg-muted text-muted-foreground'
+                        }`}>
                             {k.name.charAt(0)}
                         </div>
                         <div className="line-clamp-2 text-balance text-center text-sm font-medium leading-snug">{k.name}</div>
+                        {k.checkedIn && (
+                            <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white">
+                                Sudah absensi
+                            </span>
+                        )}
                     </button>
                 ))}
             </div>
