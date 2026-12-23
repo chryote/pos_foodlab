@@ -366,4 +366,165 @@ class EmployeeDailyPinTest extends TestCase
             'action' => 'attendance.pin_generated',
         ]);
     }
+
+    public function test_pos_login_selector_marks_only_today_attendance_for_the_current_outlet(): void
+    {
+        $otherKasir = User::create([
+            'name' => 'Kasir Sore',
+            'username' => 'kasir.sore',
+            'password' => 'secret',
+            'is_active' => true,
+        ]);
+        UserOutletRole::create([
+            'user_id' => $otherKasir->id,
+            'outlet_id' => $this->outlet->id,
+            'role' => 'kasir',
+            'is_active' => true,
+        ]);
+
+        AttendanceLog::create([
+            'user_id' => $this->kasir->id,
+            'outlet_id' => $this->outlet->id,
+            'verified_at' => now(),
+            'method' => 'photo',
+            'verification_status' => 'menunggu',
+        ]);
+        AttendanceLog::create([
+            'user_id' => $otherKasir->id,
+            'outlet_id' => $this->outlet->id,
+            'verified_at' => now()->subDay(),
+            'method' => 'photo',
+            'verification_status' => 'menunggu',
+        ]);
+
+        $this->withSession(['pos_outlet_id' => $this->outlet->id])
+            ->get('/pos/login')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('kasirs.0.id', $this->kasir->id)
+                ->where('kasirs.0.checkedIn', true)
+                ->where('kasirs.1.id', $otherKasir->id)
+                ->where('kasirs.1.checkedIn', false));
+    }
+
+    public function test_login_photo_step_does_not_create_a_duplicate_attendance_log(): void
+    {
+        AttendanceLog::create([
+            'user_id' => $this->kasir->id,
+            'outlet_id' => $this->outlet->id,
+            'verified_at' => now(),
+            'method' => 'photo',
+            'verification_status' => 'menunggu',
+        ]);
+
+        $this->withSession([
+            'pos_outlet_id' => $this->outlet->id,
+            'pos_login.role' => 'kasir',
+            'pos_login.kasir_id' => $this->kasir->id,
+            'pos_login.credential_verified_at' => now()->toIso8601String(),
+            'pos_login.pin_verified_at' => now()->toIso8601String(),
+        ])->post('/pos/login/face', [
+            'photo' => UploadedFile::fake()->image('duplicate-checkin.png'),
+        ])->assertRedirect(route('pos.login'));
+
+        $this->assertSame(1, AttendanceLog::where('user_id', $this->kasir->id)->count());
+        $this->assertNotNull(session('pos_login.face_verified_at'));
+    }
+
+    public function test_pos_can_check_in_another_active_kasir_once_with_pin_and_photo(): void
+    {
+        $otherKasir = User::create([
+            'name' => 'Kasir Sore',
+            'username' => 'kasir.sore',
+            'password' => 'secret',
+            'is_active' => true,
+        ]);
+        UserOutletRole::create([
+            'user_id' => $otherKasir->id,
+            'outlet_id' => $this->outlet->id,
+            'role' => 'kasir',
+            'is_active' => true,
+        ]);
+        $employee = Employee::create([
+            'user_id' => $otherKasir->id,
+            'company_id' => $this->penjualan->id,
+            'employment_type' => 'paruh_waktu',
+            'base_salary' => 1800000,
+            'joined_at' => now()->subMonths(3)->toDateString(),
+            'status' => 'aktif',
+        ]);
+        ['pin' => $pin] = app(EmployeePinService::class)->generateFor($employee);
+
+        $payload = [
+            'kasir_id' => $otherKasir->id,
+            'pin' => $pin,
+            'photo' => UploadedFile::fake()->image('other-checkin.png'),
+        ];
+
+        $this->actingAs($this->kasir)
+            ->withSession(['pos_outlet_id' => $this->outlet->id])
+            ->get('/pos')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('attendanceKasirs.0.id', $otherKasir->id)
+                ->where('attendanceKasirs.0.checkedIn', false));
+
+        $this->actingAs($this->kasir)
+            ->withSession(['pos_outlet_id' => $this->outlet->id])
+            ->from('/pos')
+            ->post('/pos/attendance', $payload)
+            ->assertRedirect('/pos')
+            ->assertSessionHas('success');
+
+        $log = AttendanceLog::where('user_id', $otherKasir->id)->firstOrFail();
+        $this->assertSame($this->outlet->id, $log->outlet_id);
+        $this->assertSame('photo', $log->method);
+        Storage::disk('local')->assertExists($log->photo_path);
+
+        $this->get('/pos')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('attendanceKasirs.0.id', $otherKasir->id)
+                ->where('attendanceKasirs.0.checkedIn', true));
+
+        $this->from('/pos')
+            ->post('/pos/attendance', [
+                'kasir_id' => $otherKasir->id,
+                'pin' => $pin,
+                'photo' => UploadedFile::fake()->image('duplicate-checkin.png'),
+            ])
+            ->assertSessionHasErrors('kasir_id');
+
+        $this->assertSame(1, AttendanceLog::where('user_id', $otherKasir->id)->count());
+    }
+
+    public function test_pos_attendance_action_rejects_a_kasir_from_another_outlet(): void
+    {
+        $otherOutlet = Outlet::create([
+            'company_id' => $this->penjualan->id,
+            'name' => 'Outlet Lain',
+            'is_active' => true,
+        ]);
+        $otherKasir = User::create([
+            'name' => 'Kasir Outlet Lain',
+            'username' => 'kasir.lain',
+            'password' => 'secret',
+            'is_active' => true,
+        ]);
+        UserOutletRole::create([
+            'user_id' => $otherKasir->id,
+            'outlet_id' => $otherOutlet->id,
+            'role' => 'kasir',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($this->kasir)
+            ->withSession(['pos_outlet_id' => $this->outlet->id])
+            ->from('/pos')
+            ->post('/pos/attendance', [
+                'kasir_id' => $otherKasir->id,
+                'pin' => '123456',
+                'photo' => UploadedFile::fake()->image('other-outlet.png'),
+            ])
+            ->assertSessionHasErrors('kasir_id');
+
+        $this->assertDatabaseMissing('attendance_logs', ['user_id' => $otherKasir->id]);
+    }
 }

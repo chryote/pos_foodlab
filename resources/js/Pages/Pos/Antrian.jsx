@@ -257,49 +257,47 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                 </section>
 
                 </div>
-
-                <div className="grid items-start gap-6 md:grid-cols-2">
-                <section>
-                    <div className="mb-1 text-lg font-bold">Menunggu Persetujuan Pembatalan</div>
-                    <p className="mb-2 text-[13px] text-muted-foreground">
-                        Permintaan sudah dikirim ke Admin Pusat untuk ditinjau.
-                    </p>
-                    <div className="flex flex-col gap-2">
-                        {pendingCancel.length === 0 && (
-                            <p className="text-sm text-muted-foreground">Tidak ada permintaan pembatalan menunggu.</p>
-                        )}
-                        {pendingCancel.map((o) => (
-                            <OrderCard key={o.id} order={o} showWait={false}>
-                                <span className="max-w-48 text-right text-[13px] italic text-muted-foreground">
-                                    Menunggu keputusan Admin Pusat melalui panel Admin.
-                                </span>
-                            </OrderCard>
-                        ))}
-                    </div>
-                </section>
-
-                <section>
-                    <div className="mb-2 text-lg font-bold">Riwayat Hari Ini</div>
-                    <div className="flex flex-col divide-y divide-border">
-                        {riwayat.length === 0 && (
-                            <p className="text-sm text-muted-foreground">Belum ada riwayat.</p>
-                        )}
-                        {riwayat.map((o) => (
-                            <div key={o.id} className="flex items-center justify-between py-2 text-sm">
-                                <span>
-                                    #{String(o.queueNo).padStart(3, '0')} &middot; {fmt(o.total)}
-                                </span>
-                                <span
-                                    className={`font-semibold ${
-                                        o.status === 'dibatalkan' ? 'text-destructive' : 'text-success'
-                                    }`}
-                                >
-                                    {o.status === 'dibatalkan' ? 'Dibatalkan' : 'Diambil'}
-                                </span>
-                            </div>
-                        ))}
-                    </div>
-                </section>
+                <div className='grid items-start gap-6 md:grid-cols-2'>
+                    <section>
+                        <div className="mb-1 text-lg font-bold">Menunggu Persetujuan Pembatalan</div>
+                        <p className="mb-2 text-[13px] text-muted-foreground">
+                            Permintaan sudah dikirim ke Admin Pusat untuk ditinjau.
+                        </p>
+                        <div className="flex flex-col gap-2">
+                            {pendingCancel.length === 0 && (
+                                <p className="text-sm text-muted-foreground">Tidak ada permintaan pembatalan menunggu.</p>
+                            )}
+                            {pendingCancel.map((o) => (
+                                <OrderCard key={o.id} order={o} showWait={false}>
+                                    <span className="max-w-48 text-right text-[13px] italic text-muted-foreground">
+                                        Menunggu keputusan Admin Pusat melalui panel Admin.
+                                    </span>
+                                </OrderCard>
+                            ))}
+                        </div>
+                    </section>
+                    <section>
+                        <div className="mb-2 text-lg font-bold">Riwayat Hari Ini</div>
+                        <div className="flex flex-col divide-y divide-border">
+                            {riwayat.length === 0 && (
+                                <p className="text-sm text-muted-foreground">Belum ada riwayat.</p>
+                            )}
+                            {riwayat.map((o) => (
+                                <div key={o.id} className="flex items-center justify-between py-2 text-sm">
+                                    <span>
+                                        #{String(o.queueNo).padStart(3, '0')} &middot; {fmt(o.total)}
+                                    </span>
+                                    <span
+                                        className={`font-semibold ${
+                                            o.status === 'dibatalkan' ? 'text-destructive' : 'text-success'
+                                        }`}
+                                    >
+                                        {o.status === 'dibatalkan' ? 'Dibatalkan' : 'Diambil'}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    </section>
                 </div>
             </div>
 

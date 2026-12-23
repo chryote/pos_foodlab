@@ -38,6 +38,7 @@ Route::prefix('pos')->name('pos.')->group(function () {
     Route::post('/login/face', [AuthController::class, 'verifyFace'])->name('login.face');
     Route::post('/login/checklist', [AuthController::class, 'completeChecklist'])->name('login.checklist');
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+    Route::post('/attendance', [AuthController::class, 'checkInOtherKasir'])->name('attendance.store');
 
     // SPV — sengaja DI LUAR grup pos.auth (tidak butuh kasir login duluan).
     // Bisa diakses dari 2 pintu: front-door (kredensial di layar login
