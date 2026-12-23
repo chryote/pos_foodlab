@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable(['name', 'code', 'type', 'shared_username', 'shared_password', 'is_active'])]
-#[Hidden(['shared_password'])]
+#[Hidden(['shared_password', 'shared_password_encrypted'])]
 class Company extends Model
 {
     use HasSharedCredential;
@@ -17,7 +17,6 @@ class Company extends Model
     {
         return [
             'is_active' => 'boolean',
-            'shared_password' => 'hashed',
         ];
     }
 

@@ -473,7 +473,15 @@ class AuthController extends Controller
 
         $shift = ! empty($data['shift_id'])
             ? Shift::where('outlet_id', $outlet->id)->whereKey((int) $data['shift_id'])->first()
-            : Shift::where('outlet_id', $outlet->id)->where('status', 'berjalan')->latest('id')->first();
+            : Shift::where('outlet_id', $outlet->id)->latest('id')->first();
+
+        if (! $shift) {
+            return back()->withErrors(['kasir_id' => 'Shift tidak ditemukan untuk absen pulang.']);
+        }
+
+        if ($shift->status !== 'ditutup') {
+            return back()->withErrors(['kasir_id' => 'Tutup shift terlebih dahulu sebelum melakukan absen pulang.']);
+        }
 
         try {
             $log = $attendance->recordPhotoCheckOut($staff, $outlet, $request->file('photo'), $documents, $shift);

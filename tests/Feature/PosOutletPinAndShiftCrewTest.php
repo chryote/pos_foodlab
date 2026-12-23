@@ -347,27 +347,13 @@ class PosOutletPinAndShiftCrewTest extends TestCase
 
         $this->assertDatabaseHas('shift_staff', ['shift_id' => $shift1->id, 'user_id' => $this->staff3->id, 'role' => 'barista']);
 
-        // Both staff1 and staff2 check out before/at end of Shift 1
+        // Cannot check out while Shift 1 is still open (berjalan)
         $this->from(route('pos.tutup-shift'))
             ->post(route('pos.attendance.checkout'), [
                 'kasir_id' => $this->staff1->id,
-                'photo' => UploadedFile::fake()->image('out1.png'),
-            ])->assertRedirect(route('pos.tutup-shift'));
-
-        $this->from(route('pos.tutup-shift'))
-            ->post(route('pos.attendance.checkout'), [
-                'kasir_id' => $this->staff2->id,
-                'photo' => UploadedFile::fake()->image('out2.png'),
-            ])->assertRedirect(route('pos.tutup-shift'));
-
-        $this->from(route('pos.tutup-shift'))
-            ->post(route('pos.attendance.checkout'), [
-                'kasir_id' => $this->staff3->id,
-                'photo' => UploadedFile::fake()->image('out3-s1.png'),
-            ])->assertRedirect(route('pos.tutup-shift'));
-
-        $this->assertNotNull($log1->fresh()->checked_out_at);
-        $this->assertNotNull($log2->fresh()->checked_out_at);
+                'shift_id' => $shift1->id,
+                'photo' => UploadedFile::fake()->image('early-out1.png'),
+            ])->assertSessionHasErrors('kasir_id');
 
         // Wajib Closing Stock + Closing Kas on Shift 1 close
         $this->from(route('pos.tutup-shift'))
@@ -386,6 +372,31 @@ class PosOutletPinAndShiftCrewTest extends TestCase
             ->post(route('pos.tutup-shift.store'), ['kas_fisik' => 300000, 'modal_berikutnya' => 300000])
             ->assertSessionHasNoErrors();
         $this->assertSame('ditutup', $shift1->fresh()->status);
+
+        // After Shift 1 is closed, staff1, staff2, and staff3 can submit checkout photos
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.attendance.checkout'), [
+                'kasir_id' => $this->staff1->id,
+                'shift_id' => $shift1->id,
+                'photo' => UploadedFile::fake()->image('out1.png'),
+            ])->assertRedirect(route('pos.tutup-shift'))->assertSessionHasNoErrors();
+
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.attendance.checkout'), [
+                'kasir_id' => $this->staff2->id,
+                'shift_id' => $shift1->id,
+                'photo' => UploadedFile::fake()->image('out2.png'),
+            ])->assertRedirect(route('pos.tutup-shift'))->assertSessionHasNoErrors();
+
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.attendance.checkout'), [
+                'kasir_id' => $this->staff3->id,
+                'shift_id' => $shift1->id,
+                'photo' => UploadedFile::fake()->image('out3-s1.png'),
+            ])->assertRedirect(route('pos.tutup-shift'))->assertSessionHasNoErrors();
+
+        $this->assertNotNull($log1->fresh()->checked_out_at);
+        $this->assertNotNull($log2->fresh()->checked_out_at);
 
         // Mulai Shift Baru -> Shift 2 requires Outlet PIN + face check-in for 2 people (staff3 + staff4)
         $this->post(route('pos.switch-kasir'))->assertRedirect(route('pos.login'));
@@ -412,9 +423,20 @@ class PosOutletPinAndShiftCrewTest extends TestCase
         $this->assertDatabaseHas('shift_staff', ['shift_id' => $shift2->id, 'user_id' => $this->staff3->id, 'role' => 'kasir']);
         $this->assertDatabaseHas('shift_staff', ['shift_id' => $shift2->id, 'user_id' => $this->staff4->id, 'role' => 'barista']);
 
+        // Close Shift 2 before checking out Shift 2 staff
+        ClosingStock::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift2->id,
+            'tanggal' => today(),
+            'has_kerugian' => false,
+            'created_at' => now(),
+        ]);
+        $this->post(route('pos.tutup-shift.store'), ['kas_fisik' => 300000, 'modal_berikutnya' => 300000])
+            ->assertSessionHasNoErrors();
+
         // Both Shift 2 employees check out too (including late-barista from Shift 1 checking in again for Shift 2!)
-        $this->post(route('pos.attendance.checkout'), ['kasir_id' => $this->staff3->id, 'photo' => UploadedFile::fake()->image('out3.png')]);
-        $this->post(route('pos.attendance.checkout'), ['kasir_id' => $this->staff4->id, 'photo' => UploadedFile::fake()->image('out4.png')]);
+        $this->post(route('pos.attendance.checkout'), ['kasir_id' => $this->staff3->id, 'shift_id' => $shift2->id, 'photo' => UploadedFile::fake()->image('out3.png')])->assertSessionHasNoErrors();
+        $this->post(route('pos.attendance.checkout'), ['kasir_id' => $this->staff4->id, 'shift_id' => $shift2->id, 'photo' => UploadedFile::fake()->image('out4.png')])->assertSessionHasNoErrors();
         $this->assertSame(5, AttendanceLog::where('outlet_id', $this->outlet->id)->whereNotNull('checked_out_at')->count());
         $this->assertSame(2, AttendanceLog::where('user_id', $this->staff3->id)->whereNotNull('checked_out_at')->count());
     }
@@ -495,7 +517,21 @@ class PosOutletPinAndShiftCrewTest extends TestCase
                 ->where('shiftCrew.1.shiftRole', 'barista')
                 ->where('shiftCrew.1.checkedOut', false));
 
-        // Both staff1 and staff2 can check out normally on Shift 2
+        // Cannot check out while Shift 2 is still running
+        $this->post(route('pos.attendance.checkout'), ['kasir_id' => $this->staff1->id, 'shift_id' => $shift2->id, 'photo' => UploadedFile::fake()->image('s2-early.png')])
+            ->assertSessionHasErrors('kasir_id');
+
+        // Close Shift 2, then both staff1 and staff2 can submit checkout photos
+        ClosingStock::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift2->id,
+            'tanggal' => today(),
+            'has_kerugian' => false,
+            'created_at' => now(),
+        ]);
+        $this->post(route('pos.tutup-shift.store'), ['kas_fisik' => 300000, 'modal_berikutnya' => 300000])
+            ->assertSessionHasNoErrors();
+
         $this->post(route('pos.attendance.checkout'), ['kasir_id' => $this->staff1->id, 'shift_id' => $shift2->id, 'photo' => UploadedFile::fake()->image('s2-out1.png')])->assertSessionHasNoErrors();
         $this->post(route('pos.attendance.checkout'), ['kasir_id' => $this->staff2->id, 'shift_id' => $shift2->id, 'photo' => UploadedFile::fake()->image('s2-out2.png')])->assertSessionHasNoErrors();
         $this->assertSame(0, AttendanceLog::where('outlet_id', $this->outlet->id)->whereNull('checked_out_at')->count());

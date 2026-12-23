@@ -647,7 +647,7 @@ function AttendanceButton({ onClick }) {
             size="icon-xs"
             className="shrink-0 sm:h-9 sm:w-auto sm:gap-1.5 sm:px-2"
             aria-label="Presensi outlet"
-            title="Presensi outlet (daftar bertugas, ganti kasir, check-out)"
+            title="Presensi outlet (daftar bertugas, ganti kasir, tambah presensi)"
             data-sorot="tombol-absensi"
             onClick={onClick}
         >
@@ -660,7 +660,6 @@ function AttendanceButton({ onClick }) {
 function OtherKasirAttendanceDialog({
     open,
     onOpenChange,
-    shiftId = null,
     shiftCrew = [],
     availableStaff = [],
     kasirs = [],
@@ -684,7 +683,6 @@ function OtherKasirAttendanceDialog({
     const canSwitchToKasir = Boolean(
         selectedDuty && selectedDuty.shiftRole === 'barista' && selectedDuty.checkedIn && !selectedDuty.checkedOut
     );
-    const canCheckoutSelected = Boolean(selectedDuty && selectedDuty.checkedIn && !selectedDuty.checkedOut);
 
     useEffect(() => {
         if (!open) {
@@ -704,23 +702,6 @@ function OtherKasirAttendanceDialog({
                 onSuccess: () => {
                     setSelectedAddId('');
                     toast.success(`Presensi ${selectedAdd.name} berhasil dicatat sebagai Barista.`);
-                },
-                onFinish: () => setProcessing(false),
-            }
-        );
-    }
-
-    function submitCheckOut(photo) {
-        if (!selectedDuty) return;
-        setProcessing(true);
-        router.post(
-            route('pos.attendance.checkout'),
-            { kasir_id: Number(selectedDutyId), shift_id: shiftId, photo },
-            {
-                forceFormData: true,
-                onSuccess: () => {
-                    setSelectedDutyId('');
-                    toast.success(`Check-out ${selectedDuty.name} berhasil dicatat.`);
                 },
                 onFinish: () => setProcessing(false),
             }
@@ -749,7 +730,7 @@ function OtherKasirAttendanceDialog({
                 <DialogHeader>
                     <DialogTitle>Menu Presensi</DialogTitle>
                     <DialogDescription>
-                        Daftar karyawan bertugas pada shift ini. Ketuk kartu untuk ganti kasir, check-out pulang, atau tambah presensi.
+                        Daftar karyawan bertugas pada shift ini. Ketuk Barista untuk ganti kasir atau tambah presensi karyawan. Absen pulang dilakukan setelah Tutup Shift.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -823,25 +804,16 @@ function OtherKasirAttendanceDialog({
                 {selectedDuty && (
                     <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/30 p-3">
                         <div className="text-sm font-medium">
-                            Aksi untuk <span className="font-semibold">{selectedDuty.name}</span>
+                            {selectedDuty.name} ({selectedDuty.shiftRole === 'kasir' ? 'Kasir' : 'Barista'})
                         </div>
-                        {canSwitchToKasir && (
+                        {canSwitchToKasir ? (
                             <Button type="button" disabled={processing} onClick={submitSwitchKasir}>
                                 Jadikan Kasir (Ganti Kasir)
                             </Button>
-                        )}
-                        {canCheckoutSelected && (
-                            <div className="flex flex-col items-center gap-2 text-center">
-                                <p className="text-xs text-muted-foreground">
-                                    Ambil foto kamera untuk mencatat check-out pulang {selectedDuty.name}.
-                                </p>
-                                <FaceCapture
-                                    key={`checkout-${selectedDuty.id}`}
-                                    onCapture={submitCheckOut}
-                                    buttonLabel="Ambil Foto Check-Out"
-                                    disabled={processing}
-                                />
-                            </div>
+                        ) : (
+                            <p className="text-xs text-muted-foreground">
+                                Karyawan ini bertugas sebagai Kasir aktif. Absen pulang tersedia setelah Tutup Shift.
+                            </p>
                         )}
                     </div>
                 )}
@@ -1090,7 +1062,6 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                 <OtherKasirAttendanceDialog
                     open={attendanceOpen}
                     onOpenChange={setAttendanceOpen}
-                    shiftId={shift?.id ?? null}
                     shiftCrew={shiftCrew}
                     availableStaff={availableStaff}
                     kasirs={attendanceKasirs}
@@ -1427,7 +1398,6 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
             <OtherKasirAttendanceDialog
                 open={attendanceOpen}
                 onOpenChange={setAttendanceOpen}
-                shiftId={shift?.id ?? null}
                 shiftCrew={shiftCrew}
                 availableStaff={availableStaff}
                 kasirs={attendanceKasirs}

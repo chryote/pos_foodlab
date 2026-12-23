@@ -35,7 +35,22 @@ class OutletsTable
                     ->placeholder('Belum dicatat')
                     ->alignEnd(),
                 TextColumn::make('kasirs_count')->label('Staf Outlet')->alignCenter(),
-                TextColumn::make('shared_username')->label('Username Bersama')->fontFamily('mono')->placeholder('—')->searchable(),
+                TextColumn::make('shared_username')
+                    ->label('Username Login')
+                    ->fontFamily('mono')
+                    ->copyable()
+                    ->copyMessage('Username login disalin')
+                    ->placeholder('—')
+                    ->searchable(),
+                TextColumn::make('shared_password_plain')
+                    ->label('Password Login')
+                    ->fontFamily('mono')
+                    ->badge()
+                    ->color(fn (?string $state): string => filled($state) ? 'info' : 'gray')
+                    ->placeholder(fn (Outlet $record): string => filled($record->shared_password) ? 'Putar untuk lihat' : 'Belum diatur')
+                    ->copyable()
+                    ->copyMessage('Password login disalin')
+                    ->visible(fn (): bool => AdminPusatAccess::check()),
                 TextColumn::make('pin')
                     ->label('PIN Outlet')
                     ->fontFamily('mono')

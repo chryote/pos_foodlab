@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 
 #[Fillable(['company_id', 'name', 'address', 'modal_awal', 'shared_username', 'shared_password', 'is_active'])]
-#[Hidden(['shared_password', 'pin_hash', 'pin_encrypted'])]
+#[Hidden(['shared_password', 'shared_password_encrypted', 'pin_hash', 'pin_encrypted'])]
 class Outlet extends Model
 {
     use HasSharedCredential;
@@ -21,7 +21,6 @@ class Outlet extends Model
         return [
             'modal_awal' => 'decimal:2',
             'is_active' => 'boolean',
-            'shared_password' => 'hashed',
             'pin_encrypted' => 'encrypted',
             'pin_updated_at' => 'datetime',
         ];

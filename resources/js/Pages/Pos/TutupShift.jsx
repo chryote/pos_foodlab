@@ -42,7 +42,6 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
     const printerSettings = loadPrinterSettings(printerDefault);
 
     const crewList = shiftCrew.length > 0 ? shiftCrew : (selfAttendance ? [{ ...selfAttendance, shiftRole: 'kasir' }] : []);
-    const pendingCheckouts = crewList.filter((m) => m.checkedIn && !m.checkedOut);
 
     useEffect(() => {
         restoreUsbPrinter();
@@ -99,7 +98,7 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
         );
     }
 
-    const canSelfCheckout = Boolean(selfAttendance?.checkedIn && !selfAttendance?.checkedOut);
+    const canSelfCheckout = Boolean(alreadyClosed && selfAttendance?.checkedIn && (!selfAttendance?.checkedOut || !selfAttendance?.hasCheckoutPhoto));
 
     function selisihLabel(selisih) {
         if (selisih === 0) return <span className="font-semibold text-success">Sesuai (Rp0)</span>;
@@ -171,18 +170,10 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                                             }`}>
                                                 {member.shiftRole === 'kasir' ? 'Kasir' : 'Barista'}
                                             </span>
-                                            {member.checkedOut ? (
-                                                <div className="flex flex-col items-center gap-1.5">
-                                                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                                                        Pulang {fmtClock(member.checkedOutAt)}
-                                                    </span>
-                                                    {!member.hasCheckoutPhoto && (
-                                                        <Button size="sm" variant="outline" onClick={() => setCheckoutTarget(member)}>
-                                                            <CameraIcon className="size-3.5" />
-                                                            Foto Pulang
-                                                        </Button>
-                                                    )}
-                                                </div>
+                                            {member.checkedOut && member.hasCheckoutPhoto ? (
+                                                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                                    Pulang {fmtClock(member.checkedOutAt)}
+                                                </span>
                                             ) : member.checkedIn ? (
                                                 <Button size="sm" variant="outline" onClick={() => setCheckoutTarget(member)}>
                                                     <CameraIcon className="size-3.5" />
@@ -221,43 +212,6 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                                     Ke Closing Stock
                                 </Button>
                             </div>
-                        )}
-
-                        {pendingCheckouts.length > 0 && (
-                            <Card>
-                                <CardContent className="flex flex-col gap-3 pt-4">
-                                    <div className="text-sm font-semibold">Presensi Pulang Karyawan Shift Ini</div>
-                                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                                        {crewList.map((member) => (
-                                            <div
-                                                key={member.id}
-                                                className="flex flex-col items-center justify-between gap-2 rounded-xl border border-border p-3 text-center"
-                                            >
-                                                <div className="text-sm font-medium">{member.name}</div>
-                                                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                                                    member.shiftRole === 'kasir'
-                                                        ? 'bg-primary text-primary-foreground'
-                                                        : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
-                                                }`}>
-                                                    {member.shiftRole === 'kasir' ? 'Kasir' : 'Barista'}
-                                                </span>
-                                                {member.checkedOut ? (
-                                                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                                                        Pulang {fmtClock(member.checkedOutAt)}
-                                                    </span>
-                                                ) : member.checkedIn ? (
-                                                    <Button size="sm" variant="outline" onClick={() => setCheckoutTarget(member)}>
-                                                        <CameraIcon className="size-3.5" />
-                                                        Absen Pulang
-                                                    </Button>
-                                                ) : (
-                                                    <span className="text-[11px] text-muted-foreground">Belum check-in</span>
-                                                )}
-                                            </div>
-                                        ))}
-                                    </div>
-                                </CardContent>
-                            </Card>
                         )}
 
                         <div className="flex flex-col gap-4 md:flex-row">
