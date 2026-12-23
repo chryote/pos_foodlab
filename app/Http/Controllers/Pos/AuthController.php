@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\DailyCredential;
 use App\Models\Outlet;
+use App\Models\PosChecklistItem;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\ActivityLogger;
@@ -19,6 +20,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use RuntimeException;
 
@@ -70,6 +72,12 @@ class AuthController extends Controller
             'role' => $role,
             'selectedKasir' => $kasirId ? User::find($kasirId)?->only(['id', 'name']) : null,
             'spvName' => $role === 'spv' ? User::find($session->get('pos_login.spv_user_id'))?->name : null,
+            'checklistItems' => PosChecklistItem::activeItems()
+                ->map(fn (PosChecklistItem $item) => [
+                    'id' => $item->key,
+                    'label' => $item->label,
+                ])
+                ->values(),
         ]);
     }
 
@@ -410,12 +418,16 @@ class AuthController extends Controller
 
     public function completeChecklist(Request $request, ShiftService $shiftService)
     {
+        $activeKeys = PosChecklistItem::activeKeys();
+
         $data = $request->validate([
-            'items' => ['required', 'array'],
-            'items.*' => ['string', 'in:'.implode(',', ShiftService::CHECKLIST_ITEMS)],
+            'items' => $activeKeys === [] ? ['present', 'array'] : ['required', 'array'],
+            'items.*' => $activeKeys === [] ? ['string'] : ['string', Rule::in($activeKeys)],
         ]);
 
-        if (count(array_unique($data['items'])) !== count(ShiftService::CHECKLIST_ITEMS)) {
+        $submitted = array_unique($data['items'] ?? []);
+
+        if (count(array_intersect($activeKeys, $submitted)) !== count($activeKeys)) {
             return back()->withErrors(['items' => 'Semua checklist harus diselesaikan.']);
         }
 

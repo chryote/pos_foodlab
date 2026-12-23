@@ -8,13 +8,6 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import FaceCapture from '@/Components/Pos/FaceCapture';
 
-const CHECKLIST_ITEMS = [
-    { id: 'meja', label: 'Bersihkan meja & area booth' },
-    { id: 'tv', label: 'Nyalakan layar TV antrian' },
-    { id: 'mesin', label: 'Nyalakan & panaskan mesin kopi' },
-    { id: 'alat', label: 'Cek kelengkapan alat kasir (printer, laci kas)' },
-];
-
 function goBack() {
     router.post(route('pos.login.back'));
 }
@@ -242,12 +235,12 @@ function FaceStep({ role, selectedKasir, spvName, errors }) {
     );
 }
 
-function ChecklistStep({ errors, selectedKasir }) {
+function ChecklistStep({ errors, selectedKasir, checklistItems = [] }) {
     const [checked, setChecked] = useState({});
     const [processing, setProcessing] = useState(false);
     const [showMotivation, setShowMotivation] = useState(false);
 
-    const allDone = CHECKLIST_ITEMS.every((it) => checked[it.id]);
+    const allDone = checklistItems.every((it) => checked[it.id]);
 
     function toggle(id) {
         setChecked((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -285,22 +278,28 @@ function ChecklistStep({ errors, selectedKasir }) {
                     Selesaikan semua item, lalu ketuk &quot;Semua Siap&quot;.
                 </p>
             </div>
-            <div className="flex flex-col gap-2">
-                {CHECKLIST_ITEMS.map((it) => (
-                    <label
-                        key={it.id}
-                        className={`flex items-center gap-3 rounded-lg border px-3 py-3 ${
-                            checked[it.id] ? 'border-success bg-success/10' : 'border-border bg-card'
-                        }`}
-                    >
-                        <Checkbox
-                            checked={!!checked[it.id]}
-                            onCheckedChange={() => toggle(it.id)}
-                        />
-                        <span className="text-sm font-medium">{it.label}</span>
-                    </label>
-                ))}
-            </div>
+            {checklistItems.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-sm text-muted-foreground">
+                    Belum ada item checklist aktif. Ketuk &quot;Semua Siap&quot; untuk melanjutkan.
+                </div>
+            ) : (
+                <div className="flex flex-col gap-2">
+                    {checklistItems.map((it) => (
+                        <label
+                            key={it.id}
+                            className={`flex items-center gap-3 rounded-lg border px-3 py-3 ${
+                                checked[it.id] ? 'border-success bg-success/10' : 'border-border bg-card'
+                            }`}
+                        >
+                            <Checkbox
+                                checked={!!checked[it.id]}
+                                onCheckedChange={() => toggle(it.id)}
+                            />
+                            <span className="text-sm font-medium">{it.label}</span>
+                        </label>
+                    ))}
+                </div>
+            )}
             {errors.items && <p className="text-sm text-destructive">{errors.items}</p>}
             <Button disabled={!allDone || processing || showMotivation} onClick={confirmAllReady}>
                 Semua Siap
@@ -309,7 +308,7 @@ function ChecklistStep({ errors, selectedKasir }) {
     );
 }
 
-export default function Login({ outlet, kasirs, step, role, selectedKasir, spvName, errors }) {
+export default function Login({ outlet, kasirs, step, role, selectedKasir, spvName, checklistItems = [], errors }) {
     return (
         <div className="flex min-h-screen bg-background">
             <div className="hidden w-96 flex-col justify-between bg-surface-dark p-10 text-white lg:flex">
@@ -353,7 +352,7 @@ export default function Login({ outlet, kasirs, step, role, selectedKasir, spvNa
                             />
                         )}
                         {step === 'checklist' && (
-                            <ChecklistStep errors={errors} selectedKasir={selectedKasir} />
+                            <ChecklistStep errors={errors} selectedKasir={selectedKasir} checklistItems={checklistItems} />
                         )}
                     </CardContent>
                 </Card>

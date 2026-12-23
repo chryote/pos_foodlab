@@ -3,6 +3,7 @@
 namespace App\Services\Pos;
 
 use App\Models\Outlet;
+use App\Models\PosChecklistItem;
 use App\Models\Shift;
 use App\Models\ShiftChecklist;
 use App\Models\User;
@@ -53,7 +54,7 @@ class ShiftService
                 'status' => 'berjalan',
             ]);
 
-            foreach (self::CHECKLIST_ITEMS as $item) {
+            foreach (PosChecklistItem::activeKeys() as $item) {
                 ShiftChecklist::create([
                     'shift_id' => $shift->id,
                     'item_key' => $item,
