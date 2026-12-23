@@ -82,7 +82,8 @@ export default function PrinterSettings({ open, onClose, outletName, outletAddre
             await printReceipt(sampleReceipt(), outletName, settings, receiptFormat, outletAddress);
             toast.success('Uji cetak dikirim ke printer.');
         } catch (e) {
-            toast.error(e?.message || 'Uji cetak gagal.');
+            setPaired(pairedPrinterName(settings.mode));
+            if (e?.name !== 'NotFoundError') toast.error(e?.message || 'Uji cetak gagal.');
         } finally {
             setBusy(false);
         }
@@ -94,7 +95,8 @@ export default function PrinterSettings({ open, onClose, outletName, outletAddre
             await openCashDrawer(settings);
             toast.success('Perintah buka laci dikirim ke printer.');
         } catch (e) {
-            toast.error(e?.message || 'Gagal membuka laci kas.');
+            setPaired(pairedPrinterName(settings.mode));
+            if (e?.name !== 'NotFoundError') toast.error(e?.message || 'Gagal membuka laci kas.');
         } finally {
             setBusy(false);
         }
