@@ -37,10 +37,19 @@ class AttendanceService
      */
     public function todayLogsByUser(Outlet $outlet, ?Shift $shift = null): Collection
     {
+        $hasShiftCrew = $shift?->staff()->exists() ?? false;
+
         return AttendanceLog::query()
             ->where('outlet_id', $outlet->id)
             ->whereBetween('verified_at', [now()->startOfDay(), now()->endOfDay()])
-            ->when($shift, fn ($q) => $q->where(fn ($sub) => $sub->where('shift_id', $shift->id)->orWhereNull('shift_id')))
+            ->when($shift, function ($q) use ($shift, $hasShiftCrew) {
+                $q->where(function ($sub) use ($shift, $hasShiftCrew) {
+                    $sub->where('shift_id', $shift->id);
+                    if (! $hasShiftCrew) {
+                        $sub->orWhereNull('shift_id');
+                    }
+                });
+            })
             ->orderByDesc('id')
             ->get()
             ->unique('user_id')
@@ -49,6 +58,35 @@ class AttendanceService
 
     public function todayLog(User $user, Outlet $outlet, ?Shift $shift = null): ?AttendanceLog
     {
+        if ($shift) {
+            $crewRow = ShiftStaff::where('shift_id', $shift->id)
+                ->where('user_id', $user->id)
+                ->with('attendanceLog')
+                ->first();
+
+            if ($crewRow) {
+                if ($crewRow->attendanceLog) {
+                    return $crewRow->attendanceLog;
+                }
+
+                return AttendanceLog::query()
+                    ->where('user_id', $user->id)
+                    ->where('outlet_id', $outlet->id)
+                    ->where('shift_id', $shift->id)
+                    ->latest('id')
+                    ->first();
+            }
+
+            if ($shift->staff()->exists()) {
+                return AttendanceLog::query()
+                    ->where('user_id', $user->id)
+                    ->where('outlet_id', $outlet->id)
+                    ->where('shift_id', $shift->id)
+                    ->latest('id')
+                    ->first();
+            }
+        }
+
         return AttendanceLog::query()
             ->where('user_id', $user->id)
             ->where('outlet_id', $outlet->id)
@@ -87,7 +125,7 @@ class AttendanceService
     }
 
     /**
-     * @return array{id:int,name:string,shiftRole?:string,checkedIn:bool,checkedOut:bool,checkedInAt:?string,checkedOutAt:?string,isSelf?:bool}
+     * @return array{id:int,name:string,shiftRole?:string,checkedIn:bool,checkedOut:bool,hasCheckoutPhoto?:bool,checkedInAt:?string,checkedOutAt:?string,isSelf?:bool}
      */
     public function formatAttendanceStatus(User $user, ?AttendanceLog $log, ?string $shiftRole = null): array
     {
@@ -96,6 +134,7 @@ class AttendanceService
             'name' => $user->name,
             'checkedIn' => $log !== null,
             'checkedOut' => $log?->checked_out_at !== null,
+            'hasCheckoutPhoto' => filled($log?->checkout_photo_path),
             'checkedInAt' => $log?->verified_at?->toIso8601String(),
             'checkedOutAt' => $log?->checked_out_at?->toIso8601String(),
         ];
@@ -128,7 +167,12 @@ class AttendanceService
                 return $staffRows
                     ->filter(fn (ShiftStaff $row) => $row->user !== null)
                     ->map(function (ShiftStaff $row) use ($outlet, $shift) {
-                        $log = $row->attendanceLog ?? $this->todayLog($row->user, $outlet, $shift);
+                        $log = $row->attendanceLog ?? AttendanceLog::query()
+                            ->where('user_id', $row->user_id)
+                            ->where('outlet_id', $outlet->id)
+                            ->where('shift_id', $shift->id)
+                            ->latest('id')
+                            ->first();
 
                         return $this->formatAttendanceStatus($row->user, $log, $row->role);
                     })
@@ -168,6 +212,29 @@ class AttendanceService
         return $self
             ? [$this->formatAttendanceStatus($self, $this->todayLog($self, $outlet), 'kasir')]
             : [];
+    }
+
+    /**
+     * Tutup otomatis absensi yang masih terbuka pada shift yang baru ditutup
+     * agar tidak tertinggal "Belum check-out" di dasbor Admin.
+     */
+    public function closeOpenLogsForShift(Shift $shift): int
+    {
+        $logIds = $shift->staff()
+            ->whereNotNull('attendance_log_id')
+            ->pluck('attendance_log_id');
+
+        $closedAt = $shift->closed_at ?? now();
+
+        return AttendanceLog::query()
+            ->whereNull('checked_out_at')
+            ->where(function ($q) use ($shift, $logIds) {
+                $q->where('shift_id', $shift->id);
+                if ($logIds->isNotEmpty()) {
+                    $q->orWhereIn('id', $logIds);
+                }
+            })
+            ->update(['checked_out_at' => $closedAt]);
     }
 
     public function recordPhotoCheckIn(
@@ -224,7 +291,7 @@ class AttendanceService
     }
 
     /**
-     * Catat waktu dan foto check-out (pulang) untuk pegawai outlet pada hari ini.
+     * Catat waktu dan foto check-out (pulang) untuk pegawai outlet pada shift/hari ini.
      */
     public function recordPhotoCheckOut(
         User $user,
@@ -239,7 +306,12 @@ class AttendanceService
             throw new RuntimeException('Karyawan belum melakukan check-in hari ini.');
         }
 
-        if ($existing->checked_out_at !== null) {
+        $canAttachClosedShiftPhoto = $shift
+            && $shift->status === 'ditutup'
+            && $existing->shift_id === $shift->id
+            && blank($existing->checkout_photo_path);
+
+        if ($existing->checked_out_at !== null && ! $canAttachClosedShiftPhoto) {
             throw new RuntimeException('Karyawan sudah melakukan check-out hari ini.');
         }
 
@@ -255,26 +327,23 @@ class AttendanceService
             return DB::transaction(function () use ($user, $outlet, $shift, $document, $documents): AttendanceLog {
                 User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
-                $log = AttendanceLog::query()
-                    ->where('user_id', $user->id)
-                    ->where('outlet_id', $outlet->id)
-                    ->whereBetween('verified_at', [now()->startOfDay(), now()->endOfDay()])
-                    ->when($shift, fn ($q) => $q->where(fn ($sub) => $sub->where('shift_id', $shift->id)->orWhereNull('shift_id')))
-                    ->orderByRaw('case when checked_out_at is null then 0 else 1 end')
-                    ->lockForUpdate()
-                    ->latest('id')
-                    ->first();
+                $log = $this->findLatestCheckOutCandidate($user, $outlet, $shift, lock: true);
 
                 if (! $log) {
                     throw new RuntimeException('Karyawan belum melakukan check-in hari ini.');
                 }
 
-                if ($log->checked_out_at !== null) {
+                $canAttachClosedShiftPhoto = $shift
+                    && $shift->status === 'ditutup'
+                    && $log->shift_id === $shift->id
+                    && blank($log->checkout_photo_path);
+
+                if ($log->checked_out_at !== null && ! $canAttachClosedShiftPhoto) {
                     throw new RuntimeException('Karyawan sudah melakukan check-out hari ini.');
                 }
 
                 $log->update([
-                    'checked_out_at' => now(),
+                    'checked_out_at' => $log->checked_out_at ?? now(),
                     'checkout_photo_path' => $document->path,
                 ]);
                 $documents->attachTo([$document], $log);
@@ -288,15 +357,30 @@ class AttendanceService
         }
     }
 
-    private function findLatestCheckOutCandidate(User $user, Outlet $outlet, ?Shift $shift = null): ?AttendanceLog
+    private function findLatestCheckOutCandidate(User $user, Outlet $outlet, ?Shift $shift = null, bool $lock = false): ?AttendanceLog
     {
-        return AttendanceLog::query()
+        $userInShiftCrew = $shift
+            ? ShiftStaff::where('shift_id', $shift->id)->where('user_id', $user->id)->exists()
+            : false;
+
+        $query = AttendanceLog::query()
             ->where('user_id', $user->id)
             ->where('outlet_id', $outlet->id)
-            ->whereBetween('verified_at', [now()->startOfDay(), now()->endOfDay()])
-            ->when($shift, fn ($q) => $q->where(fn ($sub) => $sub->where('shift_id', $shift->id)->orWhereNull('shift_id')))
+            ->when($shift, function ($q) use ($shift, $userInShiftCrew) {
+                $q->where(function ($sub) use ($shift, $userInShiftCrew) {
+                    $sub->where('shift_id', $shift->id);
+                    if (! $userInShiftCrew) {
+                        $sub->orWhereNull('shift_id');
+                    }
+                });
+            }, fn ($q) => $q->whereBetween('verified_at', [now()->startOfDay(), now()->endOfDay()]))
             ->orderByRaw('case when checked_out_at is null then 0 else 1 end')
-            ->latest('id')
-            ->first();
+            ->latest('id');
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        return $query->first();
     }
 }

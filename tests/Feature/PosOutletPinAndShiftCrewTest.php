@@ -418,4 +418,86 @@ class PosOutletPinAndShiftCrewTest extends TestCase
         $this->assertSame(5, AttendanceLog::where('outlet_id', $this->outlet->id)->whereNotNull('checked_out_at')->count());
         $this->assertSame(2, AttendanceLog::where('user_id', $this->staff3->id)->whereNotNull('checked_out_at')->count());
     }
+
+    public function test_reusing_same_kasir_and_barista_on_same_day_auto_closes_shift_logs_and_prevents_stale_checkout_status(): void
+    {
+        // Earlier unlinked shift attendance already checked out on the same day
+        AttendanceLog::create([
+            'user_id' => $this->staff1->id,
+            'outlet_id' => $this->outlet->id,
+            'verified_at' => now()->subHours(3),
+            'checked_out_at' => now()->subHours(2),
+            'method' => 'photo',
+            'checkout_photo_path' => 'attendance/earlier-out.jpg',
+            'verification_status' => 'menunggu',
+        ]);
+
+        // Shift 1 login with staff1 (Kasir) + staff2 (Barista)
+        $this->post('/pos/login/credential', ['username' => 'kotabaru.pos', 'password' => 'Booth#123']);
+        $this->withSession(session()->all())->post('/pos/login/pin', ['pin' => '654321']);
+        $this->withSession(session()->all())->post('/pos/login/face', ['user_id' => $this->staff1->id, 'photo' => UploadedFile::fake()->image('s1-k.png')]);
+        $this->withSession(session()->all())->post('/pos/login/face', ['user_id' => $this->staff2->id, 'photo' => UploadedFile::fake()->image('s1-b.png')]);
+        $this->withSession(session()->all())->post('/pos/login/attendance-done');
+        $this->withSession(session()->all())->post('/pos/login/kasir', ['kasir_id' => $this->staff1->id]);
+        $this->withSession(session()->all())->post(route('pos.login.checklist'), ['items' => PosChecklistItem::activeKeys()]);
+
+        $shift1 = Shift::latest('id')->firstOrFail();
+
+        // Transaksi & TutupShift must show checkedOut = false (not the earlier 10:20 checkout!)
+        $this->get(route('pos.home'))
+            ->assertInertia(fn (Assert $p) => $p
+                ->where('shiftCrew.0.id', $this->staff1->id)
+                ->where('shiftCrew.0.checkedOut', false)
+                ->where('shiftCrew.1.id', $this->staff2->id)
+                ->where('shiftCrew.1.checkedOut', false));
+
+        // Closing Shift 1 without manual photo check-out auto-closes both attendance logs (nothing left hanging)
+        ClosingStock::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift1->id,
+            'tanggal' => today(),
+            'has_kerugian' => false,
+            'created_at' => now(),
+        ]);
+
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.tutup-shift.store'), ['kas_fisik' => 300000, 'modal_berikutnya' => 300000])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(0, AttendanceLog::where('outlet_id', $this->outlet->id)->whereNull('checked_out_at')->count());
+
+        // Crew can still attach their checkout photo on the closed shift summary screen
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.attendance.checkout'), [
+                'kasir_id' => $this->staff2->id,
+                'shift_id' => $shift1->id,
+                'photo' => UploadedFile::fake()->image('late-photo-s1.png'),
+            ])
+            ->assertRedirect(route('pos.tutup-shift'))
+            ->assertSessionHasNoErrors();
+
+        // Starting Shift 2 on the same day with the exact same staff1 & staff2 works cleanly
+        $this->post(route('pos.switch-kasir'))->assertRedirect(route('pos.login'));
+        $this->withSession(session()->all())->post('/pos/login/pin', ['pin' => '654321']);
+        $this->withSession(session()->all())->post('/pos/login/face', ['user_id' => $this->staff1->id, 'photo' => UploadedFile::fake()->image('s2-k.png')])->assertSessionHasNoErrors();
+        $this->withSession(session()->all())->post('/pos/login/face', ['user_id' => $this->staff2->id, 'photo' => UploadedFile::fake()->image('s2-b.png')])->assertSessionHasNoErrors();
+        $this->withSession(session()->all())->post('/pos/login/attendance-done');
+        $this->withSession(session()->all())->post('/pos/login/kasir', ['kasir_id' => $this->staff2->id]);
+        $this->withSession(session()->all())->post(route('pos.login.checklist'), ['items' => PosChecklistItem::activeKeys()])->assertRedirect(route('pos.home'));
+
+        $shift2 = Shift::where('id', '!=', $shift1->id)->firstOrFail();
+        $this->get(route('pos.home'))
+            ->assertInertia(fn (Assert $p) => $p
+                ->where('shiftCrew.0.id', $this->staff2->id)
+                ->where('shiftCrew.0.shiftRole', 'kasir')
+                ->where('shiftCrew.0.checkedOut', false)
+                ->where('shiftCrew.1.id', $this->staff1->id)
+                ->where('shiftCrew.1.shiftRole', 'barista')
+                ->where('shiftCrew.1.checkedOut', false));
+
+        // Both staff1 and staff2 can check out normally on Shift 2
+        $this->post(route('pos.attendance.checkout'), ['kasir_id' => $this->staff1->id, 'shift_id' => $shift2->id, 'photo' => UploadedFile::fake()->image('s2-out1.png')])->assertSessionHasNoErrors();
+        $this->post(route('pos.attendance.checkout'), ['kasir_id' => $this->staff2->id, 'shift_id' => $shift2->id, 'photo' => UploadedFile::fake()->image('s2-out2.png')])->assertSessionHasNoErrors();
+        $this->assertSame(0, AttendanceLog::where('outlet_id', $this->outlet->id)->whereNull('checked_out_at')->count());
+    }
 }

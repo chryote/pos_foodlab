@@ -660,6 +660,7 @@ function AttendanceButton({ onClick }) {
 function OtherKasirAttendanceDialog({
     open,
     onOpenChange,
+    shiftId = null,
     shiftCrew = [],
     availableStaff = [],
     kasirs = [],
@@ -714,7 +715,7 @@ function OtherKasirAttendanceDialog({
         setProcessing(true);
         router.post(
             route('pos.attendance.checkout'),
-            { kasir_id: Number(selectedDutyId), photo },
+            { kasir_id: Number(selectedDutyId), shift_id: shiftId, photo },
             {
                 forceFormData: true,
                 onSuccess: () => {
@@ -1089,6 +1090,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                 <OtherKasirAttendanceDialog
                     open={attendanceOpen}
                     onOpenChange={setAttendanceOpen}
+                    shiftId={shift?.id ?? null}
                     shiftCrew={shiftCrew}
                     availableStaff={availableStaff}
                     kasirs={attendanceKasirs}
@@ -1425,6 +1427,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
             <OtherKasirAttendanceDialog
                 open={attendanceOpen}
                 onOpenChange={setAttendanceOpen}
+                shiftId={shift?.id ?? null}
                 shiftCrew={shiftCrew}
                 availableStaff={availableStaff}
                 kasirs={attendanceKasirs}

@@ -258,12 +258,15 @@ class AuthController extends Controller
             if (! $log) {
                 $existingOpen = $attendance->openLog($staff, $outlet);
 
-                if (! isset($checkedInMap[$staff->id]) && $existingOpen) {
+                if ($existingOpen && $existingOpen->shift_id === null) {
+                    $logId = $existingOpen->id;
+                    $checkedInAt = $existingOpen->verified_at->toIso8601String();
+                } elseif (! isset($checkedInMap[$staff->id]) && $existingOpen) {
                     return back()->withErrors(['user_id' => "{$staff->name} masih memiliki absensi aktif yang belum check-out."]);
+                } else {
+                    $logId = $existingOpen?->id ?? $logId;
+                    $checkedInAt = $existingOpen?->verified_at?->toIso8601String() ?? $checkedInAt;
                 }
-
-                $logId = $existingOpen?->id ?? $logId;
-                $checkedInAt = $existingOpen?->verified_at?->toIso8601String() ?? $checkedInAt;
             } else {
                 $logId = $log->id;
                 $checkedInAt = $log->verified_at->toIso8601String();
@@ -453,6 +456,7 @@ class AuthController extends Controller
 
         $data = $request->validate([
             'kasir_id' => ['required', 'integer', 'exists:users,id'],
+            'shift_id' => ['nullable', 'integer', 'exists:shifts,id'],
             'photo' => ['required', 'image', 'max:5120'],
         ], [
             'kasir_id.required' => 'Pilih karyawan yang akan check-out.',
@@ -467,10 +471,9 @@ class AuthController extends Controller
             return back()->withErrors(['kasir_id' => 'Karyawan tidak aktif atau bukan staf di outlet ini.']);
         }
 
-        $shift = Shift::where('outlet_id', $outlet->id)
-            ->where('status', 'berjalan')
-            ->latest('id')
-            ->first();
+        $shift = ! empty($data['shift_id'])
+            ? Shift::where('outlet_id', $outlet->id)->whereKey((int) $data['shift_id'])->first()
+            : Shift::where('outlet_id', $outlet->id)->where('status', 'berjalan')->latest('id')->first();
 
         try {
             $log = $attendance->recordPhotoCheckOut($staff, $outlet, $request->file('photo'), $documents, $shift);

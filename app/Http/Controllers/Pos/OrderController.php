@@ -66,7 +66,7 @@ class OrderController extends Controller
 
         $latestWeather = app(RainCounterService::class)->currentStatus($outlet->id);
         $attendanceService = app(AttendanceService::class);
-        $todayLogs = $attendanceService->todayLogsByUser($outlet, $shift);
+        $todayLogs = $attendanceService->todayLogsByUser($outlet);
         $pendingCrew = $request->session()->get('pos_pending_shift_crew', []);
         $shiftCrew = $attendanceService->formatShiftCrew($outlet, $shift, $pendingCrew);
         $onDutyIds = collect($shiftCrew)->pluck('id')->all();

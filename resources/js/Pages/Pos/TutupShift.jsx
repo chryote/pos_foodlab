@@ -87,7 +87,7 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
         setCheckoutBusy(true);
         router.post(
             route('pos.attendance.checkout'),
-            { kasir_id: checkoutTarget.id, photo },
+            { kasir_id: checkoutTarget.id, shift_id: shift.id, photo },
             {
                 forceFormData: true,
                 onSuccess: () => {
@@ -172,9 +172,17 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                                                 {member.shiftRole === 'kasir' ? 'Kasir' : 'Barista'}
                                             </span>
                                             {member.checkedOut ? (
-                                                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                                                    Pulang {fmtClock(member.checkedOutAt)}
-                                                </span>
+                                                <div className="flex flex-col items-center gap-1.5">
+                                                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                                        Pulang {fmtClock(member.checkedOutAt)}
+                                                    </span>
+                                                    {!member.hasCheckoutPhoto && (
+                                                        <Button size="sm" variant="outline" onClick={() => setCheckoutTarget(member)}>
+                                                            <CameraIcon className="size-3.5" />
+                                                            Foto Pulang
+                                                        </Button>
+                                                    )}
+                                                </div>
                                             ) : member.checkedIn ? (
                                                 <Button size="sm" variant="outline" onClick={() => setCheckoutTarget(member)}>
                                                     <CameraIcon className="size-3.5" />

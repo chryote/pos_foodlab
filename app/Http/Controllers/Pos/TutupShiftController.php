@@ -54,7 +54,7 @@ class TutupShiftController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    public function store(Request $request, AttendanceService $attendanceService): RedirectResponse
     {
         $data = $request->validate([
             'kas_fisik' => ['required', 'numeric', 'min:0'],
@@ -63,7 +63,7 @@ class TutupShiftController extends Controller
 
         $outlet = $this->currentOutlet();
 
-        $closed = DB::transaction(function () use ($outlet, $data): string {
+        $closed = DB::transaction(function () use ($outlet, $data, $attendanceService): string {
             $shift = Shift::where('outlet_id', $outlet->id)
                 ->where('kasir_id', Auth::id())
                 ->where('status', 'berjalan')
@@ -91,6 +91,8 @@ class TutupShiftController extends Controller
                 'closed_at' => now(),
                 'status' => 'ditutup',
             ]);
+
+            $attendanceService->closeOpenLogsForShift($shift);
 
             // Simpan modal untuk shift berikutnya pada outlet agar shift selanjutnya tidak perlu input modal lagi.
             $outlet->update(['modal_awal' => $modalBerikutnya]);
