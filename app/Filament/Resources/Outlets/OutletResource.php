@@ -76,7 +76,7 @@ class OutletResource extends Resource
     {
         return parent::getEloquentQuery()
             ->with(['company', 'userRoles' => fn ($q) => $q->where('is_active', true)->with('user')])
-            ->withCount(['userRoles as kasirs_count' => fn ($q) => $q->where('role', 'kasir')->where('is_active', true)]);
+            ->withCount(['userRoles as kasirs_count' => fn ($q) => $q->whereIn('role', ['kasir', 'barista'])->where('is_active', true)]);
     }
 
     public static function form(Schema $schema): Schema

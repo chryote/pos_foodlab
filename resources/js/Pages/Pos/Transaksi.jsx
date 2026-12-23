@@ -646,47 +646,63 @@ function AttendanceButton({ onClick }) {
             variant="outline"
             size="icon-xs"
             className="shrink-0 sm:h-9 sm:w-auto sm:gap-1.5 sm:px-2"
-            aria-label="Absensi outlet"
-            title="Absensi outlet (check-in / check-out)"
+            aria-label="Presensi outlet"
+            title="Presensi outlet (daftar bertugas, ganti kasir, check-out)"
             data-sorot="tombol-absensi"
             onClick={onClick}
         >
             <UserRoundPlusIcon className="size-4" />
-            <span className="hidden sm:inline">Absensi</span>
+            <span className="hidden sm:inline">Presensi</span>
         </Button>
     );
 }
 
-function OtherKasirAttendanceDialog({ open, onOpenChange, kasirs, selfAttendance = null }) {
+function OtherKasirAttendanceDialog({
+    open,
+    onOpenChange,
+    shiftCrew = [],
+    availableStaff = [],
+    kasirs = [],
+    selfAttendance = null,
+}) {
     const { props } = usePage();
-    const [kasirId, setKasirId] = useState('');
-    const [pin, setPin] = useState('');
+    const [selectedDutyId, setSelectedDutyId] = useState('');
+    const [selectedAddId, setSelectedAddId] = useState('');
     const [processing, setProcessing] = useState(false);
     const errors = props.errors ?? {};
-    const employees = [
-        ...(selfAttendance ? [{ ...selfAttendance, isSelf: true }] : []),
-        ...kasirs,
-    ];
-    const selectedKasir = employees.find((employee) => String(employee.id) === kasirId);
-    const isCheckout = Boolean(selectedKasir?.checkedIn && !selectedKasir?.checkedOut);
+
+    const dutyList = shiftCrew.length > 0
+        ? shiftCrew
+        : [
+              ...(selfAttendance ? [{ ...selfAttendance, shiftRole: 'kasir', isSelf: true }] : []),
+              ...kasirs.map((k) => ({ ...k, shiftRole: 'barista' })),
+          ];
+
+    const selectedDuty = dutyList.find((employee) => String(employee.id) === selectedDutyId);
+    const selectedAdd = availableStaff.find((employee) => String(employee.id) === selectedAddId);
+    const canSwitchToKasir = Boolean(
+        selectedDuty && selectedDuty.shiftRole === 'barista' && selectedDuty.checkedIn && !selectedDuty.checkedOut
+    );
+    const canCheckoutSelected = Boolean(selectedDuty && selectedDuty.checkedIn && !selectedDuty.checkedOut);
 
     useEffect(() => {
         if (!open) {
-            setKasirId('');
-            setPin('');
+            setSelectedDutyId('');
+            setSelectedAddId('');
         }
     }, [open]);
 
     function submitCheckIn(photo) {
+        if (!selectedAdd) return;
         setProcessing(true);
         router.post(
             route('pos.attendance.store'),
-            { kasir_id: Number(kasirId), pin, photo },
+            { kasir_id: Number(selectedAddId), photo },
             {
                 forceFormData: true,
                 onSuccess: () => {
-                    onOpenChange(false);
-                    toast.success(`Absensi ${selectedKasir?.name ?? 'kasir'} berhasil dicatat.`);
+                    setSelectedAddId('');
+                    toast.success(`Presensi ${selectedAdd.name} berhasil dicatat sebagai Barista.`);
                 },
                 onFinish: () => setProcessing(false),
             }
@@ -694,15 +710,32 @@ function OtherKasirAttendanceDialog({ open, onOpenChange, kasirs, selfAttendance
     }
 
     function submitCheckOut(photo) {
+        if (!selectedDuty) return;
         setProcessing(true);
         router.post(
             route('pos.attendance.checkout'),
-            { kasir_id: Number(kasirId), photo },
+            { kasir_id: Number(selectedDutyId), photo },
             {
                 forceFormData: true,
                 onSuccess: () => {
-                    onOpenChange(false);
-                    toast.success(`Check-out ${selectedKasir?.name ?? 'kasir'} berhasil dicatat.`);
+                    setSelectedDutyId('');
+                    toast.success(`Check-out ${selectedDuty.name} berhasil dicatat.`);
+                },
+                onFinish: () => setProcessing(false),
+            }
+        );
+    }
+
+    function submitSwitchKasir() {
+        if (!selectedDuty) return;
+        setProcessing(true);
+        router.post(
+            route('pos.presensi.switch-kasir'),
+            { kasir_id: Number(selectedDutyId) },
+            {
+                onSuccess: () => {
+                    setSelectedDutyId('');
+                    toast.success(`Kasir aktif diganti ke ${selectedDuty.name}.`);
                 },
                 onFinish: () => setProcessing(false),
             }
@@ -711,21 +744,22 @@ function OtherKasirAttendanceDialog({ open, onOpenChange, kasirs, selfAttendance
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent>
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
                 <DialogHeader>
-                    <DialogTitle>Absensi Outlet</DialogTitle>
+                    <DialogTitle>Menu Presensi</DialogTitle>
                     <DialogDescription>
-                        Pilih kasir untuk check-in (PIN + foto) atau check-out pulang (foto kamera).
+                        Daftar karyawan bertugas pada shift ini. Ketuk kartu untuk ganti kasir, check-out pulang, atau tambah presensi.
                     </DialogDescription>
                 </DialogHeader>
+
                 <div className="flex flex-col gap-2">
-                    <div className="text-sm font-medium">Pilih Kasir</div>
-                    {employees.length > 0 && (
+                    <div className="text-sm font-medium">Daftar Karyawan Bertugas</div>
+                    {dutyList.length > 0 ? (
                         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                            {employees.map((employee) => {
-                                const isSelected = String(employee.id) === kasirId;
+                            {dutyList.map((employee) => {
+                                const isSelected = String(employee.id) === selectedDutyId;
                                 const isDone = Boolean(employee.checkedOut);
-                                const canCheckout = Boolean(employee.checkedIn && !employee.checkedOut);
+                                const isKasir = employee.shiftRole === 'kasir';
 
                                 return (
                                     <button
@@ -734,24 +768,22 @@ function OtherKasirAttendanceDialog({ open, onOpenChange, kasirs, selfAttendance
                                         disabled={processing || isDone}
                                         aria-pressed={isSelected}
                                         onClick={() => {
-                                            setKasirId(String(employee.id));
-                                            setPin('');
+                                            setSelectedDutyId(isSelected ? '' : String(employee.id));
+                                            setSelectedAddId('');
                                         }}
                                         className={`flex min-h-32 flex-col items-center justify-center gap-2 rounded-xl border px-3 py-4 text-center transition disabled:cursor-not-allowed disabled:opacity-60 ${
                                             isSelected
-                                                ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                                                ? 'border-primary bg-primary/5 ring-2 ring-primary'
                                                 : isDone
                                                   ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950'
-                                                  : canCheckout
-                                                    ? 'border-sky-500 bg-sky-50 hover:bg-sky-100 dark:bg-sky-950 dark:hover:bg-sky-900'
-                                                    : 'border-border bg-card hover:bg-muted'
+                                                  : 'border-border bg-card hover:bg-muted'
                                         }`}
                                     >
                                         <span className={`flex size-11 items-center justify-center rounded-full text-base font-bold ${
-                                            isDone
-                                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100'
-                                                : canCheckout
-                                                  ? 'bg-sky-100 text-sky-800 dark:bg-sky-900 dark:text-sky-100'
+                                            isKasir
+                                                ? 'bg-primary text-primary-foreground'
+                                                : isDone
+                                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100'
                                                   : 'bg-muted text-muted-foreground'
                                         }`}>
                                             {employee.name.charAt(0)}
@@ -760,71 +792,117 @@ function OtherKasirAttendanceDialog({ open, onOpenChange, kasirs, selfAttendance
                                             {employee.name}
                                             {employee.isSelf ? ' (Anda)' : ''}
                                         </span>
+                                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                            isKasir
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
+                                        }`}>
+                                            {isKasir ? 'Kasir' : 'Barista'}
+                                        </span>
                                         {isDone ? (
-                                            <span className="rounded-full bg-emerald-600 px-2 py-1 text-xs font-semibold text-white">
-                                                Sudah pulang {fmtClock(employee.checkedOutAt)}
+                                            <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white">
+                                                Pulang {fmtClock(employee.checkedOutAt)}
                                             </span>
-                                        ) : canCheckout ? (
-                                            <span className="rounded-full bg-sky-600 px-2 py-1 text-xs font-semibold text-white">
-                                                Check-Out ({fmtClock(employee.checkedInAt)})
+                                        ) : employee.checkedIn ? (
+                                            <span className="text-[11px] text-muted-foreground">
+                                                Hadir {fmtClock(employee.checkedInAt)}
                                             </span>
                                         ) : (
-                                            <span className="text-xs text-muted-foreground">Belum check-in</span>
+                                            <span className="text-[11px] text-muted-foreground">Belum absen foto</span>
                                         )}
                                     </button>
                                 );
                             })}
                         </div>
-                    )}
-                    {errors.kasir_id && <p className="text-sm text-destructive">{errors.kasir_id}</p>}
-                    {employees.length === 0 && (
-                        <p className="text-sm text-muted-foreground">Tidak ada kasir aktif di outlet ini.</p>
+                    ) : (
+                        <p className="text-sm text-muted-foreground">Belum ada karyawan tercatat bertugas.</p>
                     )}
                 </div>
-                {kasirId && !isCheckout && (
-                    <div className="flex flex-col gap-2">
-                        <Label htmlFor="attendance-pin">PIN Harian (6 Digit)</Label>
-                        <Input
-                            id="attendance-pin"
-                            type="password"
-                            inputMode="numeric"
-                            autoComplete="one-time-code"
-                            maxLength={6}
-                            pattern="[0-9]*"
-                            value={pin}
-                            onChange={(event) => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))}
-                            disabled={processing}
-                            className="text-center font-mono text-2xl tracking-[0.4em]"
-                        />
-                        {errors.pin && <p className="text-sm text-destructive">{errors.pin}</p>}
+
+                {selectedDuty && (
+                    <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/30 p-3">
+                        <div className="text-sm font-medium">
+                            Aksi untuk <span className="font-semibold">{selectedDuty.name}</span>
+                        </div>
+                        {canSwitchToKasir && (
+                            <Button type="button" disabled={processing} onClick={submitSwitchKasir}>
+                                Jadikan Kasir (Ganti Kasir)
+                            </Button>
+                        )}
+                        {canCheckoutSelected && (
+                            <div className="flex flex-col items-center gap-2 text-center">
+                                <p className="text-xs text-muted-foreground">
+                                    Ambil foto kamera untuk mencatat check-out pulang {selectedDuty.name}.
+                                </p>
+                                <FaceCapture
+                                    key={`checkout-${selectedDuty.id}`}
+                                    onCapture={submitCheckOut}
+                                    buttonLabel="Ambil Foto Check-Out"
+                                    disabled={processing}
+                                />
+                            </div>
+                        )}
                     </div>
                 )}
-                {kasirId && isCheckout && (
-                    <div className="flex flex-col gap-2">
-                        <p className="text-sm text-muted-foreground">
-                            Ambil foto kamera untuk mencatat check-out pulang <span className="font-medium text-foreground">{selectedKasir?.name}</span>.
-                        </p>
-                        <FaceCapture
-                            onCapture={submitCheckOut}
-                            buttonLabel="Ambil Foto Check-Out"
-                            disabled={processing}
-                        />
+
+                {availableStaff.length > 0 && (
+                    <div className="flex flex-col gap-2 border-t border-border pt-3">
+                        <div className="text-sm font-medium">Tambah Presensi Karyawan (Barista)</div>
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                            {availableStaff.map((employee) => {
+                                const isSelected = String(employee.id) === selectedAddId;
+
+                                return (
+                                    <button
+                                        key={employee.id}
+                                        type="button"
+                                        disabled={processing}
+                                        aria-pressed={isSelected}
+                                        onClick={() => {
+                                            setSelectedAddId(isSelected ? '' : String(employee.id));
+                                            setSelectedDutyId('');
+                                        }}
+                                        className={`flex min-h-28 flex-col items-center justify-center gap-2 rounded-xl border px-3 py-3 text-center transition disabled:opacity-60 ${
+                                            isSelected
+                                                ? 'border-primary bg-primary/5 ring-2 ring-primary'
+                                                : 'border-border bg-card hover:bg-muted'
+                                        }`}
+                                    >
+                                        <span className="flex size-10 items-center justify-center rounded-full bg-muted text-sm font-bold text-muted-foreground">
+                                            {employee.name.charAt(0)}
+                                        </span>
+                                        <span className="line-clamp-2 text-sm font-medium leading-snug">
+                                            {employee.name}
+                                        </span>
+                                        <span className="text-[11px] text-muted-foreground">Belum hadir</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        {selectedAdd && (
+                            <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-muted/30 p-3 text-center">
+                                <p className="text-xs text-muted-foreground">
+                                    Ambil foto kamera untuk mencatat presensi masuk <span className="font-medium text-foreground">{selectedAdd.name}</span>.
+                                </p>
+                                <FaceCapture
+                                    key={`checkin-${selectedAdd.id}`}
+                                    onCapture={submitCheckIn}
+                                    buttonLabel="Ambil Foto Presensi"
+                                    disabled={processing}
+                                />
+                            </div>
+                        )}
                     </div>
                 )}
-                {kasirId && !isCheckout && pin.length === 6 && (
-                    <FaceCapture
-                        onCapture={submitCheckIn}
-                        buttonLabel="Ambil Foto Absensi"
-                        disabled={processing}
-                    />
-                )}
+
+                {errors.kasir_id && <p className="text-sm text-destructive">{errors.kasir_id}</p>}
                 {errors.photo && <p className="text-sm text-destructive">{errors.photo}</p>}
             </DialogContent>
         </Dialog>
     );
 }
 
-export default function Transaksi({ outlet, kasir, shift, categories, weather, cancelBadge, queueCount = 0, attendanceKasirs = [], selfAttendance = null, serverNow, stockMode = 'block', printerDefault = 'preview', receiptFormat = null }) {
+export default function Transaksi({ outlet, kasir, shift, categories, weather, cancelBadge, queueCount = 0, shiftCrew = [], availableStaff = [], attendanceKasirs = [], selfAttendance = null, serverNow, stockMode = 'block', printerDefault = 'preview', receiptFormat = null }) {
     const { props } = usePage();
     const [activeCategory, setActiveCategory] = useState('all');
     const [searchQuery, setSearchQuery] = useState('');
@@ -1011,6 +1089,8 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                 <OtherKasirAttendanceDialog
                     open={attendanceOpen}
                     onOpenChange={setAttendanceOpen}
+                    shiftCrew={shiftCrew}
+                    availableStaff={availableStaff}
                     kasirs={attendanceKasirs}
                     selfAttendance={selfAttendance}
                 />
@@ -1345,6 +1425,8 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
             <OtherKasirAttendanceDialog
                 open={attendanceOpen}
                 onOpenChange={setAttendanceOpen}
+                shiftCrew={shiftCrew}
+                availableStaff={availableStaff}
                 kasirs={attendanceKasirs}
                 selfAttendance={selfAttendance}
             />

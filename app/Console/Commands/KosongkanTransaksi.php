@@ -36,7 +36,7 @@ class KosongkanTransaksi extends Command
     public const CLEAR = [
         // POS
         'order_items', 'payments', 'cancellation_requests', 'orders', 'coupons',
-        'shift_checklists', 'closing_stock_items', 'closing_stocks', 'expense_items', 'expenses',
+        'shift_checklists', 'shift_staff', 'closing_stock_items', 'closing_stocks', 'expense_items', 'expenses',
         'cash_handover_shifts', 'cash_handovers', 'shifts', 'weather_logs',
         // SCM
         'receiving_claims', 'delivery_invoice_items', 'delivery_invoices', 'shipment_incidents', 'shipments',

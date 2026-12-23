@@ -27,14 +27,16 @@ class ShiftController extends Controller
             return redirect()->route('pos.home');
         }
 
+        $crew = $request->session()->pull('pos_pending_shift_crew', []);
+
         if ($outlet->modal_awal !== null) {
-            $shift = $shiftService->open($outlet, Auth::id());
+            $shift = $shiftService->open($outlet, Auth::id(), null, $crew);
         } else {
             $data = $request->validate([
                 'modal_awal' => ['required', 'numeric', 'min:1'],
             ]);
 
-            $shift = $shiftService->open($outlet, Auth::id(), (float) $data['modal_awal']);
+            $shift = $shiftService->open($outlet, Auth::id(), (float) $data['modal_awal'], $crew);
         }
 
         return redirect()->route('pos.home')->with(

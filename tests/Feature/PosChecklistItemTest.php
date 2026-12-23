@@ -85,11 +85,13 @@ class PosChecklistItemTest extends TestCase
     {
         return [
             'pos_outlet_id' => $outlet->id,
-            'pos_login.role' => 'kasir',
-            'pos_login.kasir_id' => $kasir->id,
-            'pos_login.credential_verified_at' => now()->toIso8601String(),
-            'pos_login.pin_verified_at' => now()->toIso8601String(),
-            'pos_login.face_verified_at' => now()->toIso8601String(),
+            'pos_login.pending_checklist' => true,
+            'pos_login.checked_in_staff' => [
+                $kasir->id => [
+                    'attendance_log_id' => null,
+                    'checked_in_at' => now()->toIso8601String(),
+                ],
+            ],
         ];
     }
 
@@ -211,7 +213,8 @@ class PosChecklistItemTest extends TestCase
 
         // Both Outlet A and Outlet B receive the updated global checklist in sort_order
         foreach ([[$this->outletA, $this->kasirA], [$this->outletB, $this->kasirB]] as [$outlet, $kasir]) {
-            $this->withSession($this->checklistSessionFor($outlet, $kasir))
+            $this->actingAs($kasir)
+                ->withSession($this->checklistSessionFor($outlet, $kasir))
                 ->get(route('pos.login'))
                 ->assertOk()
                 ->assertInertia(fn (Assert $page) => $page
@@ -225,16 +228,19 @@ class PosChecklistItemTest extends TestCase
         }
 
         // Submitting old list (missing 'gelas') or inactive item is rejected
-        $this->withSession($this->checklistSessionFor($this->outletA, $this->kasirA))
+        $this->actingAs($this->kasirA)
+            ->withSession($this->checklistSessionFor($this->outletA, $this->kasirA))
             ->post(route('pos.login.checklist'), ['items' => ['meja', 'mesin', 'alat']])
             ->assertSessionHasErrors('items');
 
-        $this->withSession($this->checklistSessionFor($this->outletA, $this->kasirA))
+        $this->actingAs($this->kasirA)
+            ->withSession($this->checklistSessionFor($this->outletA, $this->kasirA))
             ->post(route('pos.login.checklist'), ['items' => ['gelas', 'meja', 'tv', 'mesin', 'alat']])
             ->assertSessionHasErrors('items.2');
 
         // Submitting exact active items opens shift and records ShiftChecklist rows for Outlet B too
-        $this->withSession($this->checklistSessionFor($this->outletB, $this->kasirB))
+        $this->actingAs($this->kasirB)
+            ->withSession($this->checklistSessionFor($this->outletB, $this->kasirB))
             ->post(route('pos.login.checklist'), ['items' => $expectedKeys])
             ->assertRedirect(route('pos.home'))
             ->assertSessionHasNoErrors();
@@ -254,14 +260,16 @@ class PosChecklistItemTest extends TestCase
     {
         PosChecklistItem::query()->update(['is_active' => false]);
 
-        $this->withSession($this->checklistSessionFor($this->outletA, $this->kasirA))
+        $this->actingAs($this->kasirA)
+            ->withSession($this->checklistSessionFor($this->outletA, $this->kasirA))
             ->get(route('pos.login'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('step', 'checklist')
                 ->where('checklistItems', []));
 
-        $this->withSession($this->checklistSessionFor($this->outletA, $this->kasirA))
+        $this->actingAs($this->kasirA)
+            ->withSession($this->checklistSessionFor($this->outletA, $this->kasirA))
             ->post(route('pos.login.checklist'), ['items' => []])
             ->assertRedirect(route('pos.home'))
             ->assertSessionHasNoErrors();

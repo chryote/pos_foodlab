@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'user_id',
     'outlet_id',
+    'shift_id',
     'company_id',
     'verified_at',
     'checked_out_at',
@@ -66,6 +67,11 @@ class AttendanceLog extends Model
     public function outlet(): BelongsTo
     {
         return $this->belongsTo(Outlet::class);
+    }
+
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
     }
 
     public function company(): BelongsTo

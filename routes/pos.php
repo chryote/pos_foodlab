@@ -31,11 +31,12 @@ Route::prefix('pos')->name('pos.')->group(function () {
 
     Route::get('/login', [AuthController::class, 'create'])->name('login');
     Route::post('/login/credential', [AuthController::class, 'verifyCredential'])->name('login.credential');
+    Route::post('/login/pin', [AuthController::class, 'verifyPin'])->name('login.pin');
+    Route::post('/login/face', [AuthController::class, 'verifyFace'])->name('login.face');
+    Route::post('/login/attendance-done', [AuthController::class, 'finishAttendance'])->name('login.attendance-done');
     Route::post('/login/kasir', [AuthController::class, 'pickKasir'])->name('login.kasir');
     Route::post('/login/back', [AuthController::class, 'backToSelect'])->name('login.back');
     Route::post('/login/restart', [AuthController::class, 'restart'])->name('login.restart');
-    Route::post('/login/pin', [AuthController::class, 'verifyPin'])->name('login.pin');
-    Route::post('/login/face', [AuthController::class, 'verifyFace'])->name('login.face');
     Route::post('/login/checklist', [AuthController::class, 'completeChecklist'])->name('login.checklist');
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::post('/attendance', [AuthController::class, 'checkInOtherKasir'])->name('attendance.store');
@@ -67,6 +68,7 @@ Route::prefix('pos')->name('pos.')->group(function () {
     Route::middleware('pos.auth')->group(function () {
         Route::get('/', [OrderController::class, 'index'])->name('home');
         Route::post('/switch-kasir', [AuthController::class, 'switchKasir'])->name('switch-kasir');
+        Route::post('/presensi/switch-kasir', [AuthController::class, 'switchActiveKasir'])->name('presensi.switch-kasir');
         Route::post('/attendance/checkout', [AuthController::class, 'checkOutKasir'])->name('attendance.checkout');
         Route::post('/shift', [ShiftController::class, 'store'])->name('shift.store');
         Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');

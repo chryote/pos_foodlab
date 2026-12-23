@@ -55,6 +55,11 @@ class Shift extends Model
         return $this->hasMany(ShiftChecklist::class);
     }
 
+    public function staff()
+    {
+        return $this->hasMany(ShiftStaff::class);
+    }
+
     public function orders()
     {
         return $this->hasMany(Order::class);

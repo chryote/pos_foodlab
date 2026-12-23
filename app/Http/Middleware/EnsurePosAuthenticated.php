@@ -21,16 +21,20 @@ class EnsurePosAuthenticated
             return redirect()->route('pos.login');
         }
 
-        // Kasir yang login harus punya peran kasir aktif di outlet sesi saat ini.
+        if ($request->session()->get('pos_login.pending_checklist')) {
+            return redirect()->route('pos.login');
+        }
+
+        // Pegawai POS yang login harus punya peran kasir/barista aktif di outlet sesi saat ini.
         $outletId = $request->session()->get('pos_outlet_id');
 
-        $hasKasirAccess = UserOutletRole::where('user_id', Auth::id())
+        $hasPosAccess = UserOutletRole::where('user_id', Auth::id())
             ->when($outletId, fn ($q) => $q->where('outlet_id', $outletId))
-            ->where('role', 'kasir')
+            ->whereIn('role', ['kasir', 'barista'])
             ->where('is_active', true)
             ->exists();
 
-        if (! $hasKasirAccess) {
+        if (! $hasPosAccess) {
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();

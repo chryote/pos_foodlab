@@ -47,6 +47,7 @@ class UserAdministrationService
     /** Peran di outlet (user_outlet_roles) → label. */
     public const OUTLET_ROLES = [
         'kasir' => 'Kasir',
+        'barista' => 'Barista',
     ];
 
     /**

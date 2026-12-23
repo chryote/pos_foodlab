@@ -44,9 +44,11 @@ class TutupShiftController extends Controller
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name],
             'closingStockDone' => $closingStockDone,
             'shift' => $this->shiftSummary($shift),
+            'shiftCrew' => $attendanceService->formatShiftCrew($outlet, $shift),
             'selfAttendance' => $attendanceService->formatAttendanceStatus(
                 Auth::user(),
-                $attendanceService->todayLog(Auth::user(), $outlet),
+                $attendanceService->todayLog(Auth::user(), $outlet, $shift),
+                'kasir',
             ),
             'printerDefault' => in_array(config('pos.printer_default'), ['preview', 'bluetooth', 'usb', 'browser'], true) ? config('pos.printer_default') : 'preview',
         ]);

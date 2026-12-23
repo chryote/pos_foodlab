@@ -28,7 +28,7 @@ function fmtClock(iso) {
         : '';
 }
 
-export default function TutupShift({ outlet, closingStockDone, shift, selfAttendance = null, printerDefault = 'preview' }) {
+export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew = [], selfAttendance = null, printerDefault = 'preview' }) {
     const { props } = usePage();
     const [fisik, setFisik] = useState('');
     const [modalBerikutnya, setModalBerikutnya] = useState(() =>
@@ -37,9 +37,12 @@ export default function TutupShift({ outlet, closingStockDone, shift, selfAttend
     const [processing, setProcessing] = useState(false);
     const [drawerBusy, setDrawerBusy] = useState(false);
     const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
-    const [checkoutOpen, setCheckoutOpen] = useState(false);
+    const [checkoutTarget, setCheckoutTarget] = useState(null);
     const [checkoutBusy, setCheckoutBusy] = useState(false);
     const printerSettings = loadPrinterSettings(printerDefault);
+
+    const crewList = shiftCrew.length > 0 ? shiftCrew : (selfAttendance ? [{ ...selfAttendance, shiftRole: 'kasir' }] : []);
+    const pendingCheckouts = crewList.filter((m) => m.checkedIn && !m.checkedOut);
 
     useEffect(() => {
         restoreUsbPrinter();
@@ -80,16 +83,16 @@ export default function TutupShift({ outlet, closingStockDone, shift, selfAttend
     }
 
     function submitCheckout(photo) {
-        if (!selfAttendance?.id) return;
+        if (!checkoutTarget?.id) return;
         setCheckoutBusy(true);
         router.post(
             route('pos.attendance.checkout'),
-            { kasir_id: selfAttendance.id, photo },
+            { kasir_id: checkoutTarget.id, photo },
             {
                 forceFormData: true,
                 onSuccess: () => {
-                    setCheckoutOpen(false);
-                    toast.success('Absen pulang berhasil dicatat.');
+                    toast.success(`Absen pulang ${checkoutTarget.name} berhasil dicatat.`);
+                    setCheckoutTarget(null);
                 },
                 onFinish: () => setCheckoutBusy(false),
             }
@@ -113,7 +116,7 @@ export default function TutupShift({ outlet, closingStockDone, shift, selfAttend
                 </div>
                 <div className="flex items-center gap-2">
                     {canSelfCheckout && (
-                        <Button variant="outline" onClick={() => setCheckoutOpen(true)}>
+                        <Button variant="outline" onClick={() => setCheckoutTarget(selfAttendance)}>
                             <CameraIcon className="size-4" />
                             Absen Pulang
                         </Button>
@@ -153,18 +156,38 @@ export default function TutupShift({ outlet, closingStockDone, shift, selfAttend
                                     : `${shift.selisih > 0 ? 'lebih' : 'kurang'} ${fmt(Math.abs(shift.selisih))}`}
                                 . Menunggu konfirmasi setoran oleh Admin Pusat.
                             </div>
-                            {selfAttendance?.checkedOut && (
-                                <div className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
-                                    Absen pulang tercatat pukul {fmtClock(selfAttendance.checkedOutAt)}
+                            {crewList.length > 0 && (
+                                <div className="grid w-full max-w-lg grid-cols-2 gap-2.5 sm:grid-cols-3">
+                                    {crewList.map((member) => (
+                                        <div
+                                            key={member.id}
+                                            className="flex flex-col items-center gap-1.5 rounded-xl border border-border bg-muted/20 p-3 text-center"
+                                        >
+                                            <div className="text-sm font-medium">{member.name}</div>
+                                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                                member.shiftRole === 'kasir'
+                                                    ? 'bg-primary text-primary-foreground'
+                                                    : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
+                                            }`}>
+                                                {member.shiftRole === 'kasir' ? 'Kasir' : 'Barista'}
+                                            </span>
+                                            {member.checkedOut ? (
+                                                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                                    Pulang {fmtClock(member.checkedOutAt)}
+                                                </span>
+                                            ) : member.checkedIn ? (
+                                                <Button size="sm" variant="outline" onClick={() => setCheckoutTarget(member)}>
+                                                    <CameraIcon className="size-3.5" />
+                                                    Absen Pulang
+                                                </Button>
+                                            ) : (
+                                                <span className="text-[11px] text-muted-foreground">Belum check-in</span>
+                                            )}
+                                        </div>
+                                    ))}
                                 </div>
                             )}
                             <div className="flex flex-wrap items-center justify-center gap-2">
-                                {canSelfCheckout && (
-                                    <Button variant="outline" onClick={() => setCheckoutOpen(true)}>
-                                        <CameraIcon className="size-4" />
-                                        Absen Pulang
-                                    </Button>
-                                )}
                                 <Button onClick={() => router.post(route('pos.logout'))}>
                                     <LogOutIcon className="size-4" />
                                     Keluar
@@ -190,6 +213,43 @@ export default function TutupShift({ outlet, closingStockDone, shift, selfAttend
                                     Ke Closing Stock
                                 </Button>
                             </div>
+                        )}
+
+                        {pendingCheckouts.length > 0 && (
+                            <Card>
+                                <CardContent className="flex flex-col gap-3 pt-4">
+                                    <div className="text-sm font-semibold">Presensi Pulang Karyawan Shift Ini</div>
+                                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                        {crewList.map((member) => (
+                                            <div
+                                                key={member.id}
+                                                className="flex flex-col items-center justify-between gap-2 rounded-xl border border-border p-3 text-center"
+                                            >
+                                                <div className="text-sm font-medium">{member.name}</div>
+                                                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                                    member.shiftRole === 'kasir'
+                                                        ? 'bg-primary text-primary-foreground'
+                                                        : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
+                                                }`}>
+                                                    {member.shiftRole === 'kasir' ? 'Kasir' : 'Barista'}
+                                                </span>
+                                                {member.checkedOut ? (
+                                                    <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                                        Pulang {fmtClock(member.checkedOutAt)}
+                                                    </span>
+                                                ) : member.checkedIn ? (
+                                                    <Button size="sm" variant="outline" onClick={() => setCheckoutTarget(member)}>
+                                                        <CameraIcon className="size-3.5" />
+                                                        Absen Pulang
+                                                    </Button>
+                                                ) : (
+                                                    <span className="text-[11px] text-muted-foreground">Belum check-in</span>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                </CardContent>
+                            </Card>
                         )}
 
                         <div className="flex flex-col gap-4 md:flex-row">
@@ -343,16 +403,17 @@ export default function TutupShift({ outlet, closingStockDone, shift, selfAttend
                     </DialogFooter>
                 </DialogContent>
             </Dialog>
-            <Dialog open={checkoutOpen} onOpenChange={setCheckoutOpen}>
+            <Dialog open={Boolean(checkoutTarget)} onOpenChange={(nextOpen) => { if (!nextOpen) setCheckoutTarget(null); }}>
                 <DialogContent>
                     <DialogHeader>
                         <DialogTitle>Absen Pulang (Check-Out)</DialogTitle>
                         <DialogDescription>
-                            Ambil foto kamera untuk mencatat waktu pulang {selfAttendance?.name ?? 'kasir'}.
+                            Ambil foto kamera untuk mencatat waktu pulang {checkoutTarget?.name ?? 'karyawan'}.
                         </DialogDescription>
                     </DialogHeader>
                     <div className="flex flex-col items-center gap-3">
                         <FaceCapture
+                            key={checkoutTarget?.id ?? 'checkout'}
                             onCapture={submitCheckout}
                             buttonLabel="Ambil Foto Pulang"
                             disabled={checkoutBusy}

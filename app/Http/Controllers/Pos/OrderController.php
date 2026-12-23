@@ -41,7 +41,8 @@ class OrderController extends Controller
             ->first();
 
         if (! $shift && $outlet->modal_awal !== null) {
-            $shift = $shiftService->open($outlet, Auth::id());
+            $crew = $request->session()->pull('pos_pending_shift_crew', []);
+            $shift = $shiftService->open($outlet, Auth::id(), null, $crew);
         }
 
         // Porsi yang masih bisa dibuat per menu menurut stok bahan outlet ini (null = menu tanpa resep).
@@ -65,16 +66,43 @@ class OrderController extends Controller
 
         $latestWeather = app(RainCounterService::class)->currentStatus($outlet->id);
         $attendanceService = app(AttendanceService::class);
-        $todayLogs = $attendanceService->todayLogsByUser($outlet);
+        $todayLogs = $attendanceService->todayLogsByUser($outlet, $shift);
+        $pendingCrew = $request->session()->get('pos_pending_shift_crew', []);
+        $shiftCrew = $attendanceService->formatShiftCrew($outlet, $shift, $pendingCrew);
+        $onDutyIds = collect($shiftCrew)->pluck('id')->all();
+
+        $availableStaff = UserOutletRole::query()
+            ->with('user')
+            ->where('outlet_id', $outlet->id)
+            ->whereIn('role', ['kasir', 'barista'])
+            ->where('is_active', true)
+            ->whereHas('user', fn ($query) => $query->where('is_active', true))
+            ->orderByRaw("case when role = 'kasir' then 0 else 1 end")
+            ->orderBy('user_id')
+            ->get()
+            ->unique('user_id')
+            ->filter(fn (UserOutletRole $role) => ! in_array($role->user->id, $onDutyIds, true))
+            ->map(fn (UserOutletRole $role) => [
+                'id' => $role->user->id,
+                'name' => $role->user->name,
+                'outletRole' => $role->role,
+                'checkedIn' => $attendanceService->hasOpenCheckIn($role->user, $outlet, $shift),
+                'checkedOut' => false,
+                'checkedInAt' => null,
+                'checkedOutAt' => null,
+            ])
+            ->values();
+
         $attendanceKasirs = UserOutletRole::query()
             ->with('user')
             ->where('outlet_id', $outlet->id)
-            ->where('role', 'kasir')
+            ->whereIn('role', ['kasir', 'barista'])
             ->where('is_active', true)
             ->where('user_id', '!=', Auth::id())
             ->whereHas('user', fn ($query) => $query->where('is_active', true))
             ->orderBy('user_id')
             ->get()
+            ->unique('user_id')
             ->map(fn (UserOutletRole $role) => $attendanceService->formatAttendanceStatus(
                 $role->user,
                 $todayLogs->get($role->user->id),
@@ -84,10 +112,13 @@ class OrderController extends Controller
         return Inertia::render('Pos/Transaksi', [
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'address' => $outlet->address, 'initials' => OutletInitials::for($outlet->name)],
             'kasir' => Auth::user()->only(['id', 'name']),
+            'shiftCrew' => $shiftCrew,
+            'availableStaff' => $availableStaff,
             'attendanceKasirs' => $attendanceKasirs,
             'selfAttendance' => $attendanceService->formatAttendanceStatus(
                 Auth::user(),
                 $todayLogs->get(Auth::id()),
+                'kasir',
             ),
             'shift' => $shift ? [
                 'id' => $shift->id,

@@ -259,7 +259,7 @@ class OutletModalShiftTest extends TestCase
             ->get(route('pos.login'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->where('step', 'select')
+                ->where('step', 'pin')
                 ->where('outlet.id', $this->outlet->id)
                 ->has('kasirs', 2));
     }

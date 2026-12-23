@@ -136,7 +136,7 @@ class OpenLoginTest extends TestCase
         $this->assertSame($this->outletB->id, session('pos_outlet_id'));
 
         $this->withSession(session()->all())->get('/pos/login')
-            ->assertInertia(fn (Assert $p) => $p->where('outlet.name', 'Terban')->where('step', 'select'));
+            ->assertInertia(fn (Assert $p) => $p->where('outlet.name', 'Terban')->where('step', 'pin'));
     }
 
     public function test_restart_clears_outlet_session_so_another_outlet_credential_can_be_used(): void
@@ -192,7 +192,7 @@ class OpenLoginTest extends TestCase
         $this->assertSame('kasir', session('pos_login.role'));
 
         $this->withSession(session()->all())->get('/pos/login')
-            ->assertInertia(fn (Assert $p) => $p->where('outlet.name', 'Terban')->where('step', 'select'));
+            ->assertInertia(fn (Assert $p) => $p->where('outlet.name', 'Terban')->where('step', 'pin'));
     }
 
     public function test_company_shared_credential_prompts_staff_selection_and_respects_role_face_rules(): void

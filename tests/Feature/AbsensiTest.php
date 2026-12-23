@@ -82,15 +82,15 @@ class AbsensiTest extends TestCase
         $response = $this->withSession([
             'pos_outlet_id' => $this->outlet->id,
             'pos_login.role' => 'kasir',
-            'pos_login.kasir_id' => $this->kasir->id,
             'pos_login.credential_verified_at' => now()->toIso8601String(),
             'pos_login.pin_verified_at' => now()->toIso8601String(),
         ])->post('/pos/login/face?device_token='.$this->token, [
+            'user_id' => $this->kasir->id,
             'photo' => UploadedFile::fake()->image('checkin.png', 640, 480),
         ]);
 
         $response->assertRedirect(route('pos.login'));
-        $this->assertNotNull(session('pos_login.face_verified_at'));
+        $this->assertArrayHasKey($this->kasir->id, session('pos_login.checked_in_staff'));
 
         $log = AttendanceLog::where('user_id', $this->kasir->id)->firstOrFail();
         $this->assertSame('photo', $log->method);
