@@ -28,4 +28,22 @@ class ExampleTest extends TestCase
             ->assertDontSee('Buka semua')
             ->assertDontSee('Demo@2026');
     }
+
+    public function test_root_hides_preview_card_in_production(): void
+    {
+        $this->app['env'] = 'production';
+
+        $response = $this->get('/');
+
+        $response->assertOk()
+            ->assertSee('Admin')
+            ->assertSee(route('staff.login'), false)
+            ->assertSee('POS')
+            ->assertSee(route('pos.home'), false)
+            ->assertDontSee('Preview')
+            ->assertDontSee('Lihat Preview')
+            ->assertDontSee(route('erp.overview'), false);
+
+        $this->get('/preview')->assertNotFound();
+    }
 }

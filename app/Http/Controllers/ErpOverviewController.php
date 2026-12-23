@@ -34,6 +34,8 @@ class ErpOverviewController extends Controller
 
     public function index(DailyCredentialGenerator $generator): View
     {
+        abort_if(app()->isProduction(), 404);
+
         // Urutan tampilan: bagian "Holding" (Manajer Holding / Owner, lalu Admin Pusat), bagian "Perusahaan Afiliasi" (SPV Produksi,
         // Packing, Pengiriman), lalu satu bagian per wilayah (SPV Regional + kasir tiap outlet wilayah itu).
         $central = collect($this->reviewModules());
