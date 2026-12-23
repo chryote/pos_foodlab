@@ -6,7 +6,7 @@ This document describes the production Docker Compose configuration used by **ER
 
 ## 1. Current Production Architecture (`docker-compose.prod.yml`)
 
-In Coolify, the production stack is deployed as a **Docker Compose** resource pointing to `docker-compose.prod.yml` (never `docker-compose.yml`, which is strictly for local development).
+In  Coolify, the production stack is deployed as a **Docker Compose** resource pointing to `docker-compose.prod.yml` (never `docker-compose.yml`, which is strictly for local development).
 
 ```text
 Internet / Client
