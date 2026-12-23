@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Pos;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
+use App\Models\CashHandover;
 use App\Models\ClosingStock;
 use App\Models\Shift;
+use App\Services\ActivityLogger;
+use App\Services\Pos\AttendanceService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -18,7 +21,7 @@ class TutupShiftController extends Controller
     use ComputesShiftSummary;
     use ResolvesCurrentOutlet;
 
-    public function index()
+    public function index(AttendanceService $attendanceService)
     {
         $outlet = $this->currentOutlet();
 
@@ -41,6 +44,10 @@ class TutupShiftController extends Controller
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name],
             'closingStockDone' => $closingStockDone,
             'shift' => $this->shiftSummary($shift),
+            'selfAttendance' => $attendanceService->formatAttendanceStatus(
+                Auth::user(),
+                $attendanceService->todayLog(Auth::user(), $outlet),
+            ),
             'printerDefault' => in_array(config('pos.printer_default'), ['preview', 'bluetooth', 'usb', 'browser'], true) ? config('pos.printer_default') : 'preview',
         ]);
     }
@@ -85,6 +92,29 @@ class TutupShiftController extends Controller
 
             // Simpan modal untuk shift berikutnya pada outlet agar shift selanjutnya tidak perlu input modal lagi.
             $outlet->update(['modal_awal' => $modalBerikutnya]);
+
+            // Kirim setoran shift langsung ke Admin Pusat (tanpa perantara SPV Regional).
+            $closedShift = $shift->fresh();
+            if (! $closedShift->cashHandover()->exists()) {
+                $setoran = (float) $closedShift->setoranAmount();
+                $handover = CashHandover::create([
+                    'outlet_id' => $outlet->id,
+                    'spv_id' => null,
+                    'total_kas_fisik' => $setoran,
+                    'expected_amount' => $setoran,
+                    'status' => 'disetor',
+                    'taken_at' => $closedShift->closed_at,
+                    'deposited_at' => $closedShift->closed_at,
+                ]);
+                $handover->shifts()->attach($closedShift->id);
+
+                ActivityLogger::log(
+                    'cash.deposited',
+                    "Setoran shift {$outlet->name} sebesar Rp".number_format($setoran, 0, ',', '.').' dikirim ke Admin Pusat untuk konfirmasi',
+                    $handover,
+                    ['setoran' => $setoran, 'shift_id' => $closedShift->id],
+                );
+            }
 
             return 'ok';
         });

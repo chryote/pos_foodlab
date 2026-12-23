@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { toast } from 'sonner';
-import { ArrowLeftIcon, BanknoteIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon, LogOutIcon } from 'lucide-react';
+import { ArrowLeftIcon, BanknoteIcon, CameraIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon, LogOutIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -16,12 +16,19 @@ import {
 } from '@/components/ui/dialog';
 import { loadPrinterSettings, openCashDrawer, restoreUsbPrinter } from '@/lib/printer';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
+import FaceCapture from '@/components/Pos/FaceCapture';
 
 function fmt(n) {
     return 'Rp' + Math.round(n).toLocaleString('id-ID');
 }
 
-export default function TutupShift({ outlet, closingStockDone, shift, printerDefault = 'preview' }) {
+function fmtClock(iso) {
+    return iso
+        ? new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+        : '';
+}
+
+export default function TutupShift({ outlet, closingStockDone, shift, selfAttendance = null, printerDefault = 'preview' }) {
     const { props } = usePage();
     const [fisik, setFisik] = useState('');
     const [modalBerikutnya, setModalBerikutnya] = useState(() =>
@@ -30,6 +37,8 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
     const [processing, setProcessing] = useState(false);
     const [drawerBusy, setDrawerBusy] = useState(false);
     const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
+    const [checkoutOpen, setCheckoutOpen] = useState(false);
+    const [checkoutBusy, setCheckoutBusy] = useState(false);
     const printerSettings = loadPrinterSettings(printerDefault);
 
     useEffect(() => {
@@ -70,6 +79,25 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
         );
     }
 
+    function submitCheckout(photo) {
+        if (!selfAttendance?.id) return;
+        setCheckoutBusy(true);
+        router.post(
+            route('pos.attendance.checkout'),
+            { kasir_id: selfAttendance.id, photo },
+            {
+                forceFormData: true,
+                onSuccess: () => {
+                    setCheckoutOpen(false);
+                    toast.success('Absen pulang berhasil dicatat.');
+                },
+                onFinish: () => setCheckoutBusy(false),
+            }
+        );
+    }
+
+    const canSelfCheckout = Boolean(selfAttendance?.checkedIn && !selfAttendance?.checkedOut);
+
     function selisihLabel(selisih) {
         if (selisih === 0) return <span className="font-semibold text-success">Sesuai (Rp0)</span>;
         if (selisih > 0) return <span className="font-semibold text-success">Lebih {fmt(selisih)}</span>;
@@ -83,17 +111,30 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
                     <div className="font-semibold">{outlet.name}</div>
                     <div className="text-sm text-muted-foreground">Tutup Shift</div>
                 </div>
-                {alreadyClosed ? (
-                    <Button variant="outline" onClick={() => router.post(route('pos.logout'))}>
-                        <LogOutIcon className="size-4" />
-                        Keluar
-                    </Button>
-                ) : (
-                    <Button variant="outline" onClick={() => router.visit(route('pos.home'))}>
-                        <ArrowLeftIcon className="size-4" />
-                        Kembali ke Transaksi
-                    </Button>
-                )}
+                <div className="flex items-center gap-2">
+                    {canSelfCheckout && (
+                        <Button variant="outline" onClick={() => setCheckoutOpen(true)}>
+                            <CameraIcon className="size-4" />
+                            Absen Pulang
+                        </Button>
+                    )}
+                    {selfAttendance?.checkedOut && (
+                        <span className="hidden rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800 sm:inline-flex">
+                            Pulang {fmtClock(selfAttendance.checkedOutAt)}
+                        </span>
+                    )}
+                    {alreadyClosed ? (
+                        <Button variant="outline" onClick={() => router.post(route('pos.logout'))}>
+                            <LogOutIcon className="size-4" />
+                            Keluar
+                        </Button>
+                    ) : (
+                        <Button variant="outline" onClick={() => router.visit(route('pos.home'))}>
+                            <ArrowLeftIcon className="size-4" />
+                            Kembali ke Transaksi
+                        </Button>
+                    )}
+                </div>
             </header>
 
             <div className="mx-auto flex w-full max-w-4xl flex-1 flex-col justify-center gap-4 p-6">
@@ -110,14 +151,25 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
                                 {shift.selisih === 0
                                     ? 'Rp0'
                                     : `${shift.selisih > 0 ? 'lebih' : 'kurang'} ${fmt(Math.abs(shift.selisih))}`}
-                                . Menunggu konfirmasi setoran ke bank oleh SPV Regional.
+                                . Menunggu konfirmasi setoran oleh Admin Pusat.
                             </div>
+                            {selfAttendance?.checkedOut && (
+                                <div className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800">
+                                    Absen pulang tercatat pukul {fmtClock(selfAttendance.checkedOutAt)}
+                                </div>
+                            )}
                             <div className="flex flex-wrap items-center justify-center gap-2">
+                                {canSelfCheckout && (
+                                    <Button variant="outline" onClick={() => setCheckoutOpen(true)}>
+                                        <CameraIcon className="size-4" />
+                                        Absen Pulang
+                                    </Button>
+                                )}
                                 <Button onClick={() => router.post(route('pos.logout'))}>
                                     <LogOutIcon className="size-4" />
                                     Keluar
                                 </Button>
-                                <Button variant="outline" onClick={() => router.visit(route('pos.home'))}>
+                                <Button variant="outline" onClick={() => router.post(route('pos.switch-kasir'))}>
                                     Mulai Shift Baru
                                 </Button>
                             </div>
@@ -289,6 +341,26 @@ export default function TutupShift({ outlet, closingStockDone, shift, printerDef
                             Ya, Tutup Shift
                         </Button>
                     </DialogFooter>
+                </DialogContent>
+            </Dialog>
+            <Dialog open={checkoutOpen} onOpenChange={setCheckoutOpen}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Absen Pulang (Check-Out)</DialogTitle>
+                        <DialogDescription>
+                            Ambil foto kamera untuk mencatat waktu pulang {selfAttendance?.name ?? 'kasir'}.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="flex flex-col items-center gap-3">
+                        <FaceCapture
+                            onCapture={submitCheckout}
+                            buttonLabel="Ambil Foto Pulang"
+                            disabled={checkoutBusy}
+                        />
+                        {(props.errors?.photo || props.errors?.kasir_id) && (
+                            <p className="text-sm text-destructive">{props.errors?.photo || props.errors?.kasir_id}</p>
+                        )}
+                    </div>
                 </DialogContent>
             </Dialog>
             <ChangelogFab />

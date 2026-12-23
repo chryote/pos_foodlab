@@ -6,6 +6,7 @@ use App\Filament\Pages\LaporanRegion;
 use App\Filament\Resources\PurchaseOrders\Pages\ListPurchaseOrders;
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
 use App\Filament\Resources\ReturnRequests\Pages\ListReturnRequests;
+use App\Filament\Widgets\AdminWorkListWidget;
 use App\Filament\Widgets\RegionApprovalWidget;
 use App\Filament\Widgets\RegionWorkListWidget;
 use App\Models\Company;
@@ -56,12 +57,12 @@ class RegionalAuditTest extends TestCase
         $this->assertStringEndsWith('_test', config('database.connections.mysql.database'));
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
+        $holding = Company::create(['name' => 'PT Holding', 'code' => 'HOLDING', 'type' => 'holding']);
         $penjualan = Company::create(['name' => 'PT Penjualan', 'code' => 'PENJUALAN', 'type' => 'penjualan']);
         $this->outlet = Outlet::create(['company_id' => $penjualan->id, 'name' => 'Outlet A', 'address' => 'Jl. A']);
         $this->otherOutlet = Outlet::create(['company_id' => $penjualan->id, 'name' => 'Outlet Lain', 'address' => 'Jl. B']);
-        $this->regional = User::create(['name' => 'SPV Regional', 'username' => 'reg'.uniqid(), 'password' => 'secret']);
-        DB::table('user_company_roles')->insert(['user_id' => $this->regional->id, 'company_id' => $penjualan->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
-        DB::table('user_outlet_roles')->insert(['user_id' => $this->regional->id, 'outlet_id' => $this->outlet->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        $this->regional = User::create(['name' => 'Admin Pusat', 'username' => 'adm'.uniqid(), 'password' => 'secret']);
+        DB::table('user_company_roles')->insert(['user_id' => $this->regional->id, 'company_id' => $holding->id, 'role' => 'admin_pusat', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
         $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'transfer_price' => 10]);
         $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'unit', 'transfer_price' => 500]);
     }
@@ -211,15 +212,14 @@ class RegionalAuditTest extends TestCase
         $this->actingAs($this->regional);
 
         Livewire::test(ListPurchaseOrders::class)
-            ->assertCanSeeTableRecords([$old, $new, $done], inOrder: false)
-            ->assertCanNotSeeTableRecords([$foreign])
+            ->assertCanSeeTableRecords([$old, $new, $done, $foreign], inOrder: false)
             ->filterTable('perlu_tindakan', true)
-            ->assertCanSeeTableRecords([$old, $new])
+            ->assertCanSeeTableRecords([$old, $new, $foreign])
             ->assertCanNotSeeTableRecords([$done]);
 
         // urutan: yang menunggu (terlama dulu) di atas yang sudah diproses
         $ordered = Livewire::test(ListPurchaseOrders::class)->instance()->getTableRecords()->pluck('id')->all();
-        $this->assertSame([$old->id, $new->id, $done->id], array_slice($ordered, 0, 3));
+        $this->assertSame([$old->id, $new->id, $foreign->id, $done->id], array_slice($ordered, 0, 4));
 
         Livewire::test(ListPurchaseOrders::class)
             ->callAction(TestAction::make('reject')->table($old), ['note' => ''])
@@ -240,7 +240,7 @@ class RegionalAuditTest extends TestCase
             ->assertHasNoActionErrors();
         $this->assertSame('disetujui_spv', $new->fresh()->status);
         $this->assertTrue(PurchaseOrderResource::shouldRegisterNavigation());
-        $this->assertNull(PurchaseOrderResource::getNavigationBadge());
+        $this->assertSame('1', PurchaseOrderResource::getNavigationBadge());
     }
 
     public function test_return_reject_action_requires_a_reason_and_filters_work(): void
@@ -273,21 +273,11 @@ class RegionalAuditTest extends TestCase
         ReturnRequest::create(['requested_by' => $this->regional->id, 'outlet_id' => $this->outlet->id, 'type' => 'kelebihan_stok', 'status' => 'diajukan']);
         $this->actingAs($this->regional);
 
-        $this->assertTrue(RegionWorkListWidget::canView());
-        $items = Livewire::test(RegionWorkListWidget::class)->instance()->getItems();
-        $this->assertCount(2, $items);
-        $this->assertSame(['po', 'retur'], $items->pluck('kind')->sort()->values()->all());
+        $this->assertFalse(RegionWorkListWidget::canView());
+        $this->assertFalse(RegionApprovalWidget::canView());
 
-        $cards = Livewire::test(RegionApprovalWidget::class)->instance()->cards();
-        $byLabel = collect($cards)->keyBy('label');
-        $this->assertSame(1, $byLabel['Order Bahan Menunggu']['value']);
-        $this->assertSame(1, $byLabel['Retur Menunggu']['value']);
-        $this->assertArrayNotHasKey('Pembatalan Menunggu', $byLabel->all());
-        $this->assertArrayHasKey('Setoran Menunggu Diambil', $byLabel->all());
-        foreach (['Order Bahan Menunggu', 'Retur Menunggu', 'Penjualan Hari Ini'] as $label) {
-            $this->assertNotEmpty($byLabel[$label]['url'] ?? null, "$label harus bisa diklik");
-        }
-
+        $items = Livewire::test(AdminWorkListWidget::class)->instance()->getItems();
+        $this->assertSame(['po_approval', 'return_approval'], $items->pluck('key')->values()->all());
         $this->assertSame('1', PurchaseOrderResource::getNavigationBadge());
     }
 
@@ -304,7 +294,7 @@ class RegionalAuditTest extends TestCase
         $this->po();
         $this->po($this->otherOutlet);
 
-        $report = app(RegionReportService::class)->build(now()->startOfDay(), now()->endOfDay(), $this->regional->regionOutletIds());
+        $report = app(RegionReportService::class)->build(now()->startOfDay(), now()->endOfDay(), [$this->outlet->id]);
 
         $this->assertCount(1, $report['rows']);
         $row = $report['rows'][0];
@@ -316,6 +306,6 @@ class RegionalAuditTest extends TestCase
 
         $this->actingAs($this->regional);
         $this->assertTrue(LaporanRegion::canAccess());
-        Livewire::test(LaporanRegion::class)->assertSuccessful()->assertSee('Outlet A')->assertDontSee('Outlet Lain');
+        Livewire::test(LaporanRegion::class)->assertSuccessful()->assertSee('Outlet A')->assertSee('Outlet Lain');
     }
 }

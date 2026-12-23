@@ -33,7 +33,7 @@ class QuickActionsWidget extends Widget
 
     public static function canView(): bool
     {
-        return CompanyRoleAccess::check(['admin_pusat', 'manajer_holding', 'owner', 'spv_regional', 'spv_produksi', 'spv_packing', 'spv_pengiriman']);
+        return CompanyRoleAccess::check(['admin_pusat', 'manajer_holding', 'owner', 'spv_produksi', 'spv_packing', 'spv_pengiriman']);
     }
 
     /** @return list<array{label:string, hint:string, icon:string, url:string}> */
@@ -50,8 +50,10 @@ class QuickActionsWidget extends Widget
             match ($role) {
                 'admin_pusat' => [
                     $add('Akun Pengguna', 'Buat akun, ubah peran, reset password', 'key', UserResource::getUrl('index')),
-                    $add('Invoice Pengiriman', 'Validasi penerimaan yang ada selisih', 'document-text', DeliveryInvoiceResource::getUrl('index')),
                     $add('Setoran Kas', 'Konfirmasi setoran lunas', 'banknotes', CashHandoverResource::getUrl('index')),
+                    $add('Order Bahan', 'Setujui atau tolak order outlet', 'clipboard-document-check', PurchaseOrderResource::getUrl('index')),
+                    $add('Retur', 'Tinjau pengajuan retur outlet', 'arrow-uturn-left', ReturnRequestResource::getUrl('index')),
+                    $add('Invoice Pengiriman', 'Validasi penerimaan yang ada selisih', 'document-text', DeliveryInvoiceResource::getUrl('index')),
                     $add('Penggajian', 'Buat dan finalkan slip gaji', 'wallet', PayrollPeriodResource::getUrl('index')),
                     $add('Pembatalan Pesanan', 'Setujui atau tolak pembatalan pesanan POS', 'x-circle', CancellationRequestResource::getUrl('index')),
                     $add('Masukan Pengguna', 'Tinjau temuan dan ide dari pengguna', 'chat-bubble-left-ellipsis', FeedbackResource::getUrl('index')),
@@ -60,10 +62,6 @@ class QuickActionsWidget extends Widget
                     $add('Laporan Keuangan', 'Konsolidasi seluruh PT', 'document-chart-bar', LaporanKeuangan::getUrl()),
                     $add('Ringkasan Rantai Pasok', 'Antrean tiap tahap dan umur tertua', 'eye', PantauScm::getUrl()),
                     $add('Laporan Region', 'Penjualan, kas, dan antrean per outlet', 'chart-bar', LaporanRegion::getUrl()),
-                ],
-                'spv_regional' => [
-                    $add('Order Bahan', 'Setujui atau tolak order outlet', 'clipboard-document-check', PurchaseOrderResource::getUrl('index')),
-                    $add('Retur', 'Tinjau pengajuan retur outlet', 'arrow-uturn-left', ReturnRequestResource::getUrl('index')),
                 ],
                 'spv_produksi' => [
                     $add('Order Masuk', 'Mulai produksi dari PO yang disetujui', 'inbox-arrow-down', ProductionOrderResource::getUrl('index')),

@@ -304,13 +304,13 @@ export default function InvoiceTab({ invoices, ingredients, incomingShipments, r
                     <div className="text-base font-semibold">Konfirmasi Penerimaan Barang</div>
                     {recentPurchaseOrders.length > 0 && (
                         <div className="rounded-lg border border-border bg-muted/30 p-2 text-[13px]">
-                            <div className="mb-1 font-semibold">Order bahan terakhir (keputusan SPV Regional)</div>
+                            <div className="mb-1 font-semibold">Order bahan terakhir (keputusan Admin)</div>
                             {recentPurchaseOrders.map((po) => (
                                 <div key={po.id} className="flex flex-col py-0.5">
                                     <span>
                                         {po.poNo} &middot; <span className={po.status === 'ditolak_spv' ? 'font-semibold text-destructive' : 'font-medium'}>{po.statusLabel}</span>
                                     </span>
-                                    {po.note && <span className="text-muted-foreground">Catatan SPV: {po.note}</span>}
+                                    {po.note && <span className="text-muted-foreground">Catatan Admin: {po.note}</span>}
                                 </div>
                             ))}
                         </div>

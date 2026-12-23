@@ -61,36 +61,34 @@ class TaskInboxTest extends TestCase
         $this->assertSame(0, $r['overdue']);
     }
 
-    public function test_regional_spv_sees_only_pending_po_and_returns_of_own_region(): void
+    public function test_admin_pusat_sees_pending_po_and_returns_across_outlets(): void
     {
         $mine = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'Saya']);
         $other = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'Lain']);
-        $spv = $this->user('spv_regional', $this->penjualan);
-        DB::table('user_outlet_roles')->insert(['user_id' => $spv->id, 'outlet_id' => $mine->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        $admin = $this->user('admin_pusat');
 
         $this->po($mine->id, 'menunggu_approval_spv', now()->subHours(2));
         $this->po($mine->id, 'menunggu_approval_spv', now()->subHours(3));
-        $this->po($other->id, 'menunggu_approval_spv', now()->subHours(3));   // region lain — tidak dihitung
-        $this->po($mine->id, 'disetujui_spv', now());                         // bukan tugas SPV Regional
+        $this->po($other->id, 'menunggu_approval_spv', now()->subHours(3));
+        $this->po($mine->id, 'disetujui_spv', now());
 
-        $r = app(TaskInboxService::class)->forUser($spv);
+        $r = app(TaskInboxService::class)->forUser($admin);
 
         $this->assertSame(['po_approval'], $this->keys($r['tasks']));
-        $this->assertSame(2, $r['tasks'][0]['count']);
-        $this->assertSame(2, $r['total']);
+        $this->assertSame(3, $r['tasks'][0]['count']);
+        $this->assertSame(3, $r['total']);
     }
 
     public function test_task_becomes_overdue_only_after_its_sla(): void
     {
         $outlet = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'A']);
-        $spv = $this->user('spv_regional', $this->penjualan);
-        DB::table('user_outlet_roles')->insert(['user_id' => $spv->id, 'outlet_id' => $outlet->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        $admin = $this->user('admin_pusat');
 
         $id = $this->po($outlet->id, 'menunggu_approval_spv', now()->subHours(23));   // SLA po_approval = 24 jam
-        $this->assertFalse(app(TaskInboxService::class)->forUser($spv)['tasks'][0]['overdue']);
+        $this->assertFalse(app(TaskInboxService::class)->forUser($admin)['tasks'][0]['overdue']);
 
         DB::table('purchase_orders')->where('id', $id)->update(['created_at' => now()->subHours(25)]);
-        $r = app(TaskInboxService::class)->forUser($spv);
+        $r = app(TaskInboxService::class)->forUser($admin);
 
         $this->assertTrue($r['tasks'][0]['overdue']);
         $this->assertSame(1, $r['overdue']);
@@ -158,19 +156,18 @@ class TaskInboxTest extends TestCase
 
     // ---- Tandai sudah dibaca -------------------------------------------------
 
-    /** SPV Regional dengan 1 outlet; mengembalikan [spv, outletId]. */
-    private function regionalWithOutlet(): array
+    /** Admin Pusat dengan 1 outlet; mengembalikan [admin, outletId]. */
+    private function adminWithOutlet(): array
     {
         $outlet = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'A'.uniqid()]);
-        $spv = $this->user('spv_regional', $this->penjualan);
-        DB::table('user_outlet_roles')->insert(['user_id' => $spv->id, 'outlet_id' => $outlet->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        $admin = $this->user('admin_pusat');
 
-        return [$spv, $outlet->id];
+        return [$admin, $outlet->id];
     }
 
     public function test_marking_a_task_read_clears_the_badge_but_keeps_the_task_listed(): void
     {
-        [$spv, $outletId] = $this->regionalWithOutlet();
+        [$spv, $outletId] = $this->adminWithOutlet();
         $this->po($outletId, 'menunggu_approval_spv', now()->subHours(2));
         $this->po($outletId, 'menunggu_approval_spv', now()->subHours(1));
         $svc = app(TaskInboxService::class);
@@ -190,7 +187,7 @@ class TaskInboxTest extends TestCase
 
     public function test_a_new_task_makes_a_read_item_unread_again(): void
     {
-        [$spv, $outletId] = $this->regionalWithOutlet();
+        [$spv, $outletId] = $this->adminWithOutlet();
         $this->po($outletId, 'menunggu_approval_spv', now()->subHours(2));
         $svc = app(TaskInboxService::class);
         $svc->markRead($spv, 'po_approval');
@@ -206,7 +203,7 @@ class TaskInboxTest extends TestCase
     public function test_same_count_but_different_item_is_unread_again(): void
     {
         // 1 PO selesai ditangani + 1 PO baru masuk → jumlah tetap 1, tapi item terbaru berbeda.
-        [$spv, $outletId] = $this->regionalWithOutlet();
+        [$spv, $outletId] = $this->adminWithOutlet();
         $first = $this->po($outletId, 'menunggu_approval_spv', now()->subHours(3));
         $svc = app(TaskInboxService::class);
         $svc->markRead($spv, 'po_approval');
@@ -221,7 +218,7 @@ class TaskInboxTest extends TestCase
 
     public function test_a_read_task_that_becomes_overdue_is_unread_again(): void
     {
-        [$spv, $outletId] = $this->regionalWithOutlet();
+        [$spv, $outletId] = $this->adminWithOutlet();
         $id = $this->po($outletId, 'menunggu_approval_spv', now()->subHours(20));    // SLA 24 jam
         $svc = app(TaskInboxService::class);
         $svc->markRead($spv, 'po_approval');
@@ -237,9 +234,8 @@ class TaskInboxTest extends TestCase
 
     public function test_read_state_is_per_user(): void
     {
-        [$a, $outletId] = $this->regionalWithOutlet();
-        $b = $this->user('spv_regional', $this->penjualan);
-        DB::table('user_outlet_roles')->insert(['user_id' => $b->id, 'outlet_id' => $outletId, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
+        [$a, $outletId] = $this->adminWithOutlet();
+        $b = $this->user('admin_pusat');
         $this->po($outletId, 'menunggu_approval_spv', now()->subHours(2));
         $svc = app(TaskInboxService::class);
 
@@ -276,7 +272,7 @@ class TaskInboxTest extends TestCase
 
     public function test_bell_component_marks_read_for_the_logged_in_user_only(): void
     {
-        [$spv, $outletId] = $this->regionalWithOutlet();
+        [$spv, $outletId] = $this->adminWithOutlet();
         $this->po($outletId, 'menunggu_approval_spv', now()->subHours(2));
         $this->actingAs($spv);
 

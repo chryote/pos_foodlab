@@ -8,7 +8,6 @@ use App\Models\User;
 use App\Models\UserCompanyRole;
 use App\Models\UserOutletRole;
 use App\Services\ActivityLogger;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -30,7 +29,6 @@ class UserAdministrationService
         'admin_pusat' => 'Admin Pusat',
         'manajer_holding' => 'Manajer Holding',
         'owner' => 'Owner',
-        'spv_regional' => 'SPV Regional',
         'spv_produksi' => 'SPV Produksi',
         'spv_packing' => 'SPV Packing',
         'spv_pengiriman' => 'SPV Pengiriman',
@@ -41,7 +39,6 @@ class UserAdministrationService
         'admin_pusat' => 'holding',
         'manajer_holding' => 'holding',
         'owner' => 'holding',
-        'spv_regional' => 'penjualan',
         'spv_produksi' => 'produksi',
         'spv_packing' => 'packing',
         'spv_pengiriman' => 'pengiriman',
@@ -50,7 +47,6 @@ class UserAdministrationService
     /** Peran di outlet (user_outlet_roles) → label. */
     public const OUTLET_ROLES = [
         'kasir' => 'Kasir',
-        'spv_regional' => 'SPV Regional (aplikasi kasir)',
     ];
 
     /**
@@ -139,10 +135,6 @@ class UserAdministrationService
     {
         if (! $active && $user->is($actor)) {
             throw new RuntimeException('Anda tidak dapat menonaktifkan akun Anda sendiri.');
-        }
-
-        if ($active) {
-            $this->assertOutletsNotHeldByOtherRegional($user, $user->regionOutletIds()->all());
         }
 
         DB::transaction(function () use ($user, $active) {
@@ -257,58 +249,8 @@ class UserAdministrationService
         return array_values($clean);
     }
 
-    /**
-     * SPV Regional butuh dua sisi sekaligus: peran panel di PT Penjualan (untuk approve) dan minimal satu outlet (wilayahnya).
-     * Hanya salah satu = akun setengah jadi: bisa login tetapi tak melihat apa pun, atau punya outlet tetapi tak bisa approve.
-     */
-    private function assertRegionalRolesPaired(array $companyRoles, array $outletRoles): void
-    {
-        $hasPanel = collect($companyRoles)->contains('role', 'spv_regional');
-        $hasOutlet = collect($outletRoles)->contains('role', 'spv_regional');
-
-        if ($hasPanel && ! $hasOutlet) {
-            throw new RuntimeException('SPV Regional harus punya minimal satu outlet (wilayahnya). Tambahkan peran outlet "SPV Regional".');
-        }
-
-        if ($hasOutlet && ! $hasPanel) {
-            throw new RuntimeException('Peran outlet SPV Regional harus disertai peran panel "SPV Regional" di PT Penjualan agar bisa approve.');
-        }
-    }
-
-    /** Outlet yang tidak punya SPV Regional aktif — pengajuan PO/returnya tidak ada yang menyetujui. */
-    public static function outletsWithoutRegional(): Collection
-    {
-        return Outlet::orderBy('name')->get()->filter(fn ($o) => ! UserOutletRole::where('outlet_id', $o->id)->where('role', 'spv_regional')->where('is_active', true)
-            ->whereHas('user', fn ($q) => $q->where('is_active', true))->exists())->values();
-    }
-
-    /**
-     * Satu outlet = satu SPV Regional aktif. Dua orang di satu outlet membuat penyetuju dan wilayah laporan ambigu;
-     * untuk memindahkan outlet, lepas dulu dari SPV lama. (Aturan sementara — lihat docs/Asumsi_Sementara.md.)
-     *
-     * @param  array<int, int>  $outletIds
-     */
-    private function assertOutletsNotHeldByOtherRegional(User $user, array $outletIds): void
-    {
-        $holder = UserOutletRole::with(['user', 'outlet'])
-            ->whereIn('outlet_id', $outletIds)->where('role', 'spv_regional')->where('is_active', true)
-            ->where('user_id', '!=', $user->id)
-            ->whereHas('user', fn ($q) => $q->where('is_active', true))
-            ->first();
-
-        if ($holder) {
-            throw new RuntimeException("Outlet {$holder->outlet->name} sudah dipegang SPV Regional {$holder->user->name}. Lepas outlet itu dari akun tersebut terlebih dahulu.");
-        }
-    }
-
     private function syncRoles(User $user, array $companyRoles, array $outletRoles): void
     {
-        $this->assertRegionalRolesPaired($companyRoles, $outletRoles);
-
-        if ($user->is_active !== false) {
-            $this->assertOutletsNotHeldByOtherRegional($user, collect($outletRoles)->where('role', 'spv_regional')->pluck('outlet_id')->all());
-        }
-
         UserCompanyRole::where('user_id', $user->id)->delete();
         foreach ($companyRoles as $r) {
             UserCompanyRole::create(['user_id' => $user->id, 'company_id' => $r['company_id'], 'role' => $r['role'], 'is_active' => true]);

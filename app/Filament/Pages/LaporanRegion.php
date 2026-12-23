@@ -36,7 +36,7 @@ class LaporanRegion extends Page
 
     public static function getNavigationGroup(): ?string
     {
-        return CompanyRoleAccess::check(['spv_regional']) ? 'Laporan' : 'Pantau SCM';
+        return 'Pantau SCM';
     }
 
     public string $period = '7_hari';
@@ -50,12 +50,12 @@ class LaporanRegion extends Page
 
     public static function canAccess(): bool
     {
-        return CompanyRoleAccess::check(['spv_regional']) || CompanyRoleAccess::management();
+        return CompanyRoleAccess::management();
     }
 
     public static function isManagement(): bool
     {
-        return ! CompanyRoleAccess::check(['spv_regional']) && CompanyRoleAccess::management();
+        return CompanyRoleAccess::management();
     }
 
     /**

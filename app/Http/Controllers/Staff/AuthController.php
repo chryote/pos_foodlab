@@ -49,6 +49,7 @@ class AuthController extends Controller
             $staffUsers = UserCompanyRole::query()
                 ->with('user')
                 ->where('company_id', $company->id)
+                ->where('role', '!=', 'spv_regional')
                 ->where('is_active', true)
                 ->whereHas('user', fn ($q) => $q->where('is_active', true))
                 ->get()
@@ -91,6 +92,7 @@ class AuthController extends Controller
         $roleHere = UserCompanyRole::with('user')
             ->where('user_id', $data['user_id'])
             ->where('company_id', $companyId)
+            ->where('role', '!=', 'spv_regional')
             ->where('is_active', true)
             ->whereHas('user', fn ($q) => $q->where('is_active', true))
             ->first();
@@ -143,6 +145,7 @@ class AuthController extends Controller
 
         $roleHere = ($user && $user->is_active)
             ? UserCompanyRole::where('user_id', $user->id)
+                ->where('role', '!=', 'spv_regional')
                 ->where('is_active', true)
                 ->orderBy('id')
                 ->first()

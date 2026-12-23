@@ -66,6 +66,8 @@ Route::prefix('pos')->name('pos.')->group(function () {
 
     Route::middleware('pos.auth')->group(function () {
         Route::get('/', [OrderController::class, 'index'])->name('home');
+        Route::post('/switch-kasir', [AuthController::class, 'switchKasir'])->name('switch-kasir');
+        Route::post('/attendance/checkout', [AuthController::class, 'checkOutKasir'])->name('attendance.checkout');
         Route::post('/shift', [ShiftController::class, 'store'])->name('shift.store');
         Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
         Route::post('/orders/print-skip', [OrderController::class, 'printSkipped'])->name('print-skip');

@@ -9,6 +9,7 @@ use App\Models\DailyCredential;
 use App\Models\Outlet;
 use App\Models\User;
 use App\Models\UserOutletRole;
+use App\Services\ActivityLogger;
 use App\Services\DocumentService;
 use App\Services\Pos\AttendanceService;
 use App\Services\Pos\ShiftService;
@@ -30,9 +31,6 @@ class AuthController extends Controller
     {
         if (Auth::check()) {
             return redirect()->route('pos.home');
-        }
-        if ($request->session()->get('spv_session.active')) {
-            return redirect()->route('pos.spv.dashboard');
         }
 
         $session = $request->session();
@@ -171,44 +169,6 @@ class AuthController extends Controller
 
         $login = trim($data['username']);
         $session = $request->session();
-        $currentOutletId = $session->get('pos_outlet_id');
-
-        $spvUser = User::findByLogin($login);
-        $spvOutletIds = ($spvUser && $spvUser->is_active)
-            ? UserOutletRole::where('user_id', $spvUser->id)
-                ->where('role', 'spv_regional')
-                ->where('is_active', true)
-                ->orderBy('outlet_id')
-                ->pluck('outlet_id')
-            : collect();
-
-        if ($spvUser && $spvOutletIds->isNotEmpty() && Hash::check($data['password'], $spvUser->password)) {
-            $this->loginSucceeded($request, 'pos');
-            $targetOutletId = ($currentOutletId && $spvOutletIds->contains($currentOutletId))
-                ? $currentOutletId
-                : $spvOutletIds->first();
-
-            $session->put('pos_outlet_id', $targetOutletId);
-
-            if (ReviewBypass::allows($spvUser)) {   // hanya akun uji (tes.spv); spv1 tetap wajib wajah
-                $session->put('spv_session.user_id', $spvUser->id);
-                $session->put('spv_session.active', true);
-                $session->regenerate();
-
-                return redirect()->route('pos.spv.dashboard');
-            }
-
-            $session->forget([
-                'pos_login.kasir_id',
-                'pos_login.pin_verified_at',
-                'pos_login.face_verified_at',
-            ]);
-            $session->put('pos_login.role', 'spv');
-            $session->put('pos_login.spv_user_id', $spvUser->id);
-            $session->put('pos_login.credential_verified_at', now()->toIso8601String());
-
-            return redirect()->route('pos.login');
-        }
 
         $sharedOutlet = Outlet::where('is_active', true)
             ->where('shared_username', $login)
@@ -266,13 +226,11 @@ class AuthController extends Controller
         $session = $request->session();
         $role = $session->get('pos_login.role');
 
-        if (! $role || ! $session->has('pos_login.credential_verified_at')) {
+        if ($role !== 'kasir' || ! $session->has('pos_login.credential_verified_at')) {
             abort(403);
         }
 
-        $userId = $role === 'spv'
-            ? $session->get('pos_login.spv_user_id')
-            : $session->get('pos_login.kasir_id');
+        $userId = $session->get('pos_login.kasir_id');
 
         if (! $userId) {
             abort(403);
@@ -317,7 +275,7 @@ class AuthController extends Controller
         $session = $request->session();
         $role = $session->get('pos_login.role');
 
-        if (! $role || ! $session->has('pos_login.credential_verified_at') || ! $session->has('pos_login.pin_verified_at')) {
+        if ($role !== 'kasir' || ! $session->has('pos_login.credential_verified_at') || ! $session->has('pos_login.pin_verified_at')) {
             abort(403);
         }
 
@@ -327,22 +285,6 @@ class AuthController extends Controller
             'photo.required' => 'Foto check-in wajib diambil terlebih dahulu.',
             'photo.image' => 'Foto check-in harus berupa gambar.',
         ]);
-
-        if ($role === 'spv') {
-            $spvUserId = $session->get('pos_login.spv_user_id');
-            $spvUser = User::findOrFail($spvUserId);
-            $attendance->recordPhotoCheckIn($spvUser, $this->currentOutlet(), $request->file('photo'), $documents);
-
-            // SPV tidak lewat Auth::login() — sesi SPV memang sengaja terpisah
-            // dari sesi kasir (lihat SpvController), supaya konsisten dengan
-            // login SPV lewat overlay saat kasir sedang aktif.
-            $session->put('spv_session.user_id', $spvUserId);
-            $session->put('spv_session.active', true);
-            $session->forget(['pos_login.role', 'pos_login.spv_user_id', 'pos_login.credential_verified_at', 'pos_login.pin_verified_at']);
-            $session->regenerate();
-
-            return redirect()->route('pos.spv.dashboard');
-        }
 
         $kasirId = $session->get('pos_login.kasir_id');
 
@@ -358,7 +300,6 @@ class AuthController extends Controller
         return redirect()->route('pos.login');
     }
 
-    public function completeChecklist(Request $request, ShiftService $shiftService)
     public function checkInOtherKasir(
         Request $request,
         EmployeePinService $pinService,
@@ -419,7 +360,55 @@ class AuthController extends Controller
         return back()->with('success', "Absensi {$kasir->name} berhasil dicatat.");
     }
 
-    public function completeChecklist(Request $request)
+    /**
+     * Catat absen pulang (check-out) kasir outlet dari POS hanya dengan foto kamera.
+     */
+    public function checkOutKasir(
+        Request $request,
+        DocumentService $documents,
+        AttendanceService $attendance,
+    ): RedirectResponse {
+        $data = $request->validate([
+            'kasir_id' => ['required', 'integer', 'exists:users,id'],
+            'photo' => ['required', 'image', 'max:5120'],
+        ], [
+            'kasir_id.required' => 'Pilih kasir yang akan check-out.',
+            'photo.required' => 'Foto check-out wajib diambil terlebih dahulu.',
+            'photo.image' => 'Foto check-out harus berupa gambar.',
+        ]);
+
+        $outlet = $this->currentOutlet();
+        $kasir = UserOutletRole::query()
+            ->with('user')
+            ->where('user_id', $data['kasir_id'])
+            ->where('outlet_id', $outlet->id)
+            ->where('role', 'kasir')
+            ->where('is_active', true)
+            ->whereHas('user', fn ($query) => $query->where('is_active', true))
+            ->first()
+            ?->user;
+
+        if (! $kasir) {
+            return back()->withErrors(['kasir_id' => 'Kasir tidak aktif atau bukan karyawan di outlet ini.']);
+        }
+
+        try {
+            $log = $attendance->recordPhotoCheckOut($kasir, $outlet, $request->file('photo'), $documents);
+        } catch (RuntimeException $exception) {
+            return back()->withErrors(['kasir_id' => $exception->getMessage()]);
+        }
+
+        ActivityLogger::log(
+            'attendance.checkout',
+            "Mencatat check-out {$kasir->name} di {$outlet->name}",
+            $log,
+            ['outlet_id' => $outlet->id],
+        );
+
+        return back()->with('success', "Check-out {$kasir->name} berhasil dicatat.");
+    }
+
+    public function completeChecklist(Request $request, ShiftService $shiftService)
     {
         $data = $request->validate([
             'items' => ['required', 'array'],
@@ -470,6 +459,25 @@ class AuthController extends Controller
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+
+        return redirect()->route('pos.login');
+    }
+
+    /**
+     * Ganti kasir pada hari yang sama setelah tutup shift: keluarkan kasir aktif
+     * namun pertahankan verifikasi outlet agar langsung kembali ke layar "Pilih Kasir".
+     */
+    public function switchKasir(Request $request): RedirectResponse
+    {
+        $outlet = $this->currentOutlet();
+
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        $request->session()->put('pos_outlet_id', $outlet->id);
+        $request->session()->put('pos_login.role', 'kasir');
+        $request->session()->put('pos_login.credential_verified_at', now()->toIso8601String());
 
         return redirect()->route('pos.login');
     }

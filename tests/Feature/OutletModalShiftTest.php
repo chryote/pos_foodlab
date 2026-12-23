@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\Outlets\Pages\CreateOutlet;
 use App\Filament\Resources\Outlets\Pages\EditOutlet;
+use App\Models\CashHandover;
 use App\Models\ClosingStock;
 use App\Models\Company;
 use App\Models\Order;
@@ -11,9 +12,7 @@ use App\Models\Outlet;
 use App\Models\Shift;
 use App\Models\User;
 use App\Models\UserOutletRole;
-use App\Services\Kas\CashHandoverService;
 use App\Services\Pos\ShiftService;
-use App\Services\Pos\SpvPanelData;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -148,11 +147,10 @@ class OutletModalShiftTest extends TestCase
         $this->assertEquals(250000, $shift1->setoranAmount());
         $this->assertEquals(250000, (float) $this->outlet->fresh()->modal_awal);
 
-        $panel = app(SpvPanelData::class)->build($this->outlet->fresh());
-        $this->assertEquals(250000, $panel['closedShiftsAwaitingHandover']->first()['setoran']);
-
-        $handover = app(CashHandoverService::class)->take($this->outlet->fresh(), $this->spv, [$shift1->id], 250000);
+        $handover = CashHandover::firstOrFail();
         $this->assertEquals(250000, (float) $handover->expected_amount);
+        $this->assertEquals(250000, (float) $handover->total_kas_fisik);
+        $this->assertSame('disetor', $handover->status);
 
         $this->post(route('pos.logout'))->assertRedirect(route('pos.login'));
 
@@ -240,5 +238,29 @@ class OutletModalShiftTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertEquals(400000, (float) $created->fresh()->modal_awal);
+    }
+
+    public function test_mulai_shift_baru_returns_to_kasir_selection_screen_for_same_day_shift_change(): void
+    {
+        $this->outlet->update(['modal_awal' => 250000]);
+
+        $this->actingAs($this->kasirA)
+            ->withSession(['pos_outlet_id' => $this->outlet->id])
+            ->post(route('pos.switch-kasir'))
+            ->assertRedirect(route('pos.login'));
+
+        $this->assertGuest();
+        $this->assertSame($this->outlet->id, session('pos_outlet_id'));
+        $this->assertSame('kasir', session('pos_login.role'));
+        $this->assertNotNull(session('pos_login.credential_verified_at'));
+        $this->assertNull(session('pos_login.kasir_id'));
+
+        $this->withSession(session()->all())
+            ->get(route('pos.login'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('step', 'select')
+                ->where('outlet.id', $this->outlet->id)
+                ->has('kasirs', 2));
     }
 }

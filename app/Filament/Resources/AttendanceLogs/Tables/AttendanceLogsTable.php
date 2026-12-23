@@ -10,6 +10,7 @@ use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
@@ -18,8 +19,10 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 class AttendanceLogsTable
@@ -34,6 +37,11 @@ class AttendanceLogsTable
                     ->label('Waktu Check-In')
                     ->dateTime('d M Y H:i')
                     ->sortable(),
+                TextColumn::make('checked_out_at')
+                    ->label('Waktu Check-Out')
+                    ->dateTime('d M Y H:i')
+                    ->placeholder('Belum check-out')
+                    ->sortable(),
                 TextColumn::make('user.name')
                     ->label('Nama')
                     ->searchable()
@@ -47,6 +55,14 @@ class AttendanceLogsTable
                     ->visibility(fn (AttendanceLog $record) => $record->documents->firstWhere('path', $record->photo_path)?->visibility ?? 'private')
                     ->imageHeight(56)
                     ->square(),
+                ImageColumn::make('checkout_photo_path')
+                    ->label('Foto Check-Out')
+                    ->disk(fn (AttendanceLog $record) => $record->documents->firstWhere('path', $record->checkout_photo_path)?->disk ?? app(DocumentService::class)->defaultDisk())
+                    ->visibility(fn (AttendanceLog $record) => $record->documents->firstWhere('path', $record->checkout_photo_path)?->visibility ?? 'private')
+                    ->imageHeight(56)
+                    ->square()
+                    ->placeholder('—')
+                    ->toggleable(),
                 ImageColumn::make('reference_photo')
                     ->label('Foto Daftar Wajah')
                     ->getStateUsing(fn (AttendanceLog $record) => $record->user?->latestFaceEnrollment?->photo_path)
@@ -76,6 +92,15 @@ class AttendanceLogsTable
                 SelectFilter::make('verification_status')
                     ->label('Status')
                     ->options(AttendanceLog::STATUS_LABELS),
+                TernaryFilter::make('checked_out')
+                    ->label('Status Check-Out')
+                    ->placeholder('Semua')
+                    ->trueLabel('Sudah Check-Out')
+                    ->falseLabel('Belum Check-Out')
+                    ->queries(
+                        true: fn ($query) => $query->whereNotNull('checked_out_at'),
+                        false: fn ($query) => $query->whereNull('checked_out_at'),
+                    ),
                 Filter::make('tanggal')
                     ->label('Tanggal')
                     ->schema([
@@ -88,6 +113,42 @@ class AttendanceLogsTable
             ])
             ->recordActions([
                 ViewAction::make()->label('Periksa'),
+                Action::make('recordCheckout')
+                    ->label(fn (AttendanceLog $record): string => $record->checked_out_at ? 'Ubah Check-Out' : 'Catat Check-Out')
+                    ->icon(Heroicon::OutlinedArrowRightStartOnRectangle)
+                    ->color('info')
+                    ->modalHeading(fn (AttendanceLog $record): string => 'Catat Check-Out — '.$record->user?->name)
+                    ->schema([
+                        DateTimePicker::make('checked_out_at')
+                            ->label('Waktu Check-Out')
+                            ->required()
+                            ->seconds(false)
+                            ->native(false)
+                            ->minDate(fn (AttendanceLog $record) => $record->verified_at)
+                            ->default(fn (AttendanceLog $record) => $record->checked_out_at ?? now()),
+                    ])
+                    ->action(function (AttendanceLog $record, array $data): void {
+                        $checkoutAt = Carbon::parse($data['checked_out_at']);
+
+                        if ($checkoutAt->lt($record->verified_at)) {
+                            Notification::make()
+                                ->title('Waktu check-out tidak boleh lebih awal dari waktu check-in.')
+                                ->danger()
+                                ->send();
+
+                            return;
+                        }
+
+                        $record->update(['checked_out_at' => $checkoutAt]);
+
+                        ActivityLogger::log(
+                            'attendance.checkout_admin',
+                            'Mencatat waktu check-out '.$record->user?->name.' menjadi '.$checkoutAt->format('d M Y H:i'),
+                            $record,
+                            ['checked_out_at' => $checkoutAt->toIso8601String()],
+                        );
+                        Notification::make()->title('Waktu check-out berhasil diperbarui.')->success()->send();
+                    }),
                 Action::make('approve')
                     ->label('Sesuai')
                     ->icon(Heroicon::OutlinedCheckCircle)

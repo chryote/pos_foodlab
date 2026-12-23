@@ -64,7 +64,8 @@ class OrderController extends Controller
             ])->values();
 
         $latestWeather = app(RainCounterService::class)->currentStatus($outlet->id);
-        $checkedInUserIds = app(AttendanceService::class)->checkedInUserIds($outlet);
+        $attendanceService = app(AttendanceService::class);
+        $todayLogs = $attendanceService->todayLogsByUser($outlet);
         $attendanceKasirs = UserOutletRole::query()
             ->with('user')
             ->where('outlet_id', $outlet->id)
@@ -74,17 +75,20 @@ class OrderController extends Controller
             ->whereHas('user', fn ($query) => $query->where('is_active', true))
             ->orderBy('user_id')
             ->get()
-            ->map(fn (UserOutletRole $role) => [
-                'id' => $role->user->id,
-                'name' => $role->user->name,
-                'checkedIn' => in_array($role->user->id, $checkedInUserIds),
-            ])
+            ->map(fn (UserOutletRole $role) => $attendanceService->formatAttendanceStatus(
+                $role->user,
+                $todayLogs->get($role->user->id),
+            ))
             ->values();
 
         return Inertia::render('Pos/Transaksi', [
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'address' => $outlet->address, 'initials' => OutletInitials::for($outlet->name)],
             'kasir' => Auth::user()->only(['id', 'name']),
             'attendanceKasirs' => $attendanceKasirs,
+            'selfAttendance' => $attendanceService->formatAttendanceStatus(
+                Auth::user(),
+                $todayLogs->get(Auth::id()),
+            ),
             'shift' => $shift ? [
                 'id' => $shift->id,
                 'modal_awal' => (float) $shift->modal_awal,

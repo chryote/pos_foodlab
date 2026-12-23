@@ -10,6 +10,6 @@ class PurchaseOrderPolicy
 
     protected function allowedRoles(): array
     {
-        return ['spv_regional'];
+        return ['admin_pusat'];
     }
 }

@@ -10,7 +10,7 @@ const selectClass = 'h-12 w-full rounded-lg border border-input bg-transparent p
 const numberFmt = (n) => Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 });
 
 const STATUS_BADGE = {
-    diajukan: ['Menunggu SPV Regional', 'bg-muted text-muted-foreground'],
+    diajukan: ['Menunggu Admin', 'bg-muted text-muted-foreground'],
     disetujui_spv: ['Disetujui, diproses pusat', 'bg-amber-100 text-amber-800'],
     diambil_pengiriman: ['Sudah diambil, menunggu pemeriksaan', 'bg-amber-100 text-amber-800'],
     selesai: ['Selesai', 'bg-emerald-100 text-emerald-800'],

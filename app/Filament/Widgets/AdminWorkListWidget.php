@@ -7,11 +7,11 @@ use App\Filament\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
 use App\Filament\Resources\Feedbacks\FeedbackResource;
 use App\Filament\Resources\PayrollPeriods\PayrollPeriodResource;
+use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
 use App\Filament\Resources\ReceivingClaims\ReceivingClaimResource;
-use App\Filament\Resources\Users\UserResource;
+use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Services\Dsh\TaskInboxService;
-use App\Services\Sdm\UserAdministrationService;
 use Filament\Widgets\Widget;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -40,6 +40,8 @@ class AdminWorkListWidget extends Widget
     private function urlFor(string $key, string $fallback): string
     {
         return match ($key) {
+            'po_approval' => PurchaseOrderResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
+            'return_approval' => ReturnRequestResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
             'cancellation_approval' => CancellationRequestResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
             'invoice_approval' => DeliveryInvoiceResource::getUrl('index').'?filters[status][value]=menunggu_approval',
             'handover_confirm' => CashHandoverResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
@@ -53,17 +55,9 @@ class AdminWorkListWidget extends Widget
     /** @return Collection<int, array<string, mixed>> */
     public function getItems(): Collection
     {
-        $keys = ['cancellation_approval', 'invoice_approval', 'handover_confirm', 'claim_open', 'payroll_finalize', 'payroll_pay', 'feedback_baru', 'outlet_tanpa_spv'];
+        $keys = ['handover_confirm', 'po_approval', 'return_approval', 'cancellation_approval', 'invoice_approval', 'claim_open', 'payroll_finalize', 'payroll_pay', 'feedback_baru'];
 
-        // Outlet tanpa SPV Regional aktif: pengajuan PO/returnya tidak ada yang menyetujui.
-        $orphans = UserAdministrationService::outletsWithoutRegional();
-        $extra = $orphans->isEmpty() ? [] : [[
-            'key' => 'outlet_tanpa_spv', 'count' => $orphans->count(), 'overdue' => true, 'age_label' => null,
-            'label' => 'Outlet belum punya SPV Regional aktif ('.$orphans->pluck('name')->implode(', ').')',
-            'url' => UserResource::getUrl('index'),
-        ]];
-
-        return collect(array_merge(app(TaskInboxService::class)->forUser(Auth::user())['tasks'], $extra))
+        return collect(app(TaskInboxService::class)->forUser(Auth::user())['tasks'])
             ->filter(fn ($t) => in_array($t['key'], $keys, true))
             ->map(fn ($t) => $t + ['link' => $this->urlFor($t['key'], $t['url'])])
             ->sortBy([['overdue', 'desc'], fn ($a, $b) => array_search($a['key'], $keys) <=> array_search($b['key'], $keys)])

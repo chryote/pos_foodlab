@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
+use App\Models\CashHandover;
 use App\Models\ClosingStock;
 use App\Models\Company;
 use App\Models\DeviceProvisioning;
@@ -13,7 +14,6 @@ use App\Models\ProductCategory;
 use App\Models\Shift;
 use App\Models\User;
 use App\Models\UserOutletRole;
-use App\Services\Pos\SpvPanelData;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -29,8 +29,11 @@ class KasExpenseTest extends TestCase
     use RefreshDatabase;
 
     private Outlet $outlet;
+
     private User $kasir;
+
     private Shift $shift;
+
     private string $token = 'tok-kas';
 
     protected function setUp(): void
@@ -73,7 +76,8 @@ class KasExpenseTest extends TestCase
 
     private function summary(Shift $shift): array
     {
-        return (new class {
+        return (new class
+        {
             use ComputesShiftSummary;
 
             public function run(Shift $s): array
@@ -160,19 +164,17 @@ class KasExpenseTest extends TestCase
         $this->assertEquals(-2000, $this->shift->fresh()->selisih);
     }
 
-    public function test_spv_panel_lists_setoran_and_expenses_per_closed_shift(): void
+    public function test_closing_shift_sends_setoran_and_expenses_straight_to_admin_handover(): void
     {
         $this->sellCups(20);
         $this->spend(20000);
         ClosingStock::create(['outlet_id' => $this->outlet->id, 'shift_id' => $this->shift->id, 'tanggal' => today(), 'has_kerugian' => false, 'created_at' => now()]);
         $this->actingAs($this->kasir)->post('/pos/tutup-shift?device_token='.$this->token, ['kas_fisik' => 240000]);
 
-        $panel = app(SpvPanelData::class)->build($this->outlet);
-        $row = $panel['closedShiftsAwaitingHandover']->first();
-
-        $this->assertEquals(140000, $row['setoran']);
-        $this->assertEquals(20000, $row['pengeluaran']);
-        $this->assertCount(1, $row['expenses']);
-        $this->assertSame('Gas / LPG', $row['expenses']->first()['category']);
+        $handover = CashHandover::firstOrFail();
+        $this->assertNull($handover->spv_id);
+        $this->assertSame('disetor', $handover->status);
+        $this->assertEquals(140000, (float) $handover->total_kas_fisik);
+        $this->assertSame(1, $this->shift->fresh()->expenses()->count());
     }
 }

@@ -14,6 +14,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -36,7 +37,7 @@ class PurchaseOrderResource extends Resource
     // Pencarian global di topbar (hasil hanya muncul untuk role yang boleh melihat resource ini).
     protected static ?string $recordTitleAttribute = 'po_no';
 
-    public static function getGlobalSearchResultDetails(\Illuminate\Database\Eloquent\Model $record): array
+    public static function getGlobalSearchResultDetails(Model $record): array
     {
         return ['Outlet' => $record->outlet?->name ?? '—', 'Status' => str_replace('_', ' ', $record->status)];
     }
@@ -51,10 +52,10 @@ class PurchaseOrderResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return CompanyRoleAccess::check(['spv_regional']);
+        return CompanyRoleAccess::check(['admin_pusat']);
     }
 
-    /** Jumlah order yang menunggu persetujuan SPV Regional ini. */
+    /** Jumlah order yang menunggu persetujuan Admin Pusat. */
     public static function getNavigationBadge(): ?string
     {
         $count = static::getEloquentQuery()->where('status', 'menunggu_approval_spv')->count();
@@ -71,11 +72,11 @@ class PurchaseOrderResource extends Resource
     {
         $user = Auth::user();
 
-        if (! $user || ! CompanyRoleAccess::check(['spv_regional'])) {
+        if (! $user || ! CompanyRoleAccess::check(['admin_pusat'])) {
             return parent::getEloquentQuery()->whereRaw('1 = 0');
         }
 
-        return parent::getEloquentQuery()->whereIn('outlet_id', $user->regionOutletIds());
+        return parent::getEloquentQuery();
     }
 
     public static function infolist(Schema $schema): Schema

@@ -102,111 +102,31 @@ class AdminLanjutanTest extends TestCase
         $this->assertEquals(1900000, $svc->buildForCompany($this->penjualan, $month)['cashConfirmed'], 'memakai jumlah diterima, bukan yang diambil');
     }
 
-    // ---- Penugasan SPV Regional ----
+    // ---- SPV Regional dinonaktifkan ----
 
-    public function test_regional_spv_needs_both_panel_role_and_an_outlet(): void
+    public function test_spv_regional_cannot_be_assigned_and_dashboard_does_not_warn_about_missing_regional_spv(): void
     {
         $svc = app(UserAdministrationService::class);
         $base = ['name' => 'Budi', 'username' => 'budi'];
 
-        $fail = function (array $data, string $contains) use ($svc) {
-            try {
-                $svc->create($data, $this->admin);
-            } catch (RuntimeException $e) {
-                $this->assertStringContainsString($contains, $e->getMessage());
+        try {
+            $svc->create($base + ['company_roles' => [['role' => 'spv_regional', 'company_id' => $this->penjualan->id]]], $this->admin);
+            $this->fail('Harus ditolak');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('tidak valid', $e->getMessage());
+        }
 
-                return;
-            }
-            $this->fail("Harus ditolak: $contains");
-        };
+        try {
+            $svc->create($base + ['outlet_roles' => [['role' => 'spv_regional', 'outlet_id' => $this->outletA->id]]], $this->admin);
+            $this->fail('Harus ditolak');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('tidak valid', $e->getMessage());
+        }
 
-        $fail($base + ['company_roles' => [['role' => 'spv_regional', 'company_id' => $this->penjualan->id]]], 'minimal satu outlet');
-        $fail($base + ['outlet_roles' => [['role' => 'spv_regional', 'outlet_id' => $this->outletA->id]]], 'peran panel');
         $this->assertDatabaseMissing('users', ['username' => 'budi']);
 
-        [$user] = $svc->create($base + [
-            'company_roles' => [['role' => 'spv_regional', 'company_id' => $this->penjualan->id]],
-            'outlet_roles' => [['role' => 'spv_regional', 'outlet_id' => $this->outletA->id]],
-        ], $this->admin);
-        $this->assertSame([$this->outletA->id], $user->regionOutletIds()->all());
-
-        // Mengubah peran menjadi setengah jadi ditolak dan tidak mengubah apa pun.
-        try {
-            $svc->update($user, ['name' => 'Budi', 'username' => 'budi', 'company_roles' => [['role' => 'spv_regional', 'company_id' => $this->penjualan->id]], 'outlet_roles' => []], $this->admin);
-            $this->fail('Harus ditolak');
-        } catch (RuntimeException $e) {
-            $this->assertStringContainsString('minimal satu outlet', $e->getMessage());
-        }
-        $this->assertSame([$this->outletA->id], $user->fresh()->regionOutletIds()->all());
-    }
-
-    public function test_dashboard_warns_about_outlets_without_an_active_regional_spv(): void
-    {
-        $spv = $this->user('spv', 'spv_regional', $this->penjualan);
-        DB::table('user_outlet_roles')->insert(['user_id' => $spv->id, 'outlet_id' => $this->outletA->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
         $this->actingAs($this->admin);
-
-        $item = Livewire::test(AdminWorkListWidget::class)->instance()->getItems()->firstWhere('key', 'outlet_tanpa_spv');
-        $this->assertNotNull($item);
-        $this->assertSame(1, $item['count']);
-        $this->assertStringContainsString('Caturtunggal', $item['label']);
-        $this->assertStringNotContainsString('Kotabaru', $item['label']);
-
-        $spv->update(['is_active' => false]);
-        $this->assertSame(2, UserAdministrationService::outletsWithoutRegional()->count(), 'SPV nonaktif tidak dihitung');
-    }
-
-    private function regional(string $username, Outlet ...$outlets): array
-    {
-        return app(UserAdministrationService::class)->create(
-            ['name' => ucfirst($username), 'username' => $username,
-                'company_roles' => [['role' => 'spv_regional', 'company_id' => $this->penjualan->id]],
-                'outlet_roles' => collect($outlets)->map(fn ($o) => ['role' => 'spv_regional', 'outlet_id' => $o->id])->all()],
-            $this->admin,
-        );
-    }
-
-    public function test_an_outlet_can_have_only_one_active_regional_spv(): void
-    {
-        $svc = app(UserAdministrationService::class);
-        [$first] = $this->regional('wilayah_a', $this->outletA);
-
-        try {
-            $this->regional('wilayah_b', $this->outletA, $this->outletB);
-            $this->fail('Harus ditolak');
-        } catch (RuntimeException $e) {
-            $this->assertStringContainsString('Kotabaru sudah dipegang SPV Regional Wilayah_a', $e->getMessage());
-        }
-        $this->assertDatabaseMissing('users', ['username' => 'wilayah_b']);
-
-        // Outlet lain boleh; SPV yang sama boleh menyimpan ulang outletnya sendiri.
-        [$second] = $this->regional('wilayah_b', $this->outletB);
-        $svc->update($first, ['name' => 'Wilayah A', 'username' => 'wilayah_a',
-            'company_roles' => [['role' => 'spv_regional', 'company_id' => $this->penjualan->id]],
-            'outlet_roles' => [['role' => 'spv_regional', 'outlet_id' => $this->outletA->id]]], $this->admin);
-
-        // Memindahkan outlet: tolak sampai dilepas dari pemegang lama.
-        try {
-            $svc->update($second, ['name' => 'B', 'username' => 'wilayah_b',
-                'company_roles' => [['role' => 'spv_regional', 'company_id' => $this->penjualan->id]],
-                'outlet_roles' => [['role' => 'spv_regional', 'outlet_id' => $this->outletA->id]]], $this->admin);
-            $this->fail('Harus ditolak');
-        } catch (RuntimeException $e) {
-            $this->assertStringContainsString('sudah dipegang', $e->getMessage());
-        }
-
-        // SPV nonaktif tidak memegang outlet; mengaktifkannya kembali ditolak bila outletnya sudah diambil orang lain.
-        $svc->setActive($first, false, $this->admin);
-        $svc->update($second, ['name' => 'B', 'username' => 'wilayah_b',
-            'company_roles' => [['role' => 'spv_regional', 'company_id' => $this->penjualan->id]],
-            'outlet_roles' => [['role' => 'spv_regional', 'outlet_id' => $this->outletA->id], ['role' => 'spv_regional', 'outlet_id' => $this->outletB->id]]], $this->admin);
-        try {
-            $svc->setActive($first->fresh(), true, $this->admin);
-            $this->fail('Harus ditolak');
-        } catch (RuntimeException $e) {
-            $this->assertStringContainsString('sudah dipegang', $e->getMessage());
-        }
-        $this->assertFalse($first->fresh()->is_active);
+        $this->assertNull(Livewire::test(AdminWorkListWidget::class)->instance()->getItems()->firstWhere('key', 'outlet_tanpa_spv'));
     }
 
     // ---- Komponen gaji ----

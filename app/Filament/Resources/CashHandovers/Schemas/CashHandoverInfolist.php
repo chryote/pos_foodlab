@@ -16,7 +16,7 @@ class CashHandoverInfolist
         return $schema
             ->components([
                 TextEntry::make('outlet.name')->label('Outlet'),
-                TextEntry::make('spv.name')->label('SPV Regional'),
+                TextEntry::make('spv.name')->label('SPV Regional')->visible(fn ($record) => $record->spv_id !== null),
                 TextEntry::make('status')
                     ->badge()
                     ->formatStateUsing(fn (string $state) => ['diambil' => 'Diambil', 'disetor' => 'Disetor', 'lunas' => 'Lunas'][$state] ?? $state)

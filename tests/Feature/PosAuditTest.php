@@ -397,13 +397,6 @@ class PosAuditTest extends TestCase
         $this->assertNotNull($alert);
         $this->assertStringContainsString('Rp1.000', $alert['detail']);
 
-        $spv = User::create(['name' => 'SPV', 'username' => 'spvr', 'password' => 'secret', 'is_active' => true]);
-        DB::table('user_company_roles')->insert(['user_id' => $spv->id, 'company_id' => $this->penjualan->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
-        DB::table('user_outlet_roles')->insert(['user_id' => $spv->id, 'outlet_id' => $this->other->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
-        $this->assertNull(collect(app(TaskInboxService::class)->forUser($spv)['alerts'])->firstWhere('key', 'alert_kerugian_stok'), 'SPV wilayah lain tidak melihat');
-        DB::table('user_outlet_roles')->insert(['user_id' => $spv->id, 'outlet_id' => $this->outlet->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
-        $this->assertNotNull(collect(app(TaskInboxService::class)->forUser($spv)['alerts'])->firstWhere('key', 'alert_kerugian_stok'));
-
         $row = app(RegionReportService::class)->build(now()->startOfDay(), now()->endOfDay(), [$this->outlet->id])['rows'][0];
         $this->assertEquals(1000, $row['stockLoss']);
     }

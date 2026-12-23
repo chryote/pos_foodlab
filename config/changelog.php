@@ -21,6 +21,27 @@
  */
 return [
     [
+        'key' => '2026-12-23-konfirmasi-setoran-admin',
+        'tanggal' => '2026-12-23',
+        'modul' => ['pos'],
+        'jenis' => 'perubahan',
+        'judul' => 'Setoran shift langsung ke Admin Pusat',
+        'isi' => 'Setelah tutup shift, setoran kas kini langsung masuk ke dasbor Admin Pusat untuk dikonfirmasi tanpa perantara SPV Regional.',
+    ],
+    [
+        'key' => '2026-12-23-absen-pulang-pos',
+        'tanggal' => '2026-12-23',
+        'modul' => ['pos'],
+        'jenis' => 'fitur',
+        'judul' => 'Absen pulang (check-out) dari layar kasir',
+        'isi' => 'Kasir yang sudah check-in kini dapat mencatat absen pulang (check-out) lewat tombol Absensi atau tombol Absen Pulang di halaman Tutup Shift hanya dengan mengambil foto kamera, lalu admin dapat meninjau foto masuk dan pulang di menu Absensi.',
+        'sorot' => [
+            'halaman' => 'pos.home',
+            'target' => 'tombol-absensi',
+            'catatan' => 'Ketuk tombol ini untuk check-in karyawan lain maupun check-out pulang dengan foto.',
+        ],
+    ],
+    [
         'key' => '2026-12-23-modal-outlet-otomatis',
         'tanggal' => '2026-12-23',
         'modul' => ['pos'],

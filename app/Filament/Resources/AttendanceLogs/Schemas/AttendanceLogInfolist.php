@@ -17,6 +17,7 @@ class AttendanceLogInfolist
                 ->label('Outlet / Unit')
                 ->state(fn (AttendanceLog $record) => $record->outlet?->name ?? $record->company?->name ?? '—'),
             TextEntry::make('verified_at')->label('Waktu Check-In')->dateTime('d M Y H:i'),
+            TextEntry::make('checked_out_at')->label('Waktu Check-Out')->dateTime('d M Y H:i')->placeholder('Belum check-out'),
             TextEntry::make('verification_status')
                 ->label('Status Pemeriksaan')
                 ->badge()

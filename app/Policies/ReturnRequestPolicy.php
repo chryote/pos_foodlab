@@ -21,6 +21,6 @@ class ReturnRequestPolicy
 
     protected function allowedRoles(): array
     {
-        return ['spv_produksi', 'spv_pengiriman', 'spv_regional'];
+        return ['spv_produksi', 'spv_pengiriman', 'admin_pusat'];
     }
 }

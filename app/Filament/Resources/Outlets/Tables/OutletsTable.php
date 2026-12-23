@@ -34,14 +34,6 @@ class OutletsTable
                     ->formatStateUsing(fn ($state): string => $state !== null ? Idr::format($state) : 'Belum dicatat')
                     ->placeholder('Belum dicatat')
                     ->alignEnd(),
-                TextColumn::make('spv_regional')
-                    ->label('SPV Regional')
-                    ->state(function (Outlet $record): ?string {
-                        return $record->userRoles
-                            ->firstWhere('role', 'spv_regional')
-                            ?->user?->name;
-                    })
-                    ->placeholder('Belum ditugaskan'),
                 TextColumn::make('kasirs_count')->label('Kasir Aktif')->alignCenter(),
                 TextColumn::make('shared_username')->label('Username Bersama')->fontFamily('mono')->placeholder('—')->searchable(),
                 IconColumn::make('is_active')->label('Aktif')->boolean(),

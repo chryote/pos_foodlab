@@ -45,7 +45,7 @@ function CredentialStep({ errors }) {
             <div className="text-center">
                 <h2 className="text-lg font-semibold">Masuk</h2>
                 <p className="text-sm text-muted-foreground">
-                    Kredensial harian outlet (kasir) atau akun pribadi (SPV Regional)
+                    Kredensial harian outlet (kasir)
                 </p>
             </div>
             <div className="flex flex-col gap-2">

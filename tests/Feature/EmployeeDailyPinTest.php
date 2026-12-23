@@ -241,7 +241,7 @@ class EmployeeDailyPinTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->where('step', 'checklist'));
     }
 
-    public function test_spv_front_door_login_also_requires_pin_before_attendance_photo(): void
+    public function test_deprecated_spv_front_door_login_is_rejected_and_pin_step_rejects_spv_session(): void
     {
         $spv = User::create([
             'name' => 'SPV Regional 1',
@@ -269,36 +269,15 @@ class EmployeeDailyPinTest extends TestCase
         $this->post('/pos/login/credential', [
             'username' => 'spv.satu',
             'password' => 'Rahasia#123',
-        ])->assertRedirect(route('pos.login'));
+        ])->assertSessionHasErrors('password');
 
-        $this->withSession(session()->all())
-            ->get('/pos/login')
-            ->assertInertia(fn (Assert $page) => $page->where('step', 'pin')->where('role', 'spv'));
-
-        $this->withSession(session()->all())
-            ->post('/pos/login/face', ['photo' => UploadedFile::fake()->image('spv.png')])
+        $this->withSession([
+            'pos_outlet_id' => $this->outlet->id,
+            'pos_login.role' => 'spv',
+            'pos_login.spv_user_id' => $spv->id,
+            'pos_login.credential_verified_at' => now()->toIso8601String(),
+        ])->post('/pos/login/pin', ['pin' => $pin])
             ->assertForbidden();
-
-        $this->withSession(session()->all())
-            ->post('/pos/login/pin', ['pin' => $pin])
-            ->assertRedirect(route('pos.login'));
-
-        $this->withSession(session()->all())
-            ->get('/pos/login')
-            ->assertInertia(fn (Assert $page) => $page->where('step', 'face'));
-
-        $this->withSession(session()->all())
-            ->post('/pos/login/face', ['photo' => UploadedFile::fake()->image('spv.png')])
-            ->assertRedirect(route('pos.spv.dashboard'));
-
-        $this->assertDatabaseHas('activity_logs', [
-            'user_id' => $spv->id,
-            'action' => 'attendance.pin_submitted',
-        ]);
-        $this->assertDatabaseHas('attendance_logs', [
-            'user_id' => $spv->id,
-            'outlet_id' => $this->outlet->id,
-        ]);
     }
 
     public function test_pin_submission_is_rate_limited_after_five_failed_attempts(): void

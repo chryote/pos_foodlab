@@ -40,7 +40,7 @@ class ExpenseResource extends Resource
 
     public static function canViewAny(): bool
     {
-        return CompanyRoleAccess::management() || CompanyRoleAccess::check(['spv_regional']);
+        return CompanyRoleAccess::management();
     }
 
     public static function canCreate(): bool

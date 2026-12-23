@@ -34,10 +34,10 @@ class ReturnRequestInfolist
                         TextEntry::make('deliveryInvoice.invoice_no')->label('No. Invoice')->placeholder('—'),
                         TextEntry::make('requestedBy.name')->label('Diajukan Oleh'),
                         TextEntry::make('created_at')->label('Diajukan')->dateTime('d M Y H:i'),
-                        TextEntry::make('approvedBy.name')->label('Disetujui/Ditolak Oleh (Regional)')->placeholder('—'),
+                        TextEntry::make('approvedBy.name')->label('Disetujui/Ditolak Oleh')->placeholder('—'),
                         TextEntry::make('outlet_stock_out_at')->label('Stok outlet dikurangi')->dateTime('d M Y H:i')->placeholder('Belum'),
                         TextEntry::make('note')->label('Catatan outlet')->placeholder('—')->columnSpanFull(),
-                        TextEntry::make('decision_note')->label('Alasan penolakan SPV Regional')->color('danger')->columnSpanFull()
+                        TextEntry::make('decision_note')->label('Alasan penolakan Admin')->color('danger')->columnSpanFull()
                             ->visible(fn ($record) => filled($record->decision_note)),
                     ]),
 
