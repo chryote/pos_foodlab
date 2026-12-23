@@ -285,52 +285,310 @@ export async function buildEscPos(receipt, outletName, width = 58, { openDrawer 
 
 // ---------------------------------------------------------------- Bluetooth
 
-const BLE_SERVICES = [
-    '000018f0-0000-1000-8000-00805f9b34fb',
-    'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
-    '49535343-fe7d-4ae5-8fa9-9fafd205e455',
-    '0000ff00-0000-1000-8000-00805f9b34fb',
-    '0000fff0-0000-1000-8000-00805f9b34fb',
-    '0000ffe0-0000-1000-8000-00805f9b34fb',
+const BLE_PRINTER_PROFILES = [
+    {
+        service: '000018f0-0000-1000-8000-00805f9b34fb',
+        characteristics: ['00002af1-0000-1000-8000-00805f9b34fb'],
+    },
+    {
+        service: 'e7810a71-73ae-499d-8c15-faa9aef0c3f2',
+        characteristics: ['bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'],
+    },
+    {
+        service: '49535343-fe7d-4ae5-8fa9-9fafd205e455',
+        characteristics: ['49535343-8841-43f4-a8d4-ecbe34729bb3'],
+    },
+    {
+        service: '0000ff00-0000-1000-8000-00805f9b34fb',
+        characteristics: ['0000ff02-0000-1000-8000-00805f9b34fb'],
+    },
+    {
+        service: '0000fff0-0000-1000-8000-00805f9b34fb',
+        characteristics: ['0000fff2-0000-1000-8000-00805f9b34fb'],
+    },
+    {
+        service: '0000ffe0-0000-1000-8000-00805f9b34fb',
+        characteristics: ['0000ffe1-0000-1000-8000-00805f9b34fb'],
+    },
+    {
+        service: '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+        characteristics: ['6e400002-b5a3-f393-e0a9-e50e24dcca9e'],
+    },
+    {
+        service: '0000ae30-0000-1000-8000-00805f9b34fb',
+        characteristics: ['0000ae01-0000-1000-8000-00805f9b34fb'],
+    },
 ];
+
+const BLE_SERVICES = BLE_PRINTER_PROFILES.map((profile) => profile.service);
+
+const IGNORED_GENERIC_SERVICES = new Set([
+    '00001800-0000-1000-8000-00805f9b34fb',
+    '00001801-0000-1000-8000-00805f9b34fb',
+    '0000180a-0000-1000-8000-00805f9b34fb',
+    '0000180f-0000-1000-8000-00805f9b34fb',
+]);
+
+// Batas aman ATT payload BLE default (ATT_MTU 23 - 3 byte header = 20 byte) agar Android/Galaxy Tab tidak overflow atau memutus GATT.
+const BLE_CHUNK_SIZE = 20;
+const BLE_CONNECT_ATTEMPTS = 3;
 
 let btDevice = null;
 let btCharacteristic = null;
+let btQueue = Promise.resolve();
+
+const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function withBtLock(task) {
+    const run = btQueue.then(task, task);
+    btQueue = run.catch(() => {});
+
+    return run;
+}
+
+function onBtDisconnected() {
+    btCharacteristic = null;
+}
+
+function safeGattDisconnect(device) {
+    try {
+        if (device?.gatt?.connected) {
+            device.gatt.disconnect();
+        }
+    } catch {
+        /* abaikan error saat menutup koneksi GATT yang sudah terputus */
+    }
+}
+
+function isBtDisconnectError(err) {
+    if (!err) return false;
+    if (err.name === 'NetworkError' || err.name === 'InvalidStateError') return true;
+    const msg = String(err.message || err);
+
+    return /gatt|disconnect|connection attempt failed|not connected|operation failed|unknown reason/i.test(msg);
+}
+
+function isWritableCharacteristic(characteristic) {
+    return Boolean(characteristic?.properties?.writeWithoutResponse || characteristic?.properties?.write);
+}
+
+function pickWritableCharacteristic(characteristics, preferredUuids = []) {
+    for (const uuid of preferredUuids) {
+        const match = characteristics.find(
+            (c) => c.uuid?.toLowerCase() === uuid && isWritableCharacteristic(c)
+        );
+        if (match) return match;
+    }
+
+    return (
+        characteristics.find((c) => c?.properties?.writeWithoutResponse) ||
+        characteristics.find((c) => c?.properties?.write) ||
+        null
+    );
+}
+
+async function findWritableCharacteristic(server) {
+    const services = await server.getPrimaryServices();
+    const byUuid = new Map(services.map((s) => [s.uuid?.toLowerCase(), s]));
+
+    for (const profile of BLE_PRINTER_PROFILES) {
+        const service = byUuid.get(profile.service);
+        if (!service) continue;
+        const chars = await service.getCharacteristics();
+        const picked = pickWritableCharacteristic(chars, profile.characteristics);
+        if (picked) return picked;
+    }
+
+    for (const service of services) {
+        const uuid = service.uuid?.toLowerCase();
+        if (!uuid || IGNORED_GENERIC_SERVICES.has(uuid)) continue;
+        if (BLE_PRINTER_PROFILES.some((profile) => profile.service === uuid)) continue;
+        const chars = await service.getCharacteristics();
+        const picked = pickWritableCharacteristic(chars);
+        if (picked) return picked;
+    }
+
+    return null;
+}
+
+async function btEstablishConnection(device) {
+    for (let attempt = 1; attempt <= BLE_CONNECT_ATTEMPTS; attempt++) {
+        try {
+            if (!device.gatt.connected) {
+                await device.gatt.connect();
+                // Beri jeda singkat agar stack BLE Android/Samsung selesai menegosiasikan koneksi sebelum discover services.
+                await delay(150);
+            }
+
+            if (!device.gatt.connected) {
+                throw new Error('GATT Server is disconnected.');
+            }
+
+            const characteristic = await findWritableCharacteristic(device.gatt);
+            if (characteristic) {
+                btCharacteristic = characteristic;
+                return btCharacteristic;
+            }
+
+            throw new Error('Printer Bluetooth ini tidak punya jalur tulis yang dikenali. Coba mode USB atau dialog cetak.');
+        } catch (err) {
+            btCharacteristic = null;
+            if (!isBtDisconnectError(err) || attempt === BLE_CONNECT_ATTEMPTS) {
+                throw err;
+            }
+            safeGattDisconnect(device);
+            await delay(300 * attempt);
+        }
+    }
+}
 
 async function btConnect(forcePick = false) {
-    if (btDevice && btDevice.gatt?.connected && btCharacteristic && !forcePick) return btCharacteristic;
+    if (!forcePick && btDevice && btDevice.gatt?.connected && btCharacteristic) {
+        return btCharacteristic;
+    }
 
-    if (!btDevice || forcePick) {
-        btDevice = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
+    const pickingNewDevice = !btDevice || forcePick;
+    let picked = null;
+    if (pickingNewDevice) {
+        picked = await navigator.bluetooth.requestDevice({
+            acceptAllDevices: true,
+            optionalServices: BLE_SERVICES,
+        });
+    }
+
+    return withBtLock(async () => {
+        if (!forcePick && btDevice && btDevice.gatt?.connected && btCharacteristic) {
+            return btCharacteristic;
+        }
+
+        if (pickingNewDevice && picked) {
+            if (btDevice && btDevice !== picked) {
+                btDevice.removeEventListener?.('gattserverdisconnected', onBtDisconnected);
+                safeGattDisconnect(btDevice);
+            }
+            btDevice = picked;
+            btDevice.removeEventListener?.('gattserverdisconnected', onBtDisconnected);
+            btDevice.addEventListener?.('gattserverdisconnected', onBtDisconnected);
+            btCharacteristic = null;
+        }
+
+        try {
+            return await btEstablishConnection(btDevice);
+        } catch (err) {
+            if (pickingNewDevice) {
+                btDevice?.removeEventListener?.('gattserverdisconnected', onBtDisconnected);
+                safeGattDisconnect(btDevice);
+                btDevice = null;
+                btCharacteristic = null;
+            }
+            if (isBtDisconnectError(err)) {
+                throw new Error(
+                    'Gagal terhubung ke printer Bluetooth (GATT disconnected). Pastikan printer menyala, tidak sedang terhubung ke perangkat lain, dan dekat dengan tablet.'
+                );
+            }
+            throw err;
+        }
+    });
+}
+
+async function writeCharacteristicChunk(characteristic, part) {
+    if (characteristic.properties?.writeWithoutResponse && typeof characteristic.writeValueWithoutResponse === 'function') {
+        try {
+            await characteristic.writeValueWithoutResponse(part);
+            return 'withoutResponse';
+        } catch (err) {
+            if (err?.name === 'NotSupportedError' && characteristic.properties?.write) {
+                // Fallback ke writeWithResponse jika perangkat menolak writeWithoutResponse
+            } else {
+                throw err;
+            }
+        }
+    }
+
+    if (typeof characteristic.writeValueWithResponse === 'function') {
+        await characteristic.writeValueWithResponse(part);
+        return 'withResponse';
+    }
+
+    await characteristic.writeValue(part);
+    return 'withResponse';
+}
+
+async function btEnsureConnected() {
+    if (btDevice && btDevice.gatt?.connected && btCharacteristic) {
+        return btCharacteristic;
+    }
+
+    const pickingNewDevice = !btDevice;
+    if (pickingNewDevice) {
+        const picked = await navigator.bluetooth.requestDevice({
+            acceptAllDevices: true,
+            optionalServices: BLE_SERVICES,
+        });
+        btDevice = picked;
+        btDevice.removeEventListener?.('gattserverdisconnected', onBtDisconnected);
+        btDevice.addEventListener?.('gattserverdisconnected', onBtDisconnected);
         btCharacteristic = null;
     }
 
-    const server = await btDevice.gatt.connect();
-    const services = await server.getPrimaryServices();
-    for (const service of services) {
-        const chars = await service.getCharacteristics();
-        const writable = chars.find((c) => c.properties.write || c.properties.writeWithoutResponse);
-        if (writable) {
-            btCharacteristic = writable;
-            return btCharacteristic;
+    try {
+        return await btEstablishConnection(btDevice);
+    } catch (err) {
+        if (pickingNewDevice) {
+            btDevice?.removeEventListener?.('gattserverdisconnected', onBtDisconnected);
+            safeGattDisconnect(btDevice);
+            btDevice = null;
+            btCharacteristic = null;
         }
+        if (isBtDisconnectError(err)) {
+            throw new Error(
+                'Koneksi Bluetooth ke printer terputus (GATT disconnected). Pastikan printer menyala dan dekat dengan tablet, lalu coba lagi atau hubungkan ulang.'
+            );
+        }
+        throw err;
     }
-
-    throw new Error('Printer Bluetooth ini tidak punya jalur tulis yang dikenali. Coba mode USB atau dialog cetak.');
 }
 
 async function btWrite(data) {
-    const characteristic = await btConnect();
-    const chunk = 100;
-    for (let i = 0; i < data.length; i += chunk) {
-        const part = data.slice(i, i + chunk);
-        if (characteristic.properties.writeWithoutResponse) {
-            await characteristic.writeValueWithoutResponse(part);
-        } else {
-            await characteristic.writeValue(part);
+    return withBtLock(async () => {
+        const maxWriteAttempts = 2;
+        for (let attempt = 1; attempt <= maxWriteAttempts; attempt++) {
+            let sentBytes = 0;
+            try {
+                const characteristic = await btEnsureConnected();
+                for (let i = 0; i < data.length; i += BLE_CHUNK_SIZE) {
+                    if (!btDevice?.gatt?.connected) {
+                        throw new Error('GATT Server is disconnected.');
+                    }
+                    const part = data.slice(i, i + BLE_CHUNK_SIZE);
+                    const mode = await writeCharacteristicChunk(characteristic, part);
+                    sentBytes = i + part.length;
+                    if (sentBytes < data.length) {
+                        const chunkIndex = i / BLE_CHUNK_SIZE + 1;
+                        const pauseMs = mode === 'withoutResponse'
+                            ? (chunkIndex % 20 === 0 ? 45 : 20)
+                            : (chunkIndex % 20 === 0 ? 30 : 10);
+                        await delay(pauseMs);
+                    }
+                }
+                return;
+            } catch (err) {
+                btCharacteristic = null;
+                const canRetry = sentBytes === 0 && isBtDisconnectError(err) && attempt < maxWriteAttempts;
+                if (canRetry) {
+                    safeGattDisconnect(btDevice);
+                    await delay(350);
+                    continue;
+                }
+                if (isBtDisconnectError(err)) {
+                    throw new Error(
+                        'Koneksi Bluetooth ke printer terputus (GATT disconnected). Pastikan printer menyala dan dekat dengan tablet, lalu coba lagi atau hubungkan ulang.'
+                    );
+                }
+                throw err;
+            }
         }
-        await new Promise((r) => setTimeout(r, 20));
-    }
+    });
 }
 
 // ---------------------------------------------------------------- USB
