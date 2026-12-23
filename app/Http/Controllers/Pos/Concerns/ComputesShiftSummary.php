@@ -11,7 +11,7 @@ use App\Models\Shift;
  * Rumus kas (konsep kas disetujui 2026-10-02):
  *   kasSistem   = modal awal + penjualan tunai − pengeluaran bernota
  *   selisih     = kas fisik − kasSistem
- *   setoran     = kas fisik − modal awal  (modal tetap di outlet, tidak disetor)
+ *   setoran     = kas fisik − modal yang ditinggal di laci (default modal awal)
  *   setoranSistem = penjualan tunai − pengeluaran
  */
 trait ComputesShiftSummary
@@ -34,6 +34,7 @@ trait ComputesShiftSummary
         return [
             'id' => $shift->id,
             'modalAwal' => $modal,
+            'modalBerikutnya' => $shift->modal_berikutnya !== null ? (float) $shift->modal_berikutnya : null,
             'openedAt' => $shift->opened_at->toIso8601String(),
             'closedAt' => $shift->closed_at?->toIso8601String(),
             'kasFisik' => $kasFisik,
@@ -50,7 +51,7 @@ trait ComputesShiftSummary
             'pengeluaran' => $pengeluaran,
             'kasSistem' => $kasSistem,
             'setoranSistem' => $tunaiSales - $pengeluaran,
-            'setoran' => $kasFisik !== null ? $kasFisik - $modal : null,
+            'setoran' => $shift->setoranAmount(),
         ];
     }
 }

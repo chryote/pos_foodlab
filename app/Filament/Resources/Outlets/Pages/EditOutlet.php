@@ -18,6 +18,7 @@ class EditOutlet extends EditRecord
         $this->before = [
             'name' => $this->record->name,
             'address' => $this->record->address,
+            'modal_awal' => $this->record->modal_awal,
             'is_active' => (bool) $this->record->is_active,
         ];
     }
@@ -31,6 +32,7 @@ class EditOutlet extends EditRecord
             'sesudah' => [
                 'name' => $this->record->name,
                 'address' => $this->record->address,
+                'modal_awal' => $this->record->modal_awal,
                 'is_active' => (bool) $this->record->is_active,
             ],
         ]);

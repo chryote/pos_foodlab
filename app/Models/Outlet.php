@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
-#[Fillable(['company_id', 'name', 'address', 'shared_username', 'shared_password', 'is_active'])]
+#[Fillable(['company_id', 'name', 'address', 'modal_awal', 'shared_username', 'shared_password', 'is_active'])]
 #[Hidden(['shared_password'])]
 class Outlet extends Model
 {
@@ -18,6 +18,7 @@ class Outlet extends Model
     protected function casts(): array
     {
         return [
+            'modal_awal' => 'decimal:2',
             'is_active' => 'boolean',
             'shared_password' => 'hashed',
         ];

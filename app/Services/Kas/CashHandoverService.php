@@ -42,8 +42,8 @@ class CashHandoverService
             throw new RuntimeException('Salah satu shift tidak valid — sudah diambil sebelumnya, belum ditutup, atau bukan milik outlet ini.');
         }
 
-        // Jumlah menurut sistem = kas fisik - modal awal tiap shift (modal tetap di outlet). Bila yang diambil SPV berbeda, alasan wajib.
-        $expected = (float) $shifts->sum(fn ($s) => (float) $s->kas_fisik - (float) $s->modal_awal);
+        // Jumlah menurut sistem = kas fisik - modal yang ditinggal tiap shift. Bila yang diambil SPV berbeda, alasan wajib.
+        $expected = (float) $shifts->sum(fn ($s) => (float) $s->setoranAmount());
         $note = filled($note) ? trim($note) : null;
 
         if (abs($totalKasFisik - $expected) > 0.5 && $note === null) {
@@ -66,7 +66,7 @@ class CashHandoverService
             return $handover;
         });
 
-        ActivityLogger::log('cash.taken', "Mengambil setoran Rp".number_format($totalKasFisik, 0, ',', '.')." dari {$outlet->name} ({$shifts->count()} shift)", $handover, [
+        ActivityLogger::log('cash.taken', 'Mengambil setoran Rp'.number_format($totalKasFisik, 0, ',', '.')." dari {$outlet->name} ({$shifts->count()} shift)", $handover, [
             'total_setoran' => $totalKasFisik,
             'menurut_sistem' => $expected,
             'catatan' => $note,

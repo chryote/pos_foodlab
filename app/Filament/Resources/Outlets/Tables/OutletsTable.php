@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Outlets\Tables;
 
 use App\Filament\Support\AdminPusatAccess;
+use App\Filament\Support\Idr;
 use App\Filament\Support\SharedCredentialSupport;
 use App\Models\Outlet;
 use App\Services\ActivityLogger;
@@ -28,6 +29,11 @@ class OutletsTable
                 TextColumn::make('name')->label('Nama Outlet')->searchable()->sortable(),
                 TextColumn::make('company.name')->label('Perusahaan')->sortable(),
                 TextColumn::make('address')->label('Alamat')->placeholder('—')->wrap()->searchable(),
+                TextColumn::make('modal_awal')
+                    ->label('Modal Awal')
+                    ->formatStateUsing(fn ($state): string => $state !== null ? Idr::format($state) : 'Belum dicatat')
+                    ->placeholder('Belum dicatat')
+                    ->alignEnd(),
                 TextColumn::make('spv_regional')
                     ->label('SPV Regional')
                     ->state(function (Outlet $record): ?string {

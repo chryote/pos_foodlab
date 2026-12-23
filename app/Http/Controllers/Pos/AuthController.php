@@ -11,6 +11,7 @@ use App\Models\Outlet;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\DocumentService;
+use App\Services\Pos\ShiftService;
 use App\Services\Sdm\EmployeePinService;
 use App\Support\ReviewBypass;
 use Illuminate\Http\Request;
@@ -23,8 +24,6 @@ class AuthController extends Controller
 {
     use ResolvesCurrentOutlet;
     use ThrottlesLogins;
-
-    protected const CHECKLIST_ITEMS = ['meja', 'tv', 'mesin', 'alat'];
 
     public function create(Request $request)
     {
@@ -396,14 +395,14 @@ class AuthController extends Controller
         return redirect()->route('pos.login');
     }
 
-    public function completeChecklist(Request $request)
+    public function completeChecklist(Request $request, ShiftService $shiftService)
     {
         $data = $request->validate([
             'items' => ['required', 'array'],
-            'items.*' => ['string', 'in:'.implode(',', self::CHECKLIST_ITEMS)],
+            'items.*' => ['string', 'in:'.implode(',', ShiftService::CHECKLIST_ITEMS)],
         ]);
 
-        if (count(array_unique($data['items'])) !== count(self::CHECKLIST_ITEMS)) {
+        if (count(array_unique($data['items'])) !== count(ShiftService::CHECKLIST_ITEMS)) {
             return back()->withErrors(['items' => 'Semua checklist harus diselesaikan.']);
         }
 
@@ -427,6 +426,17 @@ class AuthController extends Controller
             'pos_login.face_verified_at',
         ]);
         $request->session()->regenerate();
+
+        $outlet = $this->currentOutlet();
+
+        if ($outlet->modal_awal !== null) {
+            $shift = $shiftService->open($outlet, (int) $kasirId);
+
+            return redirect()->route('pos.home')->with(
+                'success',
+                'Shift dibuka, modal awal Rp'.number_format($shift->modal_awal, 0, ',', '.').' otomatis digunakan.'
+            );
+        }
 
         return redirect()->route('pos.home');
     }

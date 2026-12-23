@@ -117,8 +117,10 @@ function BukaShiftDialog() {
         <Dialog open modal={false} onOpenChange={() => {}}>
             <DialogContent showCloseButton={false}>
                 <DialogHeader>
-                    <DialogTitle>Buka Shift</DialogTitle>
-                    <DialogDescription>Masukkan modal kas awal untuk memulai shift.</DialogDescription>
+                    <DialogTitle>Catat Modal Awal Outlet</DialogTitle>
+                    <DialogDescription>
+                        Catat modal kas awal untuk outlet ini sekali saja. Shift berikutnya akan otomatis memakai modal dari tutup shift.
+                    </DialogDescription>
                 </DialogHeader>
                 <div className="flex gap-2">
                     <Button variant="outline" className="flex-1" onClick={() => setModal('100000')}>
@@ -906,7 +908,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                             <ArchiveIcon className="size-4" />
                             Closing Stock
                         </Button>
-                        <Button className="bg-rose-600 text-white hover:bg-rose-700" onClick={() => router.visit(route('pos.tutup-shift'))}>
+                        <Button className="bg-rose-600 text-white hover:bg-rose-700" data-sorot="tombol-tutup-shift" onClick={() => router.visit(route('pos.tutup-shift'))}>
                             <DoorClosedIcon className="size-4" />
                             Tutup Shift
                         </Button>
@@ -924,6 +926,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                         <MoreMenu
                             label="Stok / Shift"
                             icon={ArchiveIcon}
+                            dataSorot="tombol-tutup-shift"
                             items={[
                                 { label: 'Closing Stock', icon: ArchiveIcon, onSelect: () => router.visit(route('pos.closing-stock')) },
                                 { label: 'Tutup Shift', icon: DoorClosedIcon, onSelect: () => router.visit(route('pos.tutup-shift')) },

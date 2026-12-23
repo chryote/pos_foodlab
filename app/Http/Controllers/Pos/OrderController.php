@@ -16,6 +16,7 @@ use App\Services\ActivityLogger;
 use App\Services\Pos\CouponService;
 use App\Services\Pos\InsufficientStockException;
 use App\Services\Pos\RainCounterService;
+use App\Services\Pos\ShiftService;
 use App\Services\Pos\StockDeductionService;
 use App\Support\OutletInitials;
 use Illuminate\Http\Request;
@@ -28,7 +29,7 @@ class OrderController extends Controller
 {
     use ResolvesCurrentOutlet;
 
-    public function index(Request $request)
+    public function index(Request $request, ShiftService $shiftService)
     {
         $outlet = $this->currentOutlet();
 
@@ -36,6 +37,10 @@ class OrderController extends Controller
             ->where('kasir_id', Auth::id())
             ->where('status', 'berjalan')
             ->first();
+
+        if (! $shift && $outlet->modal_awal !== null) {
+            $shift = $shiftService->open($outlet, Auth::id());
+        }
 
         // Porsi yang masih bisa dibuat per menu menurut stok bahan outlet ini (null = menu tanpa resep).
         $availability = app(StockDeductionService::class)->availability($outlet->id);

@@ -34,6 +34,13 @@ class OutletForm
                         ->label('Alamat')
                         ->maxLength(255)
                         ->columnSpanFull(),
+                    TextInput::make('modal_awal')
+                        ->label('Modal Awal Outlet')
+                        ->numeric()
+                        ->prefix('Rp')
+                        ->minValue(0)
+                        ->nullable()
+                        ->helperText('Jika diisi, shift kasir langsung memakai nominal ini. Jika dikosongkan, kasir diminta mencatat modal satu kali saat shift pertama, lalu otomatis memakai modal dari tutup shift.'),
                     Toggle::make('is_active')
                         ->label('Aktif')
                         ->default(true)

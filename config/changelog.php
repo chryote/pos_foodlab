@@ -21,6 +21,19 @@
  */
 return [
     [
+        'key' => '2026-12-23-modal-outlet-otomatis',
+        'tanggal' => '2026-12-23',
+        'modul' => ['pos'],
+        'jenis' => 'perubahan',
+        'judul' => 'Modal awal outlet cukup dicatat sekali',
+        'isi' => 'Setelah modal awal outlet dicatat pertama kali, shift berikutnya langsung terbuka otomatis tanpa meminta input modal lagi. Saat tutup shift, kasir cukup mengisi modal yang ditinggal di laci untuk shift selanjutnya.',
+        'sorot' => [
+            'halaman' => 'pos.home',
+            'target' => 'tombol-tutup-shift',
+            'catatan' => 'Saat tutup shift, isi modal untuk shift berikutnya bersama kas fisik.',
+        ],
+    ],
+    [
         'key' => '2026-12-19-penghitung-hujan',
         'tanggal' => '2026-12-19',
         'modul' => ['pos'],
