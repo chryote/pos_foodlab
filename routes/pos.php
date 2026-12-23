@@ -9,6 +9,7 @@ use App\Http\Controllers\Pos\FaceEnrollmentController;
 use App\Http\Controllers\Pos\IncomingStockController;
 use App\Http\Controllers\Pos\OrderController;
 use App\Http\Controllers\Pos\OutletLotController;
+use App\Http\Controllers\Pos\PrinterLogController;
 use App\Http\Controllers\Pos\PurchaseOrderController;
 use App\Http\Controllers\Pos\QueueController;
 use App\Http\Controllers\Pos\ReturnRequestController;
@@ -73,6 +74,7 @@ Route::prefix('pos')->name('pos.')->group(function () {
         Route::post('/shift', [ShiftController::class, 'store'])->name('shift.store');
         Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
         Route::post('/orders/print-skip', [OrderController::class, 'printSkipped'])->name('print-skip');
+        Route::post('/printer-logs', [PrinterLogController::class, 'store'])->name('printer-logs.store');
 
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
         Route::post('/dashboard/expenses', [ExpenseController::class, 'store'])->name('dashboard.expenses.store');

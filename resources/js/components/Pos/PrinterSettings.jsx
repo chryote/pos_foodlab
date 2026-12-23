@@ -19,6 +19,7 @@ import {
     printerSupport,
     pairPrinter,
     pairedPrinterName,
+    restoreBluetoothPrinter,
     restoreUsbPrinter,
     printReceipt,
     openCashDrawer,
@@ -39,9 +40,11 @@ export default function PrinterSettings({ open, onClose, outletName, outletAddre
     const support = printerSupport();
 
     useEffect(() => {
-        if (settings.mode !== 'usb' || paired) return;
+        if (paired) return;
+        if (settings.mode !== 'usb' && settings.mode !== 'bluetooth') return;
         let cancelled = false;
-        restoreUsbPrinter().then((name) => {
+        const restore = settings.mode === 'bluetooth' ? restoreBluetoothPrinter : restoreUsbPrinter;
+        restore().then((name) => {
             if (!cancelled && name) setPaired(name);
         });
 

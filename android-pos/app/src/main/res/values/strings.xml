@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">POS Foodlab</string>
+    <string name="default_pos_url">https://kasir.foodlab-snf.com/pos</string>
+</resources>

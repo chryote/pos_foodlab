@@ -73,6 +73,14 @@ return [
             'replace_placeholders' => true,
         ],
 
+        'printer' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/printer.log'),
+            'level' => env('LOG_LEVEL', 'debug'),
+            'max_files' => 30,
+            'replace_placeholders' => true,
+        ],
+
         'monthly' => [
             'driver' => 'monthly',
             'path' => storage_path('logs/laravel.log'),
