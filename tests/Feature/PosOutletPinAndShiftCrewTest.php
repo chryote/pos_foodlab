@@ -288,6 +288,216 @@ class PosOutletPinAndShiftCrewTest extends TestCase
         $this->assertDatabaseHas('shift_staff', ['shift_id' => $shift->id, 'user_id' => $this->staff1->id, 'role' => 'kasir']);
         $this->assertDatabaseHas('shift_staff', ['shift_id' => $shift->id, 'user_id' => $this->staff2->id, 'role' => 'barista']);
         $this->assertSame(2, AttendanceLog::where('shift_id', $shift->id)->count());
+
+        $this->get(route('pos.home'))
+            ->assertInertia(fn (Assert $p) => $p
+                ->has('shiftCrew', 2)
+                ->where('shiftCrew.0.id', $this->staff1->id)
+                ->where('shiftCrew.0.checkedIn', true)
+                ->where('shiftCrew.0.checkedOut', false)
+                ->where('shiftCrew.1.id', $this->staff2->id)
+                ->where('shiftCrew.1.checkedIn', true)
+                ->where('shiftCrew.1.checkedOut', false));
+    }
+
+    public function test_logout_before_shift_close_resumes_checked_in_crew_without_photo_and_reuses_the_shift(): void
+    {
+        $kasirLog = AttendanceLog::create([
+            'user_id' => $this->staff1->id,
+            'outlet_id' => $this->outlet->id,
+            'verified_at' => now()->subHours(2),
+            'method' => 'photo',
+            'verification_status' => 'menunggu',
+        ]);
+        $baristaLog = AttendanceLog::create([
+            'user_id' => $this->staff2->id,
+            'outlet_id' => $this->outlet->id,
+            'verified_at' => now()->subHours(2),
+            'method' => 'photo',
+            'verification_status' => 'menunggu',
+        ]);
+        $shift = app(ShiftService::class)->open($this->outlet, $this->staff1->id, null, [
+            ['user_id' => $this->staff1->id, 'role' => 'kasir', 'attendance_log_id' => $kasirLog->id],
+            ['user_id' => $this->staff2->id, 'role' => 'barista', 'attendance_log_id' => $baristaLog->id],
+        ]);
+
+        $this->actingAs($this->staff1)
+            ->withSession(['pos_outlet_id' => $this->outlet->id])
+            ->post(route('pos.logout'))
+            ->assertRedirect(route('pos.login'));
+
+        $this->assertGuest();
+        $this->get(route('pos.login'))
+            ->assertInertia(fn (Assert $p) => $p->where('step', 'credential'));
+        $this->post('/pos/login/pin', ['pin' => '654321'])->assertForbidden();
+
+        $this->post('/pos/login/credential', [
+            'username' => 'kotabaru.pos',
+            'password' => 'Booth#123',
+        ])->assertRedirect(route('pos.login'));
+        $this->post('/pos/login/pin', ['pin' => '654321'])
+            ->assertRedirect(route('pos.login'))
+            ->assertSessionHasNoErrors();
+
+        $this->get(route('pos.login'))
+            ->assertInertia(fn (Assert $p) => $p
+                ->where('step', 'assign')
+                ->has('checkedInStaff', 2)
+                ->where('checkedInStaff.0.checkedIn', true)
+                ->where('checkedInStaff.1.checkedIn', true));
+        $this->assertSame(2, AttendanceLog::count());
+
+        $this->post('/pos/login/kasir', ['kasir_id' => $this->staff2->id])
+            ->assertRedirect(route('pos.login'))
+            ->assertSessionHas('success');
+        $this->assertAuthenticatedAs($this->staff2);
+        $this->get(route('pos.home'))->assertRedirect(route('pos.login'));
+
+        $this->post(route('pos.login.checklist'), ['items' => PosChecklistItem::activeKeys()])
+            ->assertRedirect(route('pos.home'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(1, Shift::where('outlet_id', $this->outlet->id)->count());
+        $this->assertSame('berjalan', $shift->fresh()->status);
+        $this->assertSame($this->staff2->id, $shift->fresh()->kasir_id);
+        $this->assertSame(2, AttendanceLog::count());
+        $this->assertDatabaseHas('shift_staff', [
+            'shift_id' => $shift->id,
+            'user_id' => $this->staff2->id,
+            'role' => 'kasir',
+            'attendance_log_id' => $baristaLog->id,
+        ]);
+        $this->assertDatabaseHas('shift_staff', [
+            'shift_id' => $shift->id,
+            'user_id' => $this->staff1->id,
+            'role' => 'barista',
+            'attendance_log_id' => $kasirLog->id,
+        ]);
+    }
+
+    public function test_scanning_employee_with_open_log_on_running_shift_reuses_log_and_resumes_shift(): void
+    {
+        $kasirLog = AttendanceLog::create([
+            'user_id' => $this->staff1->id,
+            'outlet_id' => $this->outlet->id,
+            'verified_at' => now()->subHours(2),
+            'method' => 'photo',
+            'verification_status' => 'menunggu',
+        ]);
+        $shift = app(ShiftService::class)->open($this->outlet, $this->staff1->id, null, [
+            ['user_id' => $this->staff1->id, 'role' => 'kasir', 'attendance_log_id' => $kasirLog->id],
+        ]);
+        $existingLog = AttendanceLog::create([
+            'user_id' => $this->staff2->id,
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift->id,
+            'verified_at' => now()->subHour(),
+            'method' => 'photo',
+            'verification_status' => 'menunggu',
+        ]);
+
+        $this->post('/pos/login/credential', [
+            'username' => 'kotabaru.pos',
+            'password' => 'Booth#123',
+        ])->assertRedirect(route('pos.login'));
+        $this->post('/pos/login/pin', ['pin' => '654321'])
+            ->assertRedirect(route('pos.login'))
+            ->assertSessionHasNoErrors();
+
+        $this->get(route('pos.login'))
+            ->assertInertia(fn (Assert $p) => $p->where('step', 'face'));
+        $this->post('/pos/login/face', [
+            'user_id' => $this->staff2->id,
+            'photo' => UploadedFile::fake()->image('existing-active-checkin.png'),
+        ])
+            ->assertRedirect(route('pos.login'))
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success');
+
+        $this->assertSame(2, AttendanceLog::count());
+        $this->assertDatabaseHas('shift_staff', [
+            'shift_id' => $shift->id,
+            'user_id' => $this->staff2->id,
+            'role' => 'barista',
+            'attendance_log_id' => $existingLog->id,
+        ]);
+
+        $this->post('/pos/login/attendance-done')->assertRedirect(route('pos.login'));
+        $this->post('/pos/login/kasir', ['kasir_id' => $this->staff2->id])->assertRedirect(route('pos.login'));
+        $this->post(route('pos.login.checklist'), ['items' => PosChecklistItem::activeKeys()])
+            ->assertRedirect(route('pos.home'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(1, Shift::where('outlet_id', $this->outlet->id)->count());
+        $this->assertSame($this->staff2->id, $shift->fresh()->kasir_id);
+        $this->assertSame(2, AttendanceLog::count());
+    }
+
+    public function test_pos_can_add_an_already_checked_in_employee_to_the_shift_and_switch_them_to_kasir(): void
+    {
+        $kasirLog = AttendanceLog::create([
+            'user_id' => $this->staff1->id,
+            'outlet_id' => $this->outlet->id,
+            'verified_at' => now()->subHours(2),
+            'method' => 'photo',
+            'verification_status' => 'menunggu',
+        ]);
+        $shift = app(ShiftService::class)->open($this->outlet, $this->staff1->id, null, [
+            ['user_id' => $this->staff1->id, 'role' => 'kasir', 'attendance_log_id' => $kasirLog->id],
+        ]);
+        $existingLog = AttendanceLog::create([
+            'user_id' => $this->staff2->id,
+            'outlet_id' => $this->outlet->id,
+            'verified_at' => now()->subHour(),
+            'method' => 'photo',
+            'verification_status' => 'menunggu',
+        ]);
+
+        $page = $this->actingAs($this->staff1)
+            ->withSession(['pos_outlet_id' => $this->outlet->id])
+            ->get(route('pos.home'))
+            ->assertOk()
+            ->viewData('page')['props'];
+        $availableStaff = collect($page['availableStaff'])->firstWhere('id', $this->staff2->id);
+
+        $this->assertNotNull($availableStaff);
+        $this->assertTrue($availableStaff['checkedIn']);
+        $this->assertSame($existingLog->verified_at->toIso8601String(), $availableStaff['checkedInAt']);
+
+        $this->from(route('pos.home'))
+            ->post(route('pos.attendance.store'), ['kasir_id' => $this->staff4->id])
+            ->assertRedirect(route('pos.home'))
+            ->assertSessionHasErrors('photo');
+
+        $this->from(route('pos.home'))
+            ->post(route('pos.attendance.store'), ['kasir_id' => $this->staff2->id])
+            ->assertRedirect(route('pos.home'))
+            ->assertSessionHas('success');
+
+        $this->assertSame(2, AttendanceLog::count());
+        $this->assertDatabaseHas('attendance_logs', ['id' => $existingLog->id, 'shift_id' => $shift->id]);
+        $this->assertDatabaseHas('shift_staff', [
+            'shift_id' => $shift->id,
+            'user_id' => $this->staff2->id,
+            'role' => 'barista',
+            'attendance_log_id' => $existingLog->id,
+        ]);
+
+        $this->get(route('pos.home'))
+            ->assertInertia(fn (Assert $p) => $p
+                ->where('shiftCrew.1.id', $this->staff2->id)
+                ->where('shiftCrew.1.checkedIn', true)
+                ->where('shiftCrew.1.shiftRole', 'barista'));
+
+        $this->from(route('pos.home'))
+            ->post(route('pos.presensi.switch-kasir'), ['kasir_id' => $this->staff2->id])
+            ->assertRedirect(route('pos.home'))
+            ->assertSessionHas('success');
+
+        $this->assertAuthenticatedAs($this->staff2);
+        $this->assertSame($this->staff2->id, $shift->fresh()->kasir_id);
+        $this->assertDatabaseHas('shift_staff', ['shift_id' => $shift->id, 'user_id' => $this->staff2->id, 'role' => 'kasir']);
+        $this->assertDatabaseHas('shift_staff', ['shift_id' => $shift->id, 'user_id' => $this->staff1->id, 'role' => 'barista']);
     }
 
     public function test_pos_presensi_menu_lists_kasir_barista_supports_ganti_kasir_and_multi_shift_checkouts(): void

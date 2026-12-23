@@ -82,15 +82,19 @@ class OrderController extends Controller
             ->get()
             ->unique('user_id')
             ->filter(fn (UserOutletRole $role) => ! in_array($role->user->id, $onDutyIds, true))
-            ->map(fn (UserOutletRole $role) => [
-                'id' => $role->user->id,
-                'name' => $role->user->name,
-                'outletRole' => $role->role,
-                'checkedIn' => $attendanceService->hasOpenCheckIn($role->user, $outlet, $shift),
-                'checkedOut' => false,
-                'checkedInAt' => null,
-                'checkedOutAt' => null,
-            ])
+            ->map(function (UserOutletRole $role) use ($attendanceService, $outlet, $shift) {
+                $openLog = $attendanceService->openLog($role->user, $outlet, $shift);
+
+                return [
+                    'id' => $role->user->id,
+                    'name' => $role->user->name,
+                    'outletRole' => $role->role,
+                    'checkedIn' => $openLog !== null,
+                    'checkedOut' => false,
+                    'checkedInAt' => $openLog?->verified_at?->toIso8601String(),
+                    'checkedOutAt' => null,
+                ];
+            })
             ->values();
 
         $attendanceKasirs = UserOutletRole::query()
