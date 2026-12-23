@@ -28,9 +28,14 @@ export const PRINTER_MODES = {
  */
 export const SETTINGS_VERSION = 2;
 
-/** Perangkat yang belum pernah memilih printer memakai `defaultMode` (dari server: config/pos.php `printer_default`). */
+export function isAndroidPosShell() {
+    return typeof window !== 'undefined' && typeof window.PosAndroidPrinter?.printBase64 === 'function';
+}
+
+/** Perangkat yang belum pernah memilih printer memakai `defaultMode` (dari server: config/pos.php `printer_default`), atau `'bluetooth'` bila berjalan di APK POS Android. */
 export function loadPrinterSettings(defaultMode = 'preview') {
-    const fallback = Object.keys(PRINTER_MODES).includes(defaultMode) ? defaultMode : 'preview';
+    const baseDefault = Object.keys(PRINTER_MODES).includes(defaultMode) ? defaultMode : 'preview';
+    const fallback = isAndroidPosShell() ? 'bluetooth' : baseDefault;
 
     try {
         const raw = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
@@ -58,7 +63,7 @@ export function savePrinterSettings(settings) {
 export function printerSupport() {
     return {
         preview: true,
-        bluetooth: typeof navigator !== 'undefined' && 'bluetooth' in navigator,
+        bluetooth: isAndroidPosShell() || (typeof navigator !== 'undefined' && 'bluetooth' in navigator),
         usb: typeof navigator !== 'undefined' && 'usb' in navigator,
         browser: true,
     };
@@ -399,10 +404,20 @@ async function queryBluetoothPermission() {
     }
 }
 
+function collectAndroidBridgeInfo() {
+    if (!isAndroidPosShell() || typeof window.PosAndroidPrinter?.getDeviceInfo !== 'function') return null;
+    try {
+        return JSON.parse(window.PosAndroidPrinter.getDeviceInfo() || 'null');
+    } catch {
+        return null;
+    }
+}
+
 async function collectDeviceInfo(mode) {
     const nav = typeof navigator !== 'undefined' ? navigator : {};
     const win = typeof window !== 'undefined' ? window : {};
     const uaData = nav.userAgentData ?? null;
+    const androidShell = collectAndroidBridgeInfo();
 
     return {
         userAgent: nav.userAgent ?? null,
@@ -414,13 +429,14 @@ async function collectDeviceInfo(mode) {
         isSecureContext: typeof win.isSecureContext === 'boolean' ? win.isSecureContext : null,
         bluetoothSupported: Boolean(nav.bluetooth),
         usbSupported: Boolean(nav.usb),
-        bluetoothPermission: mode === 'bluetooth' ? await queryBluetoothPermission() : null,
+        androidShell,
+        bluetoothPermission: mode === 'bluetooth' ? (isAndroidPosShell() ? 'android_bridge' : await queryBluetoothPermission()) : null,
         screen: win.screen
             ? { width: win.screen.width, height: win.screen.height, dpr: win.devicePixelRatio || 1 }
             : null,
         printer: {
-            name: btDevice?.name ?? usbDevice?.productName ?? null,
-            id: btDevice?.id ?? null,
+            name: btDevice?.name ?? androidShell?.printerName ?? usbDevice?.productName ?? null,
+            id: btDevice?.id ?? androidShell?.printerAddress ?? null,
             gattConnected: typeof btDevice?.gatt?.connected === 'boolean' ? btDevice.gatt.connected : null,
             vendorId: usbDevice?.vendorId ?? null,
             productId: usbDevice?.productId ?? null,
@@ -552,8 +568,32 @@ function saveBtDeviceInfo(device) {
     }
 }
 
+function uint8ToBase64(bytes) {
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+
+    return btoa(binary);
+}
+
+function parseAndroidBridgeError(raw, fallback) {
+    const msg = typeof raw === 'string' && raw.startsWith('__ERR__:') ? raw.slice(8).trim() : String(raw || '');
+
+    return msg || fallback;
+}
+
 /** Pulihkan izin perangkat Bluetooth yang sebelumnya sudah dipilih di perangkat ini bila didukung peramban (tanpa popup baru). */
 export async function restoreBluetoothPrinter() {
+    if (isAndroidPosShell()) {
+        try {
+            const name = window.PosAndroidPrinter.getPrinterName?.();
+            return name || null;
+        } catch {
+            return null;
+        }
+    }
     if (btDevice) return btDevice.name || 'Printer Bluetooth';
     if (typeof navigator === 'undefined' || !navigator.bluetooth?.getDevices) return null;
 
@@ -1004,6 +1044,29 @@ async function btWrite(data, trace = null) {
         trace.metrics.bytesTotal = data.length;
     }
 
+    if (isAndroidPosShell()) {
+        const printerName = pairedPrinterName('bluetooth');
+        if (trace && printerName) trace.printerName = printerName;
+        trace?.addStep('android_spp_write', 'start', { bytesTotal: data.length, printer: printerName });
+        const result = window.PosAndroidPrinter.printBase64(uint8ToBase64(data));
+        if (result !== 'OK') {
+            const message = parseAndroidBridgeError(result, 'Gagal mencetak melalui Bluetooth Android.');
+            trace?.addStep('android_spp_write', 'error', { message });
+            if (trace) {
+                trace.metrics.rawErrorName = 'AndroidSppError';
+                trace.metrics.rawErrorMessage = message;
+            }
+            throw new Error(message);
+        }
+        if (trace) {
+            trace.metrics.bytesSent = data.length;
+            trace.metrics.writeMode = 'androidSpp';
+            trace.metrics.writeAttempts = 1;
+        }
+        trace?.addStep('android_spp_write', 'ok', { bytesSent: data.length });
+        return;
+    }
+
     return withBtLock(async () => {
         activeBtTrace = trace;
         const maxWriteAttempts = 2;
@@ -1266,6 +1329,25 @@ export async function pairPrinter(mode) {
     try {
         if (mode === 'bluetooth') {
             if (!printerSupport().bluetooth) throw new Error('Peramban ini tidak mendukung Bluetooth. Gunakan Chrome/Edge atau pilih mode lain.');
+            if (isAndroidPosShell()) {
+                trace.addStep('android_spp_select', 'start');
+                const picked = window.PosAndroidPrinter.selectPrinter?.() ?? '';
+                if (!picked) {
+                    const cancelErr = new Error('Pemilihan printer dibatalkan.');
+                    cancelErr.name = 'NotFoundError';
+                    throw cancelErr;
+                }
+                if (picked.startsWith('__ERR__:')) {
+                    const msg = parseAndroidBridgeError(picked, 'Gagal memilih printer Bluetooth.');
+                    trace.devicePicked = true;
+                    trace.addStep('android_spp_select', 'error', { message: msg });
+                    throw new Error(msg);
+                }
+                trace.devicePicked = true;
+                trace.printerName = picked;
+                trace.addStep('android_spp_select', 'ok', { name: picked });
+                return picked;
+            }
             await btConnect(true, trace);
             return btDevice?.name || 'Printer Bluetooth';
         }
@@ -1283,7 +1365,16 @@ export async function pairPrinter(mode) {
 }
 
 export function pairedPrinterName(mode) {
-    if (mode === 'bluetooth') return btDevice?.name ?? null;
+    if (mode === 'bluetooth') {
+        if (isAndroidPosShell()) {
+            try {
+                return window.PosAndroidPrinter.getPrinterName?.() || null;
+            } catch {
+                return null;
+            }
+        }
+        return btDevice?.name ?? null;
+    }
     if (mode === 'usb') return usbDevice?.productName ?? null;
 
     if (mode === 'preview') return 'Pratinjau di layar';

@@ -185,6 +185,8 @@ const {
     restoreBluetoothPrinter,
     printReceipt,
     sampleReceipt,
+    loadPrinterSettings,
+    isAndroidPosShell,
 } = await import('../../resources/js/lib/printer.js');
 
 test('pairPrinter retries transient GATT disconnect and picks the known printer TX characteristic', async () => {
@@ -519,4 +521,60 @@ test('stalled GATT service discovery times out quickly (~12s total) with Android
     const report = postedLogs[0].body;
     assert.equal(report.metrics.discoveryTimedOut, true);
     assert.ok(report.handshake.some((s) => s.step === 'get_primary_services' && s.status === 'timeout'));
+});
+
+test('Android WebView PosAndroidPrinter bridge defaults to bluetooth, prints via SPP base64, and logs errors', async () => {
+    postedLogs.length = 0;
+    storageMap.clear();
+    const printedPayloads = [];
+    let bridgeShouldFail = false;
+
+    globalThis.window = {
+        isSecureContext: true,
+        screen: { width: 1007, height: 601 },
+        devicePixelRatio: 1.33,
+        PosAndroidPrinter: {
+            isAvailable: () => true,
+            getPrinterName: () => 'RPPO2N',
+            selectPrinter: () => 'RPPO2N',
+            getDeviceInfo: () => JSON.stringify({
+                manufacturer: 'samsung',
+                model: 'SM-T295',
+                androidRelease: '10',
+                printerName: 'RPPO2N',
+                printerAddress: '00:11:22:33:44:55',
+            }),
+            printBase64: (b64) => {
+                if (bridgeShouldFail) {
+                    return '__ERR__:Gagal mengirim struk ke RPPO2N (Broken pipe).';
+                }
+                printedPayloads.push(Buffer.from(b64, 'base64'));
+                return 'OK';
+            },
+        },
+    };
+
+    try {
+        assert.equal(isAndroidPosShell(), true);
+        assert.equal(loadPrinterSettings('preview').mode, 'bluetooth');
+        assert.equal(await restoreBluetoothPrinter(), 'RPPO2N');
+        assert.equal(pairedPrinterName('bluetooth'), 'RPPO2N');
+        assert.equal(await pairPrinter('bluetooth'), 'RPPO2N');
+
+        await printReceipt(sampleReceipt(), 'Outlet Kopi', printerSettings);
+        assert.equal(printedPayloads.length, 1);
+        assert.match(printedPayloads[0].toString('latin1'), /INV-UJI-0001/);
+
+        bridgeShouldFail = true;
+        await assert.rejects(
+            () => printReceipt(sampleReceipt(), 'Outlet Kopi', printerSettings),
+            /Gagal mengirim struk ke RPPO2N/
+        );
+        await new Promise((r) => setTimeout(r, 20));
+        assert.equal(postedLogs.length, 1);
+        assert.equal(postedLogs[0].body.device_info.androidShell.model, 'SM-T295');
+        assert.equal(postedLogs[0].body.metrics.rawErrorName, 'AndroidSppError');
+    } finally {
+        delete globalThis.window;
+    }
 });
