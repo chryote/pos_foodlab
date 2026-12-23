@@ -5,10 +5,15 @@ namespace App\Http\Controllers\Pos;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
+use App\Models\CashHandover;
 use App\Models\ClosingStock;
 use App\Models\Shift;
+use App\Services\ActivityLogger;
+use App\Services\Pos\AttendanceService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
 class TutupShiftController extends Controller
@@ -16,7 +21,7 @@ class TutupShiftController extends Controller
     use ComputesShiftSummary;
     use ResolvesCurrentOutlet;
 
-    public function index()
+    public function index(AttendanceService $attendanceService)
     {
         $outlet = $this->currentOutlet();
 
@@ -39,46 +44,93 @@ class TutupShiftController extends Controller
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name],
             'closingStockDone' => $closingStockDone,
             'shift' => $this->shiftSummary($shift),
+            'shiftCrew' => $attendanceService->formatShiftCrew($outlet, $shift),
+            'selfAttendance' => $attendanceService->formatAttendanceStatus(
+                Auth::user(),
+                $attendanceService->todayLog(Auth::user(), $outlet, $shift),
+                'kasir',
+            ),
             'printerDefault' => in_array(config('pos.printer_default'), ['preview', 'bluetooth', 'usb', 'browser'], true) ? config('pos.printer_default') : 'preview',
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, AttendanceService $attendanceService): RedirectResponse
     {
         $data = $request->validate([
             'kas_fisik' => ['required', 'numeric', 'min:0'],
+            'modal_berikutnya' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $outlet = $this->currentOutlet();
-        $shift = $this->openShift($outlet->id);
 
-        if (! $shift) {
+        $closed = DB::transaction(function () use ($outlet, $data, $attendanceService): string {
+            $shift = Shift::where('outlet_id', $outlet->id)
+                ->where('kasir_id', Auth::id())
+                ->where('status', 'berjalan')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $shift) {
+                return 'missing';
+            }
+
+            if (! ClosingStock::where('shift_id', $shift->id)->exists()) {
+                return 'no_closing_stock';
+            }
+
+            $summary = $this->shiftSummary($shift);
+            $modalBerikutnya = isset($data['modal_berikutnya'])
+                ? (float) $data['modal_berikutnya']
+                : (float) $shift->modal_awal;
+            $selisih = $data['kas_fisik'] - $summary['kasSistem'];
+
+            $shift->update([
+                'kas_fisik' => $data['kas_fisik'],
+                'modal_berikutnya' => $modalBerikutnya,
+                'selisih' => $selisih,
+                'closed_at' => now(),
+                'status' => 'ditutup',
+            ]);
+
+            $attendanceService->closeOpenLogsForShift($shift);
+
+            // Simpan modal untuk shift berikutnya pada outlet agar shift selanjutnya tidak perlu input modal lagi.
+            $outlet->update(['modal_awal' => $modalBerikutnya]);
+
+            // Kirim setoran shift langsung ke Admin Pusat (tanpa perantara SPV Regional).
+            $closedShift = $shift->fresh();
+            if (! $closedShift->cashHandover()->exists()) {
+                $setoran = (float) $closedShift->setoranAmount();
+                $handover = CashHandover::create([
+                    'outlet_id' => $outlet->id,
+                    'spv_id' => null,
+                    'total_kas_fisik' => $setoran,
+                    'expected_amount' => $setoran,
+                    'status' => 'disetor',
+                    'taken_at' => $closedShift->closed_at,
+                    'deposited_at' => $closedShift->closed_at,
+                ]);
+                $handover->shifts()->attach($closedShift->id);
+
+                ActivityLogger::log(
+                    'cash.deposited',
+                    "Setoran shift {$outlet->name} sebesar Rp".number_format($setoran, 0, ',', '.').' dikirim ke Admin Pusat untuk konfirmasi',
+                    $handover,
+                    ['setoran' => $setoran, 'shift_id' => $closedShift->id],
+                );
+            }
+
+            return 'ok';
+        });
+
+        if ($closed === 'missing') {
             return redirect()->route('pos.home');
         }
 
-        if (! ClosingStock::where('shift_id', $shift->id)->exists()) {
+        if ($closed === 'no_closing_stock') {
             return back()->withErrors(['kas_fisik' => 'Selesaikan Closing Stock terlebih dahulu.']);
         }
 
-        $summary = $this->shiftSummary($shift);
-
-        $selisih = $data['kas_fisik'] - $summary['kasSistem'];
-
-        $shift->update([
-            'kas_fisik' => $data['kas_fisik'],
-            'selisih' => $selisih,
-            'closed_at' => now(),
-            'status' => 'ditutup',
-        ]);
-
         return back()->with('success', 'Shift berhasil ditutup.');
-    }
-
-    protected function openShift(int $outletId): ?Shift
-    {
-        return Shift::where('outlet_id', $outletId)
-            ->where('kasir_id', Auth::id())
-            ->where('status', 'berjalan')
-            ->first();
     }
 }

@@ -3,6 +3,8 @@
 namespace App\Filament\Resources\ReturnRequests\Tables;
 
 use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Support\DocumentActions;
+use App\Filament\Support\Idr;
 use App\Models\ReturnRequest;
 use App\Services\Scm\ReturnRequestService;
 use Filament\Actions\Action;
@@ -18,6 +20,8 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\RecordActionsPosition;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\Auth;
@@ -27,7 +31,7 @@ class ReturnRequestsTable
 {
     public const STATUS_LABELS = [
         'diajukan' => 'Diajukan',
-        'disetujui_spv' => 'Disetujui SPV',
+        'disetujui_spv' => 'Disetujui Admin',
         'diambil_pengiriman' => 'Diambil Pengiriman',
         'selesai' => 'Selesai',
         'ditolak' => 'Ditolak',
@@ -50,7 +54,7 @@ class ReturnRequestsTable
     public static function waitingStatuses(): array
     {
         return match (true) {
-            CompanyRoleAccess::check(['spv_regional']) => ['diajukan'],
+            CompanyRoleAccess::check(['admin_pusat']) => ['diajukan'],
             CompanyRoleAccess::check(['spv_pengiriman']) => ['disetujui_spv'],
             CompanyRoleAccess::check(['spv_produksi']) => ['disetujui_spv', 'diambil_pengiriman'],
             default => [],
@@ -93,7 +97,7 @@ class ReturnRequestsTable
                 TextColumn::make('disposition')
                     ->label('Keputusan')
                     ->formatStateUsing(fn ($state) => ReturnRequestService::DISPOSITIONS[$state] ?? '—')
-                    ->description(fn (ReturnRequest $record) => $record->replacementPo ? 'PO '.$record->replacementPo->po_no : ($record->disposition === 'kredit' ? 'Nota kredit '.\App\Filament\Support\Idr::format($record->creditValue()) : null))
+                    ->description(fn (ReturnRequest $record) => $record->replacementPo ? 'PO '.$record->replacementPo->po_no : ($record->disposition === 'kredit' ? 'Nota kredit '.Idr::format($record->creditValue()) : null))
                     ->placeholder('—'),
             ])
             // Yang menunggu tindakan peran ini di atas (terlama dulu), sisanya terbaru dulu.
@@ -112,7 +116,7 @@ class ReturnRequestsTable
             })
             ->persistFiltersInSession(false)
             ->filters([
-                \Filament\Tables\Filters\Filter::make('perlu_tindakan')
+                Filter::make('perlu_tindakan')
                     ->label('Perlu tindakan saya')
                     ->toggle()
                     ->query(fn ($query) => $query->whereIn('return_requests.status', self::waitingStatuses() ?: ['-'])),
@@ -121,19 +125,19 @@ class ReturnRequestsTable
             ])
             ->emptyStateIcon(Heroicon::OutlinedArrowUturnLeft)
             ->emptyStateHeading('Belum ada retur')
-            ->emptyStateDescription(fn () => CompanyRoleAccess::check(['spv_regional'])
-                ? 'Retur yang diajukan outlet di region Anda akan muncul di sini.'
-                : 'Retur yang sudah disetujui SPV Regional akan muncul di sini.')
+            ->emptyStateDescription(fn () => CompanyRoleAccess::check(['admin_pusat'])
+                ? 'Retur yang diajukan outlet akan muncul di sini.'
+                : 'Retur yang sudah disetujui Admin Pusat akan muncul di sini.')
             ->recordActions([
                 ViewAction::make()->iconButton()->tooltip('Lihat detail'),
-                \App\Filament\Support\DocumentActions::print('printNote', 'return_note')->iconButton()->color('gray')->tooltip('Cetak nota retur (tab baru)'),
-                \App\Filament\Support\DocumentActions::download('downloadNote', 'return_note')->iconButton()->color('gray')->tooltip('Unduh nota retur (PDF)'),
+                DocumentActions::print('printNote', 'return_note')->iconButton()->color('gray')->tooltip('Cetak nota retur (tab baru)'),
+                DocumentActions::download('downloadNote', 'return_note')->iconButton()->color('gray')->tooltip('Unduh nota retur (PDF)'),
                 self::regionalAction('approveByRegional', 'Setujui', Heroicon::OutlinedCheckCircle, 'success', 'approve', 'Retur disetujui.'),
                 self::regionalAction('rejectByRegional', 'Tolak', Heroicon::OutlinedXCircle, 'danger', 'reject', 'Retur ditolak.'),
                 self::pickupAction(),
                 self::decideAction(),
                 self::inspectAction(),
-            ], position: \Filament\Tables\Enums\RecordActionsPosition::BeforeCells);
+            ], position: RecordActionsPosition::BeforeCells);
     }
 
     private static function regionalAction(string $name, string $label, Heroicon $icon, string $color, string $method, string $done): Action
@@ -142,7 +146,7 @@ class ReturnRequestsTable
             ->label($label)
             ->icon($icon)
             ->color($color)
-            ->visible(fn ($record) => CompanyRoleAccess::check(['spv_regional']) && $record->status === 'diajukan')
+            ->visible(fn ($record) => CompanyRoleAccess::check(['admin_pusat']) && $record->status === 'diajukan')
             ->modalHeading(fn ($record) => $label.' retur '.$record->outlet->name.'?')
             ->modalContent(fn ($record) => view('filament.returns.review', ['record' => $record]))
             ->modalDescription($method === 'approve'

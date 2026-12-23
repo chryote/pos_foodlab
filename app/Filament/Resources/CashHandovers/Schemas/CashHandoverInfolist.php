@@ -16,7 +16,7 @@ class CashHandoverInfolist
         return $schema
             ->components([
                 TextEntry::make('outlet.name')->label('Outlet'),
-                TextEntry::make('spv.name')->label('SPV Regional'),
+                TextEntry::make('spv.name')->label('SPV Regional')->visible(fn ($record) => $record->spv_id !== null),
                 TextEntry::make('status')
                     ->badge()
                     ->formatStateUsing(fn (string $state) => ['diambil' => 'Diambil', 'disetor' => 'Disetor', 'lunas' => 'Lunas'][$state] ?? $state)
@@ -27,7 +27,7 @@ class CashHandoverInfolist
                     }),
                 TextEntry::make('expected_amount')->label('Menurut sistem')->placeholder('—')
                     ->formatStateUsing(fn ($state) => Idr::format($state))
-                    ->helperText('Kas fisik dikurangi modal awal, dijumlahkan dari shift yang diambil.'),
+                    ->helperText('Kas fisik dikurangi modal yang ditinggal di outlet, dijumlahkan dari shift yang diambil.'),
                 TextEntry::make('total_kas_fisik')->label('Jumlah diambil')->formatStateUsing(fn ($state) => Idr::format($state))->weight('bold'),
                 TextEntry::make('taken_note')->label('Catatan SPV (bila berbeda dari sistem)')->placeholder('—')->columnSpanFull()
                     ->visible(fn ($record) => filled($record->taken_note)),
@@ -57,18 +57,20 @@ class CashHandoverInfolist
                     ->state(fn ($record) => $record->shifts()->orderBy('closed_at')->get()->map(fn ($s) => [
                         'tutup' => $s->closed_at?->format('d M Y H:i') ?? '—',
                         'modal' => Idr::format($s->modal_awal),
+                        'modal_berikutnya' => Idr::format($s->retainedModal()),
                         'fisik' => Idr::format($s->kas_fisik),
-                        'setoran' => Idr::format((float) $s->kas_fisik - (float) $s->modal_awal),
+                        'setoran' => Idr::format($s->setoranAmount()),
                         'selisih' => $s->selisih === null ? '—' : ((float) $s->selisih == 0 ? 'Sesuai' : Idr::format($s->selisih)),
                     ])->all())
                     ->schema([
                         TextEntry::make('tutup')->label('Shift ditutup'),
                         TextEntry::make('modal')->label('Modal awal'),
+                        TextEntry::make('modal_berikutnya')->label('Modal ditinggal'),
                         TextEntry::make('fisik')->label('Kas fisik'),
                         TextEntry::make('setoran')->label('Setoran'),
                         TextEntry::make('selisih')->label('Selisih kas shift'),
                     ])
-                    ->columns(5),
+                    ->columns(6),
             ]);
     }
 }

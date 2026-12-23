@@ -3,11 +3,8 @@
 namespace App\Filament\Resources\Employees\Tables;
 
 use App\Filament\Resources\Employees\EmployeeResource;
-use App\Filament\Support\EmployeePinSupport;
 use App\Filament\Support\Idr;
 use App\Models\Company;
-use App\Models\Employee;
-use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
@@ -53,7 +50,6 @@ class EmployeesTable
                 TextColumn::make('status')
                     ->badge()
                     ->color(fn (string $state) => $state === 'aktif' ? 'success' : 'gray'),
-                EmployeePinSupport::pinColumn(),
             ])
             ->filters([
                 SelectFilter::make('company_id')
@@ -68,10 +64,6 @@ class EmployeesTable
             ->recordActions([
                 ViewAction::make(),
                 EditAction::make(),
-                EmployeePinSupport::generatePinAction(
-                    userResolver: fn (Employee $record): ?User => $record->user,
-                    visibilityResolver: fn (Employee $record): bool => $record->status === 'aktif' && (bool) $record->user?->is_active,
-                ),
                 Action::make('daftarWajah')
                     ->label('Daftar Wajah')
                     ->icon(Heroicon::OutlinedFaceSmile)
@@ -81,7 +73,6 @@ class EmployeesTable
             ->recordActionsAlignment('start')
             ->toolbarActions([
                 BulkActionGroup::make([
-                    EmployeePinSupport::generateSelectedPinsBulkAction(fn (Employee $record): ?User => $record->user),
                     DeleteBulkAction::make(),
                 ]),
             ]);

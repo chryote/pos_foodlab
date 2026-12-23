@@ -59,7 +59,6 @@ class TaskInboxService
 
         foreach ($roles as $role) {
             match ($role) {
-                'spv_regional' => [$tasks, $alerts] = [$tasks->merge($this->regionalTasks($user)), $alerts->merge($this->outletExpiryAlert($user->regionOutletIds()))->merge($this->closingLossAlert($user->regionOutletIds()))],
                 'spv_produksi' => [$tasks, $alerts] = [$tasks->merge($this->productionTasks()), $alerts->merge($this->warehouseAlert())],
                 'spv_packing' => $tasks = $tasks->merge($this->packingTasks())->merge($this->ptClaimTasks('packing')),
                 'spv_pengiriman' => $tasks = $tasks->merge($this->shippingTasks())->merge($this->ptClaimTasks('pengiriman')),
@@ -230,6 +229,10 @@ class TaskInboxService
         $finalUnpaid = PayrollPeriod::where('status', 'final');
 
         return collect([
+            $this->fromQuery('po_approval', 'Order bahan menunggu persetujuan', 'clipboard-document-check',
+                PurchaseOrder::where('status', 'menunggu_approval_spv'), 'created_at', PurchaseOrderResource::getUrl('index')),
+            $this->fromQuery('return_approval', 'Retur menunggu persetujuan', 'arrow-uturn-left',
+                ReturnRequest::where('status', 'diajukan'), 'created_at', ReturnRequestResource::getUrl('index')),
             $this->fromQuery('cancellation_approval', 'Pengajuan pembatalan pesanan menunggu persetujuan', 'x-circle',
                 CancellationRequest::where('status', 'menunggu'), 'requested_at', CancellationRequestResource::getUrl('index')),
             $this->fromQuery('invoice_approval', 'Penerimaan outlet dengan selisih menunggu validasi', 'document-text',
@@ -384,15 +387,9 @@ class TaskInboxService
      */
     public function managementQueues(): Collection
     {
-        $keys = ['cancellation_approval', 'invoice_approval', 'claim_open', 'handover_confirm', 'payroll_finalize', 'payroll_pay'];
-
-        $po = PurchaseOrder::where('status', 'menunggu_approval_spv');
-        $retur = ReturnRequest::where('status', 'diajukan');
+        $keys = ['po_approval', 'return_approval', 'cancellation_approval', 'invoice_approval', 'claim_open', 'handover_confirm', 'payroll_finalize', 'payroll_pay'];
 
         return $this->adminTasks()->filter(fn ($t) => in_array($t['key'], $keys, true))
-            ->push($this->fromQuery('po_approval', 'PO outlet menunggu persetujuan SPV Regional', 'clipboard-document-check', $po, 'created_at', ''))
-            ->push($this->fromQuery('return_approval', 'Retur outlet menunggu persetujuan SPV Regional', 'arrow-uturn-left', $retur, 'created_at', ''))
-            ->filter()
             ->sortBy([['overdue', 'desc'], ['count', 'desc']])
             ->values();
     }

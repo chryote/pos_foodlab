@@ -5,7 +5,6 @@ namespace App\Filament\Widgets;
 use App\Filament\Pages\LaporanRegion;
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
 use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
-use App\Filament\Support\CompanyRoleAccess;
 use App\Filament\Support\Idr;
 use App\Filament\Support\StatCardsWidget;
 use App\Services\Dsh\ScmInsightsService;
@@ -18,7 +17,7 @@ class RegionApprovalWidget extends StatCardsWidget
 
     public static function canView(): bool
     {
-        return CompanyRoleAccess::check(['spv_regional']);
+        return false;
     }
 
     public function cards(): array

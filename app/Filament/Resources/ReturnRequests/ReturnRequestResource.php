@@ -8,13 +8,14 @@ use App\Filament\Resources\ReturnRequests\Schemas\ReturnRequestInfolist;
 use App\Filament\Resources\ReturnRequests\Tables\ReturnRequestsTable;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\ReturnRequest;
+use App\Services\Scm\ReturnRequestService;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * Migrasi SCM ke Filament (2026-09-23) — 2 tipe retur beda pemilik: PT
@@ -49,25 +50,24 @@ class ReturnRequestResource extends Resource
         return ['outlet.name', 'note', 'items.ingredient.name'];
     }
 
-    public static function getGlobalSearchResultTitle(\Illuminate\Database\Eloquent\Model $record): string
+    public static function getGlobalSearchResultTitle(Model $record): string
     {
         return 'Retur #'.str_pad((string) $record->id, 5, '0', STR_PAD_LEFT);
     }
 
-    public static function getGlobalSearchResultDetails(\Illuminate\Database\Eloquent\Model $record): array
+    public static function getGlobalSearchResultDetails(Model $record): array
     {
         return [
             'Outlet' => $record->outlet?->name ?? '—',
-            'Jenis' => \App\Services\Scm\ReturnRequestService::TYPE_LABEL[$record->type] ?? $record->type,
+            'Jenis' => ReturnRequestService::TYPE_LABEL[$record->type] ?? $record->type,
             'Status' => str_replace('_', ' ', $record->status),
         ];
     }
 
-    public static function getGlobalSearchEloquentQuery(): \Illuminate\Database\Eloquent\Builder
+    public static function getGlobalSearchEloquentQuery(): Builder
     {
         return parent::getGlobalSearchEloquentQuery()->with('outlet');
     }
-
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowUturnLeft;
 
@@ -78,7 +78,7 @@ class ReturnRequestResource extends Resource
     /** SPV Produksi: Retur masuk grup Produksi; role lain (Regional, Pengiriman) tetap menu datar. */
     public static function getNavigationGroup(): ?string
     {
-        return \App\Filament\Support\CompanyRoleAccess::check(['spv_produksi']) ? 'Produksi' : null;
+        return CompanyRoleAccess::check(['spv_produksi']) ? 'Produksi' : null;
     }
 
     protected static ?string $modelLabel = 'Retur';
@@ -87,13 +87,13 @@ class ReturnRequestResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return CompanyRoleAccess::check(['spv_produksi', 'spv_pengiriman', 'spv_regional']);
+        return CompanyRoleAccess::check(['spv_produksi', 'spv_pengiriman', 'admin_pusat']);
     }
 
     /** Jumlah retur yang menunggu tindakan peran ini. */
     public static function getNavigationBadge(): ?string
     {
-        $waiting = \App\Filament\Resources\ReturnRequests\Tables\ReturnRequestsTable::waitingStatuses();
+        $waiting = ReturnRequestsTable::waitingStatuses();
         $count = $waiting === [] ? 0 : static::getEloquentQuery()->whereIn('status', $waiting)->count();
 
         return $count > 0 ? (string) $count : null;
@@ -108,8 +108,8 @@ class ReturnRequestResource extends Resource
     {
         $query = parent::getEloquentQuery();
 
-        if (CompanyRoleAccess::check(['spv_regional'])) {
-            return $query->whereIn('outlet_id', Auth::user()->regionOutletIds());
+        if (CompanyRoleAccess::check(['admin_pusat'])) {
+            return $query;
         }
 
         if (CompanyRoleAccess::check(['spv_pengiriman'])) {

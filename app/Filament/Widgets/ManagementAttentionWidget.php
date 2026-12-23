@@ -12,7 +12,6 @@ use App\Filament\Resources\CancellationRequests\CancellationRequestResource;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\CashHandover;
 use App\Services\Dsh\TaskInboxService;
-use App\Services\Sdm\UserAdministrationService;
 use Filament\Widgets\Widget;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -70,13 +69,7 @@ class ManagementAttentionWidget extends Widget
             'label' => $a['label'], 'count' => $a['count'], 'note' => $a['detail'] ?? null, 'overdue' => false, 'url' => $this->urlFor($a['key']),
         ]);
 
-        $orphans = UserAdministrationService::outletsWithoutRegional();
-        $orphan = $orphans->isEmpty() ? collect() : collect([[
-            'label' => 'Outlet belum punya SPV Regional aktif ('.$orphans->pluck('name')->implode(', ').')',
-            'count' => $orphans->count(), 'note' => 'persetujuan outlet ini tidak ada yang memegang', 'overdue' => true, 'url' => $this->urlFor('outlet_tanpa_spv'),
-        ]]);
-
-        return $orphan->concat($queues)->concat($alerts)
+        return $queues->concat($alerts)
             ->sortBy([fn ($a, $b) => (int) $b['overdue'] <=> (int) $a['overdue']])->values();
     }
 }

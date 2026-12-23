@@ -50,7 +50,9 @@ class CashHandoversTable
                     ->searchable()
                     ->sortable()
                     ->weight('semibold')
-                    ->description(fn (CashHandover $record) => 'SPV '.($record->spv?->name ?? '—').' · '.$record->shifts_count.' shift'),
+                    ->description(fn (CashHandover $record) => $record->spv
+                        ? 'SPV '.$record->spv->name.' · '.$record->shifts_count.' shift'
+                        : $record->shifts_count.' shift'),
                 TextColumn::make('total_kas_fisik')
                     ->label('Diambil')
                     ->formatStateUsing(fn ($state) => Idr::format($state))
@@ -91,7 +93,7 @@ class CashHandoversTable
             ])
             ->emptyStateIcon(Heroicon::OutlinedBanknotes)
             ->emptyStateHeading('Belum ada setoran kas')
-            ->emptyStateDescription('Setoran yang diambil SPV Regional dari outlet akan muncul di sini.')
+            ->emptyStateDescription('Setoran kas dari shift yang ditutup di outlet akan muncul di sini.')
             ->recordActions([
                 ViewAction::make()->iconButton(),
                 self::confirmAction(),
@@ -107,9 +109,9 @@ class CashHandoversTable
             ->color('success')
             ->visible(fn ($record) => $record->status === 'disetor')
             ->modalHeading(fn ($record) => 'Konfirmasi setoran '.$record->outlet?->name.' lunas')
-            ->modalDescription(fn ($record) => 'Jumlah diambil SPV: '.Idr::format($record->total_kas_fisik)
+            ->modalDescription(fn ($record) => 'Jumlah setoran: '.Idr::format($record->total_kas_fisik)
                 .($record->expected_amount !== null ? ' (menurut sistem '.Idr::format($record->expected_amount).')' : '')
-                .($record->taken_note ? '. Catatan SPV: '.$record->taken_note : '')
+                .($record->taken_note ? '. Catatan: '.$record->taken_note : '')
                 .'. Isi jumlah yang benar-benar diterima. Bila berbeda, catatan alasan wajib diisi dan selisih tercatat.')
             ->modalSubmitActionLabel('Ya, Konfirmasi Lunas')
             ->modalCancelActionLabel('Batal')

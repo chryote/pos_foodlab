@@ -195,14 +195,21 @@ class OutletAndCompanyResourceTest extends TestCase
         $outlet = Outlet::where('name', 'Seturan')->firstOrFail();
         $this->assertSame('seturan.pos', $outlet->shared_username);
         $this->assertTrue(Hash::check('Kasir#2026', $outlet->shared_password));
+        $this->assertSame('Kasir#2026', $outlet->shared_password_plain);
 
-        // Edit without changing password keeps existing hash
+        Livewire::test(ListOutlets::class)
+            ->assertCanSeeTableRecords([$outlet])
+            ->assertSee('seturan.pos')
+            ->assertSee('Kasir#2026');
+
+        // Edit without changing password keeps existing hash & encrypted password
         Livewire::test(EditOutlet::class, ['record' => $outlet->getRouteKey()])
             ->fillForm(['address' => 'Jl. Seturan Raya', 'shared_password' => ''])
             ->call('save')
             ->assertHasNoFormErrors();
 
         $this->assertTrue(Hash::check('Kasir#2026', $outlet->fresh()->shared_password));
+        $this->assertSame('Kasir#2026', $outlet->fresh()->shared_password_plain);
 
         // Rotate via table action
         Livewire::test(ListOutlets::class)
@@ -210,9 +217,11 @@ class OutletAndCompanyResourceTest extends TestCase
             ->assertHasNoTableActionErrors();
 
         $this->assertFalse(Hash::check('Kasir#2026', $outlet->fresh()->shared_password));
+        $this->assertNotNull($outlet->fresh()->shared_password_plain);
+        $this->assertTrue(Hash::check($outlet->fresh()->shared_password_plain, $outlet->fresh()->shared_password));
         $this->assertDatabaseHas('activity_logs', ['action' => 'outlet.shared_credential_rotated', 'subject_id' => $outlet->id]);
 
-        // Clearing shared_username clears shared_password too
+        // Clearing shared_username clears shared_password & encrypted password too
         Livewire::test(EditOutlet::class, ['record' => $outlet->getRouteKey()])
             ->fillForm(['shared_username' => '', 'shared_password' => ''])
             ->call('save')
@@ -220,6 +229,7 @@ class OutletAndCompanyResourceTest extends TestCase
 
         $this->assertNull($outlet->fresh()->shared_username);
         $this->assertNull($outlet->fresh()->shared_password);
+        $this->assertNull($outlet->fresh()->shared_password_plain);
 
         // Company: set shared credentials & rotate via table action
         Livewire::test(EditCompany::class, ['record' => $this->penjualan->getRouteKey()])

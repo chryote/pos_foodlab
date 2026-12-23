@@ -2,13 +2,17 @@
 
 namespace App\Filament\Resources\PurchaseOrders\Schemas;
 
+use App\Filament\Support\Idr;
+use App\Services\Dsh\PoTimelineService;
+use App\Support\PoStatus;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Infolists\Components\ViewEntry;
 use Filament\Schemas\Schema;
 
 class PurchaseOrderInfolist
 {
-    protected const STATUS_LABELS = \App\Support\PoStatus::LABELS;
+    protected const STATUS_LABELS = PoStatus::LABELS;
 
     private static function qty($v): string
     {
@@ -27,16 +31,16 @@ class PurchaseOrderInfolist
                 TextEntry::make('status')
                     ->badge()
                     ->formatStateUsing(fn (string $state) => self::STATUS_LABELS[$state] ?? $state)
-                    ->color(fn (string $state) => \App\Support\PoStatus::COLORS[$state] ?? 'gray'),
+                    ->color(fn (string $state) => PoStatus::COLORS[$state] ?? 'gray'),
                 TextEntry::make('approvedBy.name')->label('Diproses Oleh')->placeholder('—'),
                 TextEntry::make('approved_at')->label('Diproses Pada')->dateTime('d M Y H:i')->placeholder('—'),
                 TextEntry::make('nilai')->label('Nilai (est.)')
                     ->state(fn ($record) => $record->estimatedValue())
-                    ->formatStateUsing(fn ($state) => \App\Filament\Support\Idr::format($state))
+                    ->formatStateUsing(fn ($state) => Idr::format($state))
                     ->weight('bold'),
-                TextEntry::make('decision_note')->label('Catatan / alasan SPV')->columnSpanFull()
+                TextEntry::make('decision_note')->label('Catatan / alasan Admin')->columnSpanFull()
                     ->visible(fn ($record) => filled($record->decision_note)),
-                \Filament\Infolists\Components\ViewEntry::make('konteks')
+                ViewEntry::make('konteks')
                     ->label('Konteks stok outlet saat diajukan')
                     ->view('filament.infolists.po-context')
                     ->columnSpanFull()
@@ -50,10 +54,10 @@ class PurchaseOrderInfolist
                         TextEntry::make('qty_disetujui')->label('Qty Disetujui')->placeholder('—')
                             ->formatStateUsing(fn ($state, $record) => self::qty($state).' '.$record->ingredient->unit),
                         TextEntry::make('unit_price')->label('Harga satuan')
-                            ->formatStateUsing(fn ($state) => \App\Filament\Support\Idr::format($state)),
+                            ->formatStateUsing(fn ($state) => Idr::format($state)),
                     ])
                     ->columns(4),
-                \App\Services\Dsh\PoTimelineService::entry(fn ($record) => $record),
+                PoTimelineService::entry(fn ($record) => $record),
             ]);
     }
 }

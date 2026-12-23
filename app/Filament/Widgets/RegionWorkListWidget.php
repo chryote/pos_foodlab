@@ -4,10 +4,11 @@ namespace App\Filament\Widgets;
 
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
 use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
-use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Support\Idr;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
 use Filament\Widgets\Widget;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 
@@ -26,7 +27,7 @@ class RegionWorkListWidget extends Widget
 
     public static function canView(): bool
     {
-        return CompanyRoleAccess::check(['spv_regional']);
+        return false;
     }
 
     private function outletIds()
@@ -34,7 +35,7 @@ class RegionWorkListWidget extends Widget
         return Auth::user()->regionOutletIds();
     }
 
-    /** @return Collection<int, array{kind: string, title: string, sub: string, since: \Illuminate\Support\Carbon, late: bool, url: string}> */
+    /** @return Collection<int, array{kind: string, title: string, sub: string, since: Carbon, late: bool, url: string}> */
     public function getItems(): Collection
     {
         $po = PurchaseOrder::whereIn('outlet_id', $this->outletIds())->where('status', 'menunggu_approval_spv')
@@ -42,7 +43,7 @@ class RegionWorkListWidget extends Widget
             ->map(fn ($p) => [
                 'kind' => 'po',
                 'title' => $p->po_no,
-                'sub' => ($p->outlet?->name ?? '—').' · '.$p->items->count().' bahan · '.\App\Filament\Support\Idr::format($p->estimatedValue()),
+                'sub' => ($p->outlet?->name ?? '—').' · '.$p->items->count().' bahan · '.Idr::format($p->estimatedValue()),
                 'since' => $p->created_at,
                 'late' => $p->created_at->diffInHours(now()) >= (int) config('tasks.sla_hours.po_approval'),
                 'url' => PurchaseOrderResource::getUrl('view', ['record' => $p]),

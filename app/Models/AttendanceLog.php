@@ -11,10 +11,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'user_id',
     'outlet_id',
+    'shift_id',
     'company_id',
     'verified_at',
+    'checked_out_at',
     'method',
     'photo_path',
+    'checkout_photo_path',
     'verification_status',
     'verified_by',
     'reviewed_at',
@@ -51,6 +54,7 @@ class AttendanceLog extends Model
     {
         return [
             'verified_at' => 'datetime',
+            'checked_out_at' => 'datetime',
             'reviewed_at' => 'datetime',
         ];
     }
@@ -63,6 +67,11 @@ class AttendanceLog extends Model
     public function outlet(): BelongsTo
     {
         return $this->belongsTo(Outlet::class);
+    }
+
+    public function shift(): BelongsTo
+    {
+        return $this->belongsTo(Shift::class);
     }
 
     public function company(): BelongsTo
@@ -78,5 +87,10 @@ class AttendanceLog extends Model
     public function photoUrl(): ?string
     {
         return app(DocumentService::class)->url($this->photo_path);
+    }
+
+    public function checkoutPhotoUrl(): ?string
+    {
+        return app(DocumentService::class)->url($this->checkout_photo_path);
     }
 }

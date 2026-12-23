@@ -3,9 +3,12 @@
 namespace App\Filament\Resources\PurchaseOrders\Tables;
 
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
+use App\Filament\Support\Idr;
 use App\Models\PurchaseOrder;
 use App\Services\Dsh\TaskInboxService;
+use App\Services\Scm\PurchaseOrderContext;
 use App\Services\Scm\PurchaseOrderService;
+use App\Support\PoStatus;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Hidden;
@@ -24,9 +27,9 @@ use RuntimeException;
 
 class PurchaseOrdersTable
 {
-    protected const STATUS_LABELS = \App\Support\PoStatus::LABELS;
+    protected const STATUS_LABELS = PoStatus::LABELS;
 
-    protected const STATUS_COLORS = \App\Support\PoStatus::COLORS;
+    protected const STATUS_COLORS = PoStatus::COLORS;
 
     private const SOURCE_LABELS = ['auto' => 'Otomatis (stok menipis)', 'retur' => 'Penggantian retur', 'susulan' => 'Susulan (kekurangan produksi)'];
 
@@ -64,10 +67,10 @@ class PurchaseOrdersTable
                 TextColumn::make('nilai')
                     ->label('Nilai (est.)')
                     ->state(fn ($record) => $record->estimatedValue())
-                    ->formatStateUsing(fn ($state) => \App\Filament\Support\Idr::format($state))
+                    ->formatStateUsing(fn ($state) => Idr::format($state))
                     ->alignEnd(),
                 TextColumn::make('decision_note')
-                    ->label('Catatan SPV')
+                    ->label('Catatan Admin')
                     ->placeholder('—')
                     ->limit(40)
                     ->toggleable(),
@@ -93,7 +96,7 @@ class PurchaseOrdersTable
             ])
             ->emptyStateIcon(Heroicon::OutlinedClipboardDocumentCheck)
             ->emptyStateHeading('Belum ada order bahan')
-            ->emptyStateDescription('PO otomatis muncul di sini saat stok bahan outlet di region Anda mencapai batas minimum.')
+            ->emptyStateDescription('PO otomatis muncul di sini saat stok bahan outlet mencapai batas minimum.')
             // Aksi di kiri: tabel lebar tidak memaksa tombol keluar dari layar.
             ->recordActions([
                 ViewAction::make()->iconButton(),
@@ -113,7 +116,7 @@ class PurchaseOrdersTable
             ->modalHeading(fn ($record) => 'Setujui order bahan '.$record->po_no)
             ->modalDescription('Ubah jumlah bila perlu. Bila ada jumlah yang diubah, alasan wajib diisi. Semua jumlah 0 tidak bisa disetujui — gunakan Tolak.')
             ->modalWidth('3xl')
-            ->modalContent(fn ($record) => view('filament.po.review', ['po' => $record, 'ctx' => \App\Services\Scm\PurchaseOrderContext::for($record)]))
+            ->modalContent(fn ($record) => view('filament.po.review', ['po' => $record, 'ctx' => PurchaseOrderContext::for($record)]))
             ->modalSubmitActionLabel('Setujui')
             ->modalCancelActionLabel('Batal')
             ->schema(fn ($record) => [

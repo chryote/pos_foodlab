@@ -27,7 +27,7 @@ class Panduan extends Page
 
     public static function canAccess(): bool
     {
-        return CompanyRoleAccess::check(['admin_pusat', 'manajer_holding', 'owner', 'spv_regional', 'spv_produksi', 'spv_packing', 'spv_pengiriman']);
+        return CompanyRoleAccess::check(['admin_pusat', 'manajer_holding', 'owner', 'spv_produksi', 'spv_packing', 'spv_pengiriman']);
     }
 
     public function getGuide(): array

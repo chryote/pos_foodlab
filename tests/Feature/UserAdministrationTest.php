@@ -24,9 +24,13 @@ class UserAdministrationTest extends TestCase
     use RefreshDatabase;
 
     private Company $holding;
+
     private Company $produksi;
+
     private Company $penjualan;
+
     private User $admin;
+
     private UserAdministrationService $svc;
 
     protected function setUp(): void
@@ -243,18 +247,18 @@ class UserAdministrationTest extends TestCase
 
     public function test_list_renders_accounts_that_have_both_panel_and_outlet_roles(): void
     {
-        // Regresi: akun seperti SPV Regional (peran panel + peran outlet) membuat daftar error 500.
+        // Regresi: akun dengan peran panel + peran outlet membuat daftar error 500.
         $this->actingAs($this->admin);
         $outlet = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'Merdeka']);
         [$user] = $this->svc->create($this->newUserData([
-            'username' => 'spv.regional',
-            'company_roles' => [['role' => 'spv_regional', 'company_id' => $this->penjualan->id]],
-            'outlet_roles' => [['role' => 'spv_regional', 'outlet_id' => $outlet->id], ['role' => 'kasir', 'outlet_id' => $outlet->id]],
+            'username' => 'dual.role',
+            'company_roles' => [['role' => 'admin_pusat', 'company_id' => $this->holding->id]],
+            'outlet_roles' => [['role' => 'kasir', 'outlet_id' => $outlet->id]],
         ]), $this->admin);
 
         Livewire::test(ListUsers::class)
             ->assertCanSeeTableRecords(User::all())
-            ->assertSee('SPV Regional · PT Penjualan')
+            ->assertSee('Admin Pusat · PT Holding')
             ->assertSee('Kasir · Merdeka');
     }
 

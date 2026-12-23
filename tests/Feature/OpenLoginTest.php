@@ -77,7 +77,7 @@ class OpenLoginTest extends TestCase
 
         $this->get('/pos')->assertRedirect(route('pos.login'));
         $this->get('/pos/dashboard')->assertRedirect(route('pos.login'));
-        $this->get('/pos/spv')->assertRedirect(route('pos.login'));
+        $this->get('/pos/spv')->assertNotFound();
     }
 
     // ---- staf: PT ditentukan dari akun & mendukung username atau email ----
@@ -136,7 +136,7 @@ class OpenLoginTest extends TestCase
         $this->assertSame($this->outletB->id, session('pos_outlet_id'));
 
         $this->withSession(session()->all())->get('/pos/login')
-            ->assertInertia(fn (Assert $p) => $p->where('outlet.name', 'Terban')->where('step', 'select'));
+            ->assertInertia(fn (Assert $p) => $p->where('outlet.name', 'Terban')->where('step', 'pin'));
     }
 
     public function test_restart_clears_outlet_session_so_another_outlet_credential_can_be_used(): void
@@ -155,39 +155,18 @@ class OpenLoginTest extends TestCase
         $this->assertSame('kasir', session('pos_login.role'));
     }
 
-    public function test_pos_front_door_spv_accepts_username_or_email_and_only_test_accounts_skip_the_face(): void
+    public function test_deprecated_spv_regional_login_is_rejected_on_pos(): void
     {
-        config(['review.demo_face_bypass' => true]);
         $real = $this->makeUser('spv1', 'spv_regional', $this->holding, 'spv1@cbms.test');
-        $test = $this->makeUser('tes.spv', 'spv_regional', $this->holding);
         $this->outletRole($real, $this->outletA, 'spv_regional');
-        $this->outletRole($test, $this->outletB, 'spv_regional');
 
-        // spv1 (akun sebenarnya, login dengan email): outlet wilayahnya terdeteksi, tetapi langkah wajah tetap wajib
-        $r1 = $this->post('/pos/login/credential', ['username' => 'spv1@cbms.test', 'password' => 'Rahasia#123']);
-        $r1->assertRedirect(route('pos.login'));
-        $this->assertSame($this->outletA->id, session('pos_outlet_id'));
-        $this->assertSame('spv', session('pos_login.role'));
-        $this->assertNull(session('spv_session.active'));
-
-        // tes.spv (akun uji): langsung aktif tanpa wajah di outlet Wilayah 2
-        $this->flushSession();
-        $r2 = $this->post('/pos/login/credential', ['username' => 'tes.spv', 'password' => 'Rahasia#123']);
-        $r2->assertRedirect(route('pos.spv.dashboard'));
-        $this->assertSame($this->outletB->id, session('pos_outlet_id'));
-        $this->assertTrue((bool) session('spv_session.active'));
-    }
-
-    public function test_spv_overlay_accepts_email_credentials(): void
-    {
-        $spv = $this->makeUser('spv1', 'spv_regional', $this->holding, 'spv1@cbms.test');
-        $this->outletRole($spv, $this->outletA, 'spv_regional');
+        $this->post('/pos/login/credential', ['username' => 'spv1@cbms.test', 'password' => 'Rahasia#123'])
+            ->assertSessionHasErrors('password');
+        $this->assertNull(session('pos_login.role'));
 
         $this->withSession(['pos_outlet_id' => $this->outletA->id])
             ->post('/pos/spv/credential', ['username' => 'spv1@cbms.test', 'password' => 'Rahasia#123'])
-            ->assertSessionHasNoErrors();
-
-        $this->assertSame($spv->id, session('spv_session.user_id'));
+            ->assertNotFound();
     }
 
     public function test_bad_pos_credentials_without_a_token_are_rejected(): void
@@ -213,7 +192,7 @@ class OpenLoginTest extends TestCase
         $this->assertSame('kasir', session('pos_login.role'));
 
         $this->withSession(session()->all())->get('/pos/login')
-            ->assertInertia(fn (Assert $p) => $p->where('outlet.name', 'Terban')->where('step', 'select'));
+            ->assertInertia(fn (Assert $p) => $p->where('outlet.name', 'Terban')->where('step', 'pin'));
     }
 
     public function test_company_shared_credential_prompts_staff_selection_and_respects_role_face_rules(): void

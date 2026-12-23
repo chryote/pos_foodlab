@@ -10,10 +10,10 @@ use App\Filament\Widgets\QuickActionsWidget;
 use App\Models\CashHandover;
 use App\Models\Company;
 use App\Models\Outlet;
-use App\Models\PackingOrder;
 use App\Models\PayrollPeriod;
-use App\Models\PurchaseOrder;
 use App\Models\User;
+use App\Services\Keu\KeuReportService;
+use Carbon\Carbon;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -29,10 +29,15 @@ class ManagerOwnerAuditTest extends TestCase
     use RefreshDatabase;
 
     private Company $holding;
+
     private Company $penjualan;
+
     private Outlet $outlet;
+
     private User $admin;
+
     private User $manager;
+
     private User $owner;
 
     protected function setUp(): void
@@ -99,12 +104,7 @@ class ManagerOwnerAuditTest extends TestCase
         $this->assertStringContainsString('laporan-keuangan', $byLabel['Gaji final belum ditandai dibayar']['url']);
         $this->assertTrue($items->first()['overdue'], 'yang lewat batas ada di atas');
         $this->assertTrue($items->every(fn ($i) => $i['url'] === null || ! str_contains($i['url'], '/cash-handovers')), 'tautan ke laporan, bukan halaman aksi');
-        $this->assertNull($items->first(fn ($i) => str_contains($i['label'], 'Outlet belum punya SPV')), 'semua outlet punya SPV');
-
-        // Outlet tanpa SPV, QC gagal, dan PO menunggu ikut tampil.
-        DB::table('users')->where('id', $spv->id)->update(['is_active' => false]);
-        $items = Livewire::test(ManagementAttentionWidget::class)->instance()->getItems();
-        $this->assertNotNull($items->first(fn ($i) => str_contains($i['label'], 'Outlet belum punya SPV Regional aktif (Kotabaru)')));
+        $this->assertNull($items->first(fn ($i) => str_contains($i['label'], 'Outlet belum punya SPV')), 'tidak ada peringatan SPV Regional');
     }
 
     public function test_attention_list_is_empty_when_nothing_is_stuck(): void
@@ -124,7 +124,7 @@ class ManagerOwnerAuditTest extends TestCase
         $this->actingAs($this->manager);
 
         $s = Livewire::test(FinanceSnapshotWidget::class)->instance()->getSnapshot();
-        $report = app(\App\Services\Keu\KeuReportService::class)->buildConsolidated(now()->format('Y-m'));
+        $report = app(KeuReportService::class)->buildConsolidated(now()->format('Y-m'));
 
         $this->assertEquals($report['totalRevenue'], $s['revenue']);
         $this->assertEquals($report['totalNetProfit'], $s['net']);
@@ -150,7 +150,7 @@ class ManagerOwnerAuditTest extends TestCase
         $component = Livewire::test(LaporanKeuangan::class);
         $this->assertNotEmpty($component->get('previous'));
         $this->assertSame(
-            \Carbon\Carbon::parse($component->get('periodMonth'))->subMonthNoOverflow()->startOfMonth()->toDateString(),
+            Carbon::parse($component->get('periodMonth'))->subMonthNoOverflow()->startOfMonth()->toDateString(),
             $component->get('previous')['periodMonth'],
         );
 

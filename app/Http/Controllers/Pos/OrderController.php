@@ -18,6 +18,7 @@ use App\Services\Pos\AttendanceService;
 use App\Services\Pos\CouponService;
 use App\Services\Pos\InsufficientStockException;
 use App\Services\Pos\RainCounterService;
+use App\Services\Pos\ShiftService;
 use App\Services\Pos\StockDeductionService;
 use App\Support\OutletInitials;
 use Illuminate\Http\Request;
@@ -30,7 +31,7 @@ class OrderController extends Controller
 {
     use ResolvesCurrentOutlet;
 
-    public function index(Request $request)
+    public function index(Request $request, ShiftService $shiftService)
     {
         $outlet = $this->currentOutlet();
 
@@ -38,6 +39,11 @@ class OrderController extends Controller
             ->where('kasir_id', Auth::id())
             ->where('status', 'berjalan')
             ->first();
+
+        if (! $shift && $outlet->modal_awal !== null) {
+            $crew = $request->session()->pull('pos_pending_shift_crew', []);
+            $shift = $shiftService->open($outlet, Auth::id(), null, $crew);
+        }
 
         // Porsi yang masih bisa dibuat per menu menurut stok bahan outlet ini (null = menu tanpa resep).
         $availability = app(StockDeductionService::class)->availability($outlet->id);
@@ -59,27 +65,61 @@ class OrderController extends Controller
             ])->values();
 
         $latestWeather = app(RainCounterService::class)->currentStatus($outlet->id);
-        $checkedInUserIds = app(AttendanceService::class)->checkedInUserIds($outlet);
+        $attendanceService = app(AttendanceService::class);
+        $todayLogs = $attendanceService->todayLogsByUser($outlet);
+        $pendingCrew = $request->session()->get('pos_pending_shift_crew', []);
+        $shiftCrew = $attendanceService->formatShiftCrew($outlet, $shift, $pendingCrew);
+        $onDutyIds = collect($shiftCrew)->pluck('id')->all();
+
+        $availableStaff = UserOutletRole::query()
+            ->with('user')
+            ->where('outlet_id', $outlet->id)
+            ->whereIn('role', ['kasir', 'barista'])
+            ->where('is_active', true)
+            ->whereHas('user', fn ($query) => $query->where('is_active', true))
+            ->orderByRaw("case when role = 'kasir' then 0 else 1 end")
+            ->orderBy('user_id')
+            ->get()
+            ->unique('user_id')
+            ->filter(fn (UserOutletRole $role) => ! in_array($role->user->id, $onDutyIds, true))
+            ->map(fn (UserOutletRole $role) => [
+                'id' => $role->user->id,
+                'name' => $role->user->name,
+                'outletRole' => $role->role,
+                'checkedIn' => $attendanceService->hasOpenCheckIn($role->user, $outlet, $shift),
+                'checkedOut' => false,
+                'checkedInAt' => null,
+                'checkedOutAt' => null,
+            ])
+            ->values();
+
         $attendanceKasirs = UserOutletRole::query()
             ->with('user')
             ->where('outlet_id', $outlet->id)
-            ->where('role', 'kasir')
+            ->whereIn('role', ['kasir', 'barista'])
             ->where('is_active', true)
             ->where('user_id', '!=', Auth::id())
             ->whereHas('user', fn ($query) => $query->where('is_active', true))
             ->orderBy('user_id')
             ->get()
-            ->map(fn (UserOutletRole $role) => [
-                'id' => $role->user->id,
-                'name' => $role->user->name,
-                'checkedIn' => in_array($role->user->id, $checkedInUserIds),
-            ])
+            ->unique('user_id')
+            ->map(fn (UserOutletRole $role) => $attendanceService->formatAttendanceStatus(
+                $role->user,
+                $todayLogs->get($role->user->id),
+            ))
             ->values();
 
         return Inertia::render('Pos/Transaksi', [
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'address' => $outlet->address, 'initials' => OutletInitials::for($outlet->name)],
             'kasir' => Auth::user()->only(['id', 'name']),
+            'shiftCrew' => $shiftCrew,
+            'availableStaff' => $availableStaff,
             'attendanceKasirs' => $attendanceKasirs,
+            'selfAttendance' => $attendanceService->formatAttendanceStatus(
+                Auth::user(),
+                $todayLogs->get(Auth::id()),
+                'kasir',
+            ),
             'shift' => $shift ? [
                 'id' => $shift->id,
                 'modal_awal' => (float) $shift->modal_awal,

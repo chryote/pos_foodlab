@@ -84,7 +84,7 @@ class RoleDashboardTest extends TestCase
             'spv_produksi' => ['spv_produksi', [ProductionQueueWidget::class, ProductionTargetWidget::class, WarehouseStockWidget::class, $quick]],
             'spv_packing' => ['spv_packing', [PackingQueueWidget::class, $quick]],
             'spv_pengiriman' => ['spv_pengiriman', [ShippingQueueWidget::class, $quick]],
-            'spv_regional' => ['spv_regional', [RegionApprovalWidget::class, $quick]],
+            'spv_regional' => ['spv_regional', []],
         ];
     }
 

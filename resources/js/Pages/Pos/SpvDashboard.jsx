@@ -26,7 +26,7 @@ function CashHandoverPanel({ closedShiftsAwaitingHandover, myHandovers, errors }
     const [note, setNote] = useState('');
     const [processing, setProcessing] = useState(false);
 
-    // Setoran per shift = kas fisik − modal awal (modal tetap di outlet).
+    // Setoran per shift = kas fisik − modal yang ditinggal di outlet.
     // Total terisi otomatis dari shift terpilih; SPV tetap bisa menimpanya
     // dengan hasil hitung fisik sungguhan.
     function toggle(id) {
@@ -111,12 +111,12 @@ function CashHandoverPanel({ closedShiftsAwaitingHandover, myHandovers, errors }
                     <Input
                         type="number"
                         min="0"
-                        placeholder="Total setoran yang diambil SPV (kas fisik − modal awal)"
+                        placeholder="Total setoran yang diambil SPV (kas fisik − modal ditinggal)"
                         value={totalKasFisik}
                         onChange={(e) => setTotalKasFisik(e.target.value)}
                     />
                     {selected.length > 0 && (
-                        <p className="text-[13px] text-muted-foreground">Menurut sistem: {fmt(expected)} (kas fisik − modal awal, dijumlahkan per shift).</p>
+                        <p className="text-[13px] text-muted-foreground">Menurut sistem: {fmt(expected)} (kas fisik − modal ditinggal, dijumlahkan per shift).</p>
                     )}
                     {differs && (
                         <Input

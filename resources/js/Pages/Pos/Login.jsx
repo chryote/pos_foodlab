@@ -1,19 +1,12 @@
 import { useState } from 'react';
-import { useForm, router } from '@inertiajs/react';
-import { ArrowLeftIcon, EyeIcon, EyeOffIcon } from 'lucide-react';
+import { useForm, router, usePage } from '@inertiajs/react';
+import { ArrowLeftIcon, CheckCircle2Icon, EyeIcon, EyeOffIcon, LogOutIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import FaceCapture from '@/Components/Pos/FaceCapture';
-
-const CHECKLIST_ITEMS = [
-    { id: 'meja', label: 'Bersihkan meja & area booth' },
-    { id: 'tv', label: 'Nyalakan layar TV antrian' },
-    { id: 'mesin', label: 'Nyalakan & panaskan mesin kopi' },
-    { id: 'alat', label: 'Cek kelengkapan alat kasir (printer, laci kas)' },
-];
 
 function goBack() {
     router.post(route('pos.login.back'));
@@ -23,14 +16,12 @@ function restart() {
     router.post(route('pos.login.restart'));
 }
 
-/**
- * Step pertama sekarang — username + password langsung, TANPA pilih nama
- * dulu. Kredensial ini dicek server terhadap 2 kemungkinan role sekaligus
- * (lihat AuthController::verifyCredential): kalau cocok akun personal SPV,
- * lanjut langsung ke verifikasi wajah (identitas sudah pasti); kalau cocok
- * kredensial harian kasir (shared satu outlet), lanjut ke step "Pilih Kasir"
- * karena kredensial itu sendiri belum menunjukkan siapa spesifiknya.
- */
+function fmtClock(iso) {
+    return iso
+        ? new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+        : '';
+}
+
 function CredentialStep({ errors }) {
     const { data, setData, post, processing } = useForm({ username: '', password: '' });
     const [showPassword, setShowPassword] = useState(false);
@@ -45,11 +36,11 @@ function CredentialStep({ errors }) {
             <div className="text-center">
                 <h2 className="text-lg font-semibold">Masuk</h2>
                 <p className="text-sm text-muted-foreground">
-                    Kredensial harian outlet (kasir) atau akun pribadi (SPV Regional)
+                    Masukkan username &amp; password outlet
                 </p>
             </div>
             <div className="flex flex-col gap-2">
-                <Label htmlFor="username">Username atau Email</Label>
+                <Label htmlFor="username">Username Outlet</Label>
                 <Input
                     id="username"
                     value={data.username}
@@ -86,67 +77,9 @@ function CredentialStep({ errors }) {
     );
 }
 
-function SelectKasirStep({ kasirs }) {
-    const [processing, setProcessing] = useState(false);
-
-    function pick(kasirId) {
-        setProcessing(true);
-        router.post(
-            route('pos.login.kasir'),
-            { kasir_id: kasirId },
-            { onFinish: () => setProcessing(false) }
-        );
-    }
-
-    return (
-        <div className="flex flex-col gap-6">
-            <button
-                type="button"
-                onClick={restart}
-                className="self-start text-sm text-muted-foreground hover:text-foreground"
-            >
-                &larr; Ulangi
-            </button>
-            <div>
-                <h2 className="text-lg font-semibold">Pilih Kasir</h2>
-                <p className="text-sm text-muted-foreground">Ketuk nama kasir untuk melanjutkan</p>
-            </div>
-            <div className="grid auto-rows-fr grid-cols-2 gap-5 sm:grid-cols-3">
-                {kasirs.map((k) => (
-                    <button
-                        key={k.id}
-                        disabled={processing}
-                        onClick={() => pick(k.id)}
-                        className={`flex min-h-40 flex-col items-center justify-center gap-4 rounded-2xl border px-4 py-7 transition active:scale-[0.98] disabled:opacity-50 ${
-                            k.checkedIn
-                                ? 'border-emerald-500 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950 dark:hover:bg-emerald-900'
-                                : 'border-border bg-card hover:bg-muted'
-                        }`}
-                    >
-                        <div className={`flex size-14 items-center justify-center rounded-full text-lg font-bold ${
-                            k.checkedIn
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100'
-                                : 'bg-muted text-muted-foreground'
-                        }`}>
-                            {k.name.charAt(0)}
-                        </div>
-                        <div className="line-clamp-2 text-balance text-center text-sm font-medium leading-snug">{k.name}</div>
-                        {k.checkedIn && (
-                            <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white">
-                                Sudah absensi
-                            </span>
-                        )}
-                    </button>
-                ))}
-            </div>
-        </div>
-    );
-}
-
-function PinStep({ role, selectedKasir, spvName, errors }) {
+function OutletPinStep({ outlet, errors }) {
     const { data, setData, post, processing } = useForm({ pin: '' });
     const [showPin, setShowPin] = useState(false);
-    const name = role === 'spv' ? spvName : selectedKasir?.name;
 
     function submit(e) {
         e.preventDefault();
@@ -157,21 +90,19 @@ function PinStep({ role, selectedKasir, spvName, errors }) {
         <form onSubmit={submit} className="flex flex-col gap-5">
             <button
                 type="button"
-                onClick={role === 'spv' ? restart : goBack}
+                onClick={restart}
                 className="self-start text-sm text-muted-foreground hover:text-foreground"
             >
-                &larr; {role === 'spv' ? 'Ulangi' : 'Ganti kasir'}
+                &larr; Ulangi
             </button>
             <div className="text-center">
-                <h2 className="text-lg font-semibold">PIN Absensi</h2>
+                <h2 className="text-lg font-semibold">PIN Outlet</h2>
                 <p className="text-sm text-muted-foreground">
-                    {role === 'spv'
-                        ? `Masukkan PIN harian untuk check-in SPV ${name ?? ''}.`
-                        : `Masukkan PIN harian untuk ${name ?? ''} sebelum mengambil foto check-in.`}
+                    Masukkan PIN 6 digit untuk outlet <span className="font-medium text-foreground">{outlet.name}</span>.
                 </p>
             </div>
             <div className="flex flex-col gap-2">
-                <Label htmlFor="pin">PIN Harian (6 Digit)</Label>
+                <Label htmlFor="pin">PIN Outlet (6 Digit)</Label>
                 <div className="relative">
                     <Input
                         id="pin"
@@ -198,56 +129,243 @@ function PinStep({ role, selectedKasir, spvName, errors }) {
                 {errors.pin && <p className="text-sm text-destructive">{errors.pin}</p>}
             </div>
             <Button type="submit" disabled={processing || data.pin.length !== 6} className="mt-1">
-                Verifikasi PIN
+                Verifikasi PIN Outlet
             </Button>
         </form>
     );
 }
 
-function FaceStep({ role, selectedKasir, spvName, errors }) {
+function FaceAttendanceStep({ staff, checkedInStaff, errors }) {
+    const [selectedId, setSelectedId] = useState(null);
     const [processing, setProcessing] = useState(false);
-    const name = role === 'spv' ? spvName : selectedKasir?.name;
+
+    const selectedStaff = staff.find((s) => s.id === selectedId) ?? null;
 
     function handleCapture(photo) {
+        if (!selectedStaff) return;
         setProcessing(true);
         router.post(
             route('pos.login.face'),
-            { photo },
-            { forceFormData: true, onFinish: () => setProcessing(false) }
+            { user_id: selectedStaff.id, photo },
+            {
+                forceFormData: true,
+                onSuccess: () => setSelectedId(null),
+                onFinish: () => setProcessing(false),
+            }
+        );
+    }
+
+    function handleBypassCheckIn() {
+        if (!selectedStaff) return;
+        setProcessing(true);
+        router.post(
+            route('pos.login.face'),
+            { user_id: selectedStaff.id },
+            {
+                onSuccess: () => setSelectedId(null),
+                onFinish: () => setProcessing(false),
+            }
+        );
+    }
+
+    function finishAttendance() {
+        setProcessing(true);
+        router.post(
+            route('pos.login.attendance-done'),
+            {},
+            { onFinish: () => setProcessing(false) }
         );
     }
 
     return (
-        <div className="flex flex-col items-center gap-5 text-center">
-            <button
+        <div className="flex flex-col gap-5">
+            <div className="flex items-center justify-between">
+                <button
+                    type="button"
+                    onClick={restart}
+                    className="text-sm text-muted-foreground hover:text-foreground"
+                >
+                    &larr; Ganti Outlet
+                </button>
+                <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+                    Hadir shift ini: {checkedInStaff.length} orang
+                </span>
+            </div>
+
+            <div>
+                <h2 className="text-lg font-semibold">Absensi Wajah Shift</h2>
+                <p className="text-sm text-muted-foreground">
+                    Ketuk setiap karyawan yang bertugas pada shift ini untuk mengambil foto check-in, lalu lanjut pilih Kasir.
+                </p>
+            </div>
+
+            <div className="grid auto-rows-fr grid-cols-2 gap-4 sm:grid-cols-3">
+                {staff.map((person) => {
+                    const isSelected = selectedId === person.id;
+
+                    return (
+                        <button
+                            key={person.id}
+                            type="button"
+                            disabled={processing}
+                            onClick={() => setSelectedId(isSelected ? null : person.id)}
+                            className={`flex min-h-36 flex-col items-center justify-center gap-2.5 rounded-2xl border px-3 py-5 transition active:scale-[0.98] disabled:opacity-50 ${
+                                isSelected
+                                    ? 'border-primary bg-primary/5 ring-2 ring-primary'
+                                    : person.checkedIn
+                                      ? 'border-emerald-500 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950 dark:hover:bg-emerald-900'
+                                      : 'border-border bg-card hover:bg-muted'
+                            }`}
+                        >
+                            <div className={`flex size-12 items-center justify-center rounded-full text-base font-bold ${
+                                person.checkedIn
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100'
+                                    : 'bg-muted text-muted-foreground'
+                            }`}>
+                                {person.name.charAt(0)}
+                            </div>
+                            <div className="line-clamp-2 text-balance text-center text-sm font-medium leading-snug">
+                                {person.name}
+                            </div>
+                            <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                {person.outletRoleLabel}
+                            </span>
+                            {person.checkedIn && (
+                                <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-semibold text-white">
+                                    Hadir {fmtClock(person.checkedInAt)}
+                                </span>
+                            )}
+                        </button>
+                    );
+                })}
+            </div>
+
+            {selectedStaff && (
+                <div className="flex flex-col items-center gap-3 rounded-xl border border-border bg-muted/30 p-4 text-center">
+                    <div className="text-sm font-medium">
+                        Foto Absensi untuk <span className="font-semibold">{selectedStaff.name}</span>
+                    </div>
+                    <FaceCapture
+                        key={selectedStaff.id}
+                        onCapture={handleCapture}
+                        buttonLabel={`Ambil Foto ${selectedStaff.name}`}
+                        disabled={processing}
+                    />
+                    {selectedStaff.canBypassFace && (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={processing}
+                            onClick={handleBypassCheckIn}
+                        >
+                            Lewati Kamera (Akun Uji)
+                        </Button>
+                    )}
+                </div>
+            )}
+
+            {(errors.user_id || errors.photo) && (
+                <p className="text-sm text-destructive">{errors.user_id || errors.photo}</p>
+            )}
+
+            <Button
                 type="button"
-                onClick={role === 'spv' ? restart : goBack}
-                className="self-start text-sm text-muted-foreground hover:text-foreground"
+                disabled={processing || checkedInStaff.length === 0}
+                onClick={finishAttendance}
+                className="w-full"
             >
-                &larr; {role === 'spv' ? 'Ulangi' : 'Ganti kasir'}
-            </button>
-            <h2 className="text-base font-semibold">Foto Check-In</h2>
-            <p className="text-sm text-muted-foreground">
-                {role === 'spv'
-                    ? `Ambil foto kamera tablet untuk check-in SPV ${name ?? ''}.`
-                    : `Ambil foto kamera tablet untuk mencatat kehadiran ${name ?? ''}.`}
-            </p>
-            <FaceCapture
-                onCapture={handleCapture}
-                buttonLabel={role === 'spv' ? 'Ambil Foto SPV' : 'Ambil Foto Check-In'}
-                disabled={processing}
-            />
-            {errors.photo && <p className="text-sm text-destructive">{errors.photo}</p>}
+                Lanjut Set Kasir ({checkedInStaff.length} Karyawan Hadir)
+            </Button>
         </div>
     );
 }
 
-function ChecklistStep({ errors, selectedKasir }) {
+function AssignKasirStep({ checkedInStaff, errors }) {
+    const [kasirId, setKasirId] = useState(checkedInStaff[0]?.id ?? null);
+    const [processing, setProcessing] = useState(false);
+
+    function submit() {
+        if (!kasirId) return;
+        setProcessing(true);
+        router.post(
+            route('pos.login.kasir'),
+            { kasir_id: kasirId },
+            { onFinish: () => setProcessing(false) }
+        );
+    }
+
+    return (
+        <div className="flex flex-col gap-5">
+            <button
+                type="button"
+                onClick={goBack}
+                className="self-start text-sm text-muted-foreground hover:text-foreground"
+            >
+                &larr; Tambah / Ulangi Absensi
+            </button>
+
+            <div>
+                <h2 className="text-lg font-semibold">Set Kasir Shift</h2>
+                <p className="text-sm text-muted-foreground">
+                    Pilih 1 karyawan sebagai <span className="font-medium text-foreground">Kasir</span>. Karyawan lain yang sudah absensi bertugas sebagai <span className="font-medium text-foreground">Barista</span>.
+                </p>
+            </div>
+
+            <div className="grid auto-rows-fr grid-cols-2 gap-4 sm:grid-cols-3">
+                {checkedInStaff.map((person) => {
+                    const isKasir = kasirId === person.id;
+
+                    return (
+                        <button
+                            key={person.id}
+                            type="button"
+                            disabled={processing}
+                            onClick={() => setKasirId(person.id)}
+                            className={`flex min-h-36 flex-col items-center justify-center gap-2.5 rounded-2xl border px-3 py-5 transition active:scale-[0.98] disabled:opacity-50 ${
+                                isKasir
+                                    ? 'border-primary bg-primary/5 ring-2 ring-primary'
+                                    : 'border-border bg-card hover:bg-muted'
+                            }`}
+                        >
+                            <div className={`flex size-12 items-center justify-center rounded-full text-base font-bold ${
+                                isKasir
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'bg-muted text-muted-foreground'
+                            }`}>
+                                {person.name.charAt(0)}
+                            </div>
+                            <div className="line-clamp-2 text-balance text-center text-sm font-medium leading-snug">
+                                {person.name}
+                            </div>
+                            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                isKasir
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
+                            }`}>
+                                {isKasir ? 'Kasir' : 'Barista'}
+                            </span>
+                        </button>
+                    );
+                })}
+            </div>
+
+            {errors.kasir_id && <p className="text-sm text-destructive">{errors.kasir_id}</p>}
+
+            <Button type="button" disabled={processing || !kasirId} onClick={submit} className="w-full">
+                Masuk sebagai Kasir
+            </Button>
+        </div>
+    );
+}
+
+function ChecklistStep({ errors, selectedKasir, baristas = [], checklistItems = [] }) {
+    const { props } = usePage();
     const [checked, setChecked] = useState({});
     const [processing, setProcessing] = useState(false);
     const [showMotivation, setShowMotivation] = useState(false);
 
-    const allDone = CHECKLIST_ITEMS.every((it) => checked[it.id]);
+    const allDone = checklistItems.every((it) => checked[it.id]);
 
     function toggle(id) {
         setChecked((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -279,37 +397,77 @@ function ChecklistStep({ errors, selectedKasir }) {
                     </div>
                 </div>
             )}
+
+            <div className="flex items-start gap-2.5 rounded-lg border border-emerald-500/40 bg-emerald-50 px-3 py-2.5 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-100">
+                <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                <div className="text-xs leading-relaxed">
+                    <div className="font-semibold">
+                        {props.flash?.success ?? `Login berhasil sebagai Kasir (${selectedKasir?.name ?? ''}).`}
+                    </div>
+                    {baristas.length > 0 && (
+                        <div className="text-emerald-800/80 dark:text-emerald-200/80">
+                            Barista: {baristas.map((b) => b.name).join(', ')}
+                        </div>
+                    )}
+                </div>
+            </div>
+
             <div>
                 <h2 className="text-base font-semibold">Checklist Sebelum Buka Booth</h2>
                 <p className="text-sm text-muted-foreground">
                     Selesaikan semua item, lalu ketuk &quot;Semua Siap&quot;.
                 </p>
             </div>
-            <div className="flex flex-col gap-2">
-                {CHECKLIST_ITEMS.map((it) => (
-                    <label
-                        key={it.id}
-                        className={`flex items-center gap-3 rounded-lg border px-3 py-3 ${
-                            checked[it.id] ? 'border-success bg-success/10' : 'border-border bg-card'
-                        }`}
-                    >
-                        <Checkbox
-                            checked={!!checked[it.id]}
-                            onCheckedChange={() => toggle(it.id)}
-                        />
-                        <span className="text-sm font-medium">{it.label}</span>
-                    </label>
-                ))}
-            </div>
+            {checklistItems.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-sm text-muted-foreground">
+                    Belum ada item checklist aktif. Ketuk &quot;Semua Siap&quot; untuk melanjutkan.
+                </div>
+            ) : (
+                <div className="flex flex-col gap-2">
+                    {checklistItems.map((it) => (
+                        <label
+                            key={it.id}
+                            className={`flex items-center gap-3 rounded-lg border px-3 py-3 ${
+                                checked[it.id] ? 'border-success bg-success/10' : 'border-border bg-card'
+                            }`}
+                        >
+                            <Checkbox
+                                checked={!!checked[it.id]}
+                                onCheckedChange={() => toggle(it.id)}
+                            />
+                            <span className="text-sm font-medium">{it.label}</span>
+                        </label>
+                    ))}
+                </div>
+            )}
             {errors.items && <p className="text-sm text-destructive">{errors.items}</p>}
             <Button disabled={!allDone || processing || showMotivation} onClick={confirmAllReady}>
                 Semua Siap
             </Button>
+            <button
+                type="button"
+                onClick={() => router.post(route('pos.logout'))}
+                className="inline-flex items-center justify-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+            >
+                <LogOutIcon className="size-3.5" />
+                Keluar
+            </button>
         </div>
     );
 }
 
-export default function Login({ outlet, kasirs, step, role, selectedKasir, spvName, errors }) {
+export default function Login({
+    outlet,
+    staff = [],
+    checkedInStaff = [],
+    step,
+    selectedKasir,
+    baristas = [],
+    checklistItems = [],
+    errors,
+}) {
+    const wideCard = step === 'face' || step === 'assign';
+
     return (
         <div className="flex min-h-screen bg-background">
             <div className="hidden w-96 flex-col justify-between bg-surface-dark p-10 text-white lg:flex">
@@ -328,32 +486,34 @@ export default function Login({ outlet, kasirs, step, role, selectedKasir, spvNa
                 </div>
             </div>
             <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8">
-                <Card className={step === 'select' ? 'w-full max-w-2xl py-10' : 'w-full max-w-md p-2'}>
+                <Card className={wideCard ? 'w-full max-w-2xl py-8' : 'w-full max-w-md p-2'}>
                     <CardHeader className="sr-only">
                         <CardTitle>Login POS</CardTitle>
                         <CardDescription>Login kasir Kopi Booth</CardDescription>
                     </CardHeader>
-                    <CardContent className={step === 'select' ? 'px-6 sm:px-10' : undefined}>
+                    <CardContent className={wideCard ? 'px-6 sm:px-10' : undefined}>
                         {step === 'credential' && <CredentialStep errors={errors} />}
-                        {step === 'select' && <SelectKasirStep kasirs={kasirs} />}
-                        {step === 'pin' && (
-                            <PinStep
-                                role={role}
-                                selectedKasir={selectedKasir}
-                                spvName={spvName}
+                        {step === 'pin' && <OutletPinStep outlet={outlet} errors={errors} />}
+                        {step === 'face' && (
+                            <FaceAttendanceStep
+                                staff={staff}
+                                checkedInStaff={checkedInStaff}
                                 errors={errors}
                             />
                         )}
-                        {step === 'face' && (
-                            <FaceStep
-                                role={role}
-                                selectedKasir={selectedKasir}
-                                spvName={spvName}
+                        {step === 'assign' && (
+                            <AssignKasirStep
+                                checkedInStaff={checkedInStaff}
                                 errors={errors}
                             />
                         )}
                         {step === 'checklist' && (
-                            <ChecklistStep errors={errors} selectedKasir={selectedKasir} />
+                            <ChecklistStep
+                                errors={errors}
+                                selectedKasir={selectedKasir}
+                                baristas={baristas}
+                                checklistItems={checklistItems}
+                            />
                         )}
                     </CardContent>
                 </Card>

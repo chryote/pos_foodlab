@@ -62,7 +62,7 @@ class PantauScm extends Page
         };
 
         return [
-            $row('PO menunggu persetujuan SPV Regional', PurchaseOrder::where('status', 'menunggu_approval_spv'), 'created_at', 1),
+            $row('PO menunggu persetujuan Admin', PurchaseOrder::where('status', 'menunggu_approval_spv'), 'created_at', 1),
             $row('PO disetujui, belum diproduksi', PurchaseOrder::where('status', 'disetujui_spv'), 'approved_at', 1),
             $row('Sedang diproduksi', ProductionBatch::where('status', 'diproses'), 'started_at', 2),
             $row('Menunggu / sedang dikemas', PackingOrder::whereIn('status', ['menunggu', 'dikemas']), 'created_at', 1),

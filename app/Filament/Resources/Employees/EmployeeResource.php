@@ -44,7 +44,7 @@ class EmployeeResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->with(['user', 'company', 'todayPin']);
+        return parent::getEloquentQuery()->with(['user', 'company']);
     }
 
     public static function getGlobalSearchEloquentQuery(): Builder

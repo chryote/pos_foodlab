@@ -5,7 +5,6 @@ namespace App\Filament\Resources\Users\Schemas;
 use App\Models\Company;
 use App\Models\Outlet;
 use App\Services\Sdm\UserAdministrationService as Svc;
-use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -67,7 +66,7 @@ class UserForm
                 ]),
 
             Section::make('Peran di aplikasi kasir (outlet)')
-                ->description('Kasir bekerja di outlet tertentu. SPV Regional yang juga approve di panel butuh peran panel "SPV Regional" di PT Penjualan di atas.')
+                ->description('Menentukan outlet tempat kasir bekerja di aplikasi POS.')
                 ->collapsible()
                 ->schema([
                     Repeater::make('outlet_roles')

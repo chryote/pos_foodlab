@@ -2,8 +2,6 @@
 
 namespace App\Http\Middleware;
 
-use App\Models\Outlet;
-use App\Services\Pos\SpvPanelData;
 use App\Support\Changelog;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -49,12 +47,9 @@ class HandleInertiaRequests extends Middleware
                 'warning' => fn () => $request->session()->get('warning'),
             ],
             'spv' => [
-                'active' => fn () => (bool) $request->session()->get('spv_session.active'),
-                'pendingFace' => fn () => $request->session()->has('spv_session.user_id')
-                    && ! $request->session()->get('spv_session.active'),
-                'panel' => fn () => $request->session()->get('spv_session.active')
-                    ? app(SpvPanelData::class)->build(Outlet::resolveForPos($request))
-                    : null,
+                'active' => false,
+                'pendingFace' => false,
+                'panel' => null,
             ],
             // Dipakai Sidebar back-office (Staff/SDM/KEU/DSH) — di-share global
             // supaya tidak perlu diulang di tiap controller. Kosong (bukan

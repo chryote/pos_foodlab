@@ -18,6 +18,7 @@ class ReviewBypassTest extends TestCase
     use RefreshDatabase;
 
     private Outlet $outlet;
+
     private string $token = 'tok-bypass';
 
     protected function setUp(): void
@@ -42,8 +43,12 @@ class ReviewBypassTest extends TestCase
 
     private function pick(User $kasir)
     {
-        return $this->withSession(['pos_login.role' => 'kasir', 'pos_login.credential_verified_at' => now()->toIso8601String()])
-            ->post('/pos/login/kasir?device_token='.$this->token, ['kasir_id' => $kasir->id]);
+        return $this->withSession([
+            'pos_outlet_id' => $this->outlet->id,
+            'pos_login.role' => 'kasir',
+            'pos_login.credential_verified_at' => now()->toIso8601String(),
+            'pos_login.pin_verified_at' => now()->toIso8601String(),
+        ])->post('/pos/login/face?device_token='.$this->token, ['user_id' => $kasir->id]);
     }
 
     public function test_listed_test_account_skips_the_face_step_when_flag_is_on(): void
@@ -51,9 +56,9 @@ class ReviewBypassTest extends TestCase
         config(['review.demo_face_bypass' => true]);
         $kasir = $this->kasir('w2.kasir41');
 
-        $this->pick($kasir)->assertRedirect(route('pos.login'));
+        $this->pick($kasir)->assertRedirect(route('pos.login'))->assertSessionHasNoErrors();
 
-        $this->assertNotNull(session('pos_login.face_verified_at'));
+        $this->assertArrayHasKey($kasir->id, session('pos_login.checked_in_staff'));
         $this->assertDatabaseCount('attendance_logs', 0);       // tidak mencatat absensi palsu
     }
 
@@ -61,18 +66,18 @@ class ReviewBypassTest extends TestCase
     {
         config(['review.demo_face_bypass' => true]);
 
-        $this->pick($this->kasir('kasir.biasa'));
+        $this->pick($this->kasir('kasir.biasa'))->assertSessionHasErrors('photo');
 
-        $this->assertNull(session('pos_login.face_verified_at'));
+        $this->assertNull(session('pos_login.checked_in_staff'));
     }
 
     public function test_listed_test_account_is_not_bypassed_when_flag_is_off(): void
     {
         config(['review.demo_face_bypass' => false]);
 
-        $this->pick($this->kasir('w2.kasir41'));
+        $this->pick($this->kasir('w2.kasir41'))->assertSessionHasErrors('photo');
 
-        $this->assertNull(session('pos_login.face_verified_at'));
+        $this->assertNull(session('pos_login.checked_in_staff'));
         $this->assertFalse(ReviewBypass::allows(User::where('username', 'w2.kasir41')->first()));
     }
 
@@ -101,7 +106,7 @@ class ReviewBypassTest extends TestCase
         $this->assertSame(0, DB::table('user_outlet_roles')->where('user_id', $legacy->id)->count());
 
         // Penempatan per wilayah: tes.spv hanya di 3 outlet Wilayah 2 (Depok), bukan di outlet lain.
-        $region2 = \App\Models\Outlet::whereIn('name', ['Caturtunggal', 'Condongcatur', 'Maguwoharjo'])->pluck('id')->sort()->values()->all();
+        $region2 = Outlet::whereIn('name', ['Caturtunggal', 'Condongcatur', 'Maguwoharjo'])->pluck('id')->sort()->values()->all();
         $this->assertCount(3, $region2);
         $this->assertSame($region2, DB::table('user_outlet_roles')->where('user_id', $spv->id)->where('role', 'spv_regional')->pluck('outlet_id')->sort()->values()->all());
 

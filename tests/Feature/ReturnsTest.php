@@ -392,7 +392,8 @@ class ReturnsTest extends TestCase
         $r = $this->approvedDamaged();
         $items = $r->items->map(fn ($i) => ['id' => $i->id, 'qty_diakui' => (float) $i->qty])->all();
 
-        $this->actingAs($this->regional);
+        $holding = Company::create(['name' => 'PT Holding', 'code' => 'HOLDING', 'type' => 'holding']);
+        $this->actingAs($this->companyUser('admin_pusat', $holding));
         Livewire::test(ListReturnRequests::class)->assertTableActionHidden('decide', $r);
 
         $this->actingAs($this->spvProduksi);

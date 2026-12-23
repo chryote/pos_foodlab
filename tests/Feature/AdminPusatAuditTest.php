@@ -283,8 +283,6 @@ class AdminPusatAuditTest extends TestCase
         $this->assertTrue(LaporanRegion::canAccess());
 
         $this->actingAs($this->spvA);
-        $this->assertTrue(LaporanRegion::canAccess());
-        Livewire::test(LaporanRegion::class)->set('wilayah', (string) $this->spvB->id)   // diabaikan: SPV hanya wilayahnya
-            ->assertSee('Kotabaru')->assertDontSee('Caturtunggal');
+        $this->assertFalse(LaporanRegion::canAccess());
     }
 }
