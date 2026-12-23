@@ -694,14 +694,16 @@ function OtherKasirAttendanceDialog({
     function submitCheckIn(photo) {
         if (!selectedAdd) return;
         setProcessing(true);
+        const payload = { kasir_id: Number(selectedAddId) };
+        if (photo) payload.photo = photo;
         router.post(
             route('pos.attendance.store'),
-            { kasir_id: Number(selectedAddId), photo },
+            payload,
             {
-                forceFormData: true,
+                forceFormData: Boolean(photo),
                 onSuccess: () => {
                     setSelectedAddId('');
-                    toast.success(`Presensi ${selectedAdd.name} berhasil dicatat sebagai Barista.`);
+                    toast.success(`${selectedAdd.name} berhasil ditambahkan sebagai Barista.`);
                 },
                 onFinish: () => setProcessing(false),
             }
@@ -847,22 +849,39 @@ function OtherKasirAttendanceDialog({
                                         <span className="line-clamp-2 text-sm font-medium leading-snug">
                                             {employee.name}
                                         </span>
-                                        <span className="text-[11px] text-muted-foreground">Belum hadir</span>
+                                        <span className="text-[11px] text-muted-foreground">
+                                            {employee.checkedIn
+                                                ? `Hadir ${fmtClock(employee.checkedInAt)}`
+                                                : 'Belum hadir'}
+                                        </span>
                                     </button>
                                 );
                             })}
                         </div>
                         {selectedAdd && (
                             <div className="flex flex-col items-center gap-2 rounded-xl border border-border bg-muted/30 p-3 text-center">
-                                <p className="text-xs text-muted-foreground">
-                                    Ambil foto kamera untuk mencatat presensi masuk <span className="font-medium text-foreground">{selectedAdd.name}</span>.
-                                </p>
-                                <FaceCapture
-                                    key={`checkin-${selectedAdd.id}`}
-                                    onCapture={submitCheckIn}
-                                    buttonLabel="Ambil Foto Presensi"
-                                    disabled={processing}
-                                />
+                                {selectedAdd.checkedIn ? (
+                                    <>
+                                        <p className="text-xs text-muted-foreground">
+                                            {selectedAdd.name} sudah presensi masuk pukul {fmtClock(selectedAdd.checkedInAt)}.
+                                        </p>
+                                        <Button type="button" disabled={processing} onClick={() => submitCheckIn()}>
+                                            Tambahkan sebagai Barista
+                                        </Button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <p className="text-xs text-muted-foreground">
+                                            Ambil foto kamera untuk mencatat presensi masuk <span className="font-medium text-foreground">{selectedAdd.name}</span>.
+                                        </p>
+                                        <FaceCapture
+                                            key={`checkin-${selectedAdd.id}`}
+                                            onCapture={submitCheckIn}
+                                            buttonLabel="Ambil Foto Presensi"
+                                            disabled={processing}
+                                        />
+                                    </>
+                                )}
                             </div>
                         )}
                     </div>

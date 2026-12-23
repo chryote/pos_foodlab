@@ -117,16 +117,26 @@ class ShiftService
                     $existing->update(['attendance_log_id' => $log->id]);
                 }
 
+                if ($log && $log->shift_id === null) {
+                    $log->update(['shift_id' => $shift->id]);
+                }
+
                 return $existing;
             }
 
-            return ShiftStaff::create([
+            $staff = ShiftStaff::create([
                 'shift_id' => $shift->id,
                 'user_id' => $user->id,
                 'role' => $role,
                 'attendance_log_id' => $log?->id,
                 'assigned_at' => now(),
             ]);
+
+            if ($log && $log->shift_id === null) {
+                $log->update(['shift_id' => $shift->id]);
+            }
+
+            return $staff;
         });
     }
 

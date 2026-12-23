@@ -212,14 +212,58 @@ class AuthController extends Controller
 
         $session->put('pos_login.pin_verified_at', now()->toIso8601String());
 
+        $resumeShiftId = $session->get('pos_resume_shift_id');
+        $resumeShift = $resumeShiftId
+            ? Shift::query()
+                ->with('staff.attendanceLog')
+                ->whereKey($resumeShiftId)
+                ->where('outlet_id', $outlet->id)
+                ->where('status', 'berjalan')
+                ->first()
+            : null;
+
+        if ($resumeShiftId && ! $resumeShift) {
+            $session->forget('pos_resume_shift_id');
+        }
+
+        if ($resumeShift) {
+            $checkedInMap = $resumeShift->staff
+                ->filter(fn ($row) => $row->attendanceLog?->checked_out_at === null)
+                ->mapWithKeys(fn ($row) => [
+                    $row->user_id => [
+                        'attendance_log_id' => $row->attendance_log_id,
+                        'checked_in_at' => $row->attendanceLog?->verified_at?->toIso8601String()
+                            ?? $row->assigned_at?->toIso8601String()
+                            ?? $resumeShift->opened_at?->toIso8601String(),
+                    ],
+                ])
+                ->all();
+
+            if ($checkedInMap === [] && $resumeShift->staff->isEmpty()) {
+                $checkedInMap[$resumeShift->kasir_id] = [
+                    'attendance_log_id' => null,
+                    'checked_in_at' => $resumeShift->opened_at?->toIso8601String(),
+                ];
+            }
+
+            if ($checkedInMap !== []) {
+                $session->put('pos_login.checked_in_staff', $checkedInMap);
+                $session->put('pos_login.face_verified_at', now()->toIso8601String());
+            }
+        }
+
         return redirect()->route('pos.login');
     }
 
     /**
      * Step 3: Absensi wajah (foto kamera) untuk setiap karyawan yang bertugas pada shift ini.
      */
-    public function verifyFace(Request $request, DocumentService $documents, AttendanceService $attendance)
-    {
+    public function verifyFace(
+        Request $request,
+        DocumentService $documents,
+        AttendanceService $attendance,
+        ShiftService $shiftService,
+    ) {
         $session = $request->session();
 
         if (! $session->has('pos_login.credential_verified_at') || ! $session->has('pos_login.pin_verified_at')) {
@@ -248,19 +292,53 @@ class AuthController extends Controller
             return back()->withErrors(['photo' => 'Foto absensi wajah wajib diambil terlebih dahulu.']);
         }
 
+        $resumeShiftId = $session->get('pos_resume_shift_id');
+        $resumeShift = $resumeShiftId
+            ? Shift::query()
+                ->whereKey($resumeShiftId)
+                ->where('outlet_id', $outlet->id)
+                ->where('status', 'berjalan')
+                ->first()
+            : null;
+
+        if ($resumeShiftId && ! $resumeShift) {
+            $session->forget('pos_resume_shift_id');
+        }
+
         $checkedInMap = $session->get('pos_login.checked_in_staff', []);
         $logId = $checkedInMap[$staff->id]['attendance_log_id'] ?? null;
         $checkedInAt = $checkedInMap[$staff->id]['checked_in_at'] ?? now()->toIso8601String();
+        $reusedExistingLog = false;
 
         if ($request->hasFile('photo')) {
-            $log = $attendance->recordPhotoCheckIn($staff, $outlet, $request->file('photo'), $documents);
+            $log = $attendance->recordPhotoCheckIn($staff, $outlet, $request->file('photo'), $documents, $resumeShift);
 
             if (! $log) {
-                $existingOpen = $attendance->openLog($staff, $outlet);
+                $existingOpen = $attendance->openLog($staff, $outlet, $resumeShift);
+                $activeShiftId = $existingOpen?->shift_id ?? $resumeShift?->id;
+                $activeShift = $activeShiftId
+                    ? Shift::query()
+                        ->whereKey($activeShiftId)
+                        ->where('outlet_id', $outlet->id)
+                        ->where('status', 'berjalan')
+                        ->first()
+                    : null;
 
-                if ($existingOpen && $existingOpen->shift_id === null) {
+                if ($existingOpen && $activeShift) {
+                    $resumeShiftId = $session->get('pos_resume_shift_id');
+                    if ($resumeShiftId && (int) $resumeShiftId !== $activeShift->id) {
+                        return back()->withErrors(['user_id' => "{$staff->name} sudah tercatat pada shift aktif lain."]);
+                    }
+
+                    $shiftService->attachStaffToShift($activeShift, $staff, $existingOpen, 'barista');
+                    $session->put('pos_resume_shift_id', $activeShift->id);
                     $logId = $existingOpen->id;
                     $checkedInAt = $existingOpen->verified_at->toIso8601String();
+                    $reusedExistingLog = true;
+                } elseif ($existingOpen && $existingOpen->shift_id === null) {
+                    $logId = $existingOpen->id;
+                    $checkedInAt = $existingOpen->verified_at->toIso8601String();
+                    $reusedExistingLog = true;
                 } elseif (! isset($checkedInMap[$staff->id]) && $existingOpen) {
                     return back()->withErrors(['user_id' => "{$staff->name} masih memiliki absensi aktif yang belum check-out."]);
                 } else {
@@ -279,7 +357,11 @@ class AuthController extends Controller
         ];
         $session->put('pos_login.checked_in_staff', $checkedInMap);
 
-        return redirect()->route('pos.login')->with('success', "Absensi {$staff->name} berhasil dicatat.");
+        $message = $reusedExistingLog
+            ? "Presensi aktif {$staff->name} digunakan kembali."
+            : "Absensi {$staff->name} berhasil dicatat.";
+
+        return redirect()->route('pos.login')->with('success', $message);
     }
 
     /**
@@ -375,6 +457,7 @@ class AuthController extends Controller
         }
 
         $request->session()->forget('pos_outlet_id');
+        $request->session()->forget('pos_resume_shift_id');
         $this->resetLoginProgress($request->session());
 
         return redirect()->route('pos.login');
@@ -395,10 +478,9 @@ class AuthController extends Controller
 
         $data = $request->validate([
             'kasir_id' => ['required', 'integer', 'exists:users,id'],
-            'photo' => ['required', 'image', 'max:5120'],
+            'photo' => ['nullable', 'image', 'max:5120'],
         ], [
             'kasir_id.required' => 'Pilih karyawan yang akan dicatat presensinya.',
-            'photo.required' => 'Foto absensi wajib diambil terlebih dahulu.',
             'photo.image' => 'Foto absensi harus berupa gambar.',
         ]);
 
@@ -414,10 +496,22 @@ class AuthController extends Controller
             ->where('status', 'berjalan')
             ->first();
 
-        $log = $attendance->recordPhotoCheckIn($staff, $outlet, $request->file('photo'), $documents, $shift);
+        $log = $attendance->openLog($staff, $outlet, $shift);
 
         if (! $log) {
-            return back()->withErrors(['kasir_id' => 'Karyawan ini sedang bertugas dan belum check-out.']);
+            if (! $request->hasFile('photo')) {
+                return back()->withErrors(['photo' => 'Foto absensi wajib diambil untuk karyawan yang belum presensi.']);
+            }
+
+            $log = $attendance->recordPhotoCheckIn($staff, $outlet, $request->file('photo'), $documents, $shift);
+        }
+
+        if (! $log) {
+            $log = $attendance->openLog($staff, $outlet, $shift);
+
+            if (! $log) {
+                return back()->withErrors(['kasir_id' => 'Karyawan ini sedang bertugas dan belum check-out.']);
+            }
         }
 
         if ($shift) {
@@ -434,12 +528,12 @@ class AuthController extends Controller
 
         ActivityLogger::log(
             'attendance.checkin',
-            "Mencatat presensi masuk {$staff->name} (Barista) di {$outlet->name}",
+            "Menambahkan {$staff->name} sebagai Barista di {$outlet->name}",
             $log,
             ['outlet_id' => $outlet->id, 'shift_id' => $shift?->id],
         );
 
-        return back()->with('success', "Presensi {$staff->name} berhasil dicatat sebagai Barista.");
+        return back()->with('success', "{$staff->name} berhasil ditambahkan sebagai Barista.");
     }
 
     /**
@@ -579,6 +673,42 @@ class AuthController extends Controller
             abort(403);
         }
 
+        $resumeShiftId = $session->get('pos_resume_shift_id');
+        if ($resumeShiftId) {
+            $outlet = $this->currentOutlet();
+            $shift = Shift::query()
+                ->whereKey($resumeShiftId)
+                ->where('outlet_id', $outlet->id)
+                ->where('status', 'berjalan')
+                ->first();
+
+            if (! $shift) {
+                $session->forget('pos_resume_shift_id');
+
+                return back()->withErrors(['items' => 'Shift sebelumnya sudah tidak berjalan. Silakan mulai login baru.']);
+            }
+
+            if ($shift->kasir_id !== $kasirId) {
+                try {
+                    $shiftService->switchKasir(
+                        $shift,
+                        User::findOrFail($kasirId),
+                        User::findOrFail($shift->kasir_id),
+                    );
+                } catch (RuntimeException $exception) {
+                    return back()->withErrors(['items' => $exception->getMessage()]);
+                }
+            }
+
+            $this->resetLoginProgress($session);
+            $session->forget('pos_resume_shift_id');
+
+            return redirect()->route('pos.home')->with(
+                'success',
+                "Login kembali berhasil sebagai Kasir ({$request->user()->name}). Shift tetap berjalan."
+            );
+        }
+
         $checkedInMap = $session->get('pos_login.checked_in_staff', []);
         $crew = [];
 
@@ -619,9 +749,20 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
+        $runningShift = Shift::query()
+            ->where('outlet_id', $request->session()->get('pos_outlet_id'))
+            ->where('kasir_id', Auth::id())
+            ->where('status', 'berjalan')
+            ->first();
+
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+
+        if ($runningShift) {
+            $request->session()->put('pos_outlet_id', $runningShift->outlet_id);
+            $request->session()->put('pos_resume_shift_id', $runningShift->id);
+        }
 
         return redirect()->route('pos.login');
     }
