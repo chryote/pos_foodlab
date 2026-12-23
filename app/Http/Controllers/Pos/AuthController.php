@@ -370,7 +370,7 @@ class AuthController extends Controller
             'pin' => ['required', 'string', 'digits:6'],
             'photo' => ['required', 'image', 'max:5120'],
         ], [
-            'kasir_id.required' => 'Pilih kasir yang akan presensi.',
+            'kasir_id.required' => 'Pilih kasir yang akan dicatat absensinya.',
             'pin.required' => 'PIN absensi wajib diisi.',
             'pin.digits' => 'PIN absensi harus terdiri dari 6 digit angka.',
             'photo.required' => 'Foto check-in wajib diambil terlebih dahulu.',
@@ -393,7 +393,7 @@ class AuthController extends Controller
         }
 
         if ($attendance->hasCheckedInToday($kasir, $outlet)) {
-            return back()->withErrors(['kasir_id' => 'Kasir ini sudah presensi di outlet hari ini.']);
+            return back()->withErrors(['kasir_id' => 'Kasir ini sudah melakukan absensi di outlet hari ini.']);
         }
 
         $throttleId = 'user-'.$kasir->id;
@@ -411,12 +411,12 @@ class AuthController extends Controller
         }
 
         if (! $attendance->recordPhotoCheckIn($kasir, $outlet, $request->file('photo'), $documents)) {
-            return back()->withErrors(['kasir_id' => 'Kasir ini sudah presensi di outlet hari ini.']);
+            return back()->withErrors(['kasir_id' => 'Kasir ini sudah melakukan absensi di outlet hari ini.']);
         }
 
         $this->loginSucceeded($request, 'pos_pin', $throttleId);
 
-        return back()->with('success', "Presensi {$kasir->name} berhasil dicatat.");
+        return back()->with('success', "Absensi {$kasir->name} berhasil dicatat.");
     }
 
     public function completeChecklist(Request $request)

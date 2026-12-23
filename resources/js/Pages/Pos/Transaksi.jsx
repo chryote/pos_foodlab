@@ -638,12 +638,12 @@ function AttendanceButton({ onClick }) {
             variant="outline"
             size="icon-xs"
             className="shrink-0 sm:h-9 sm:w-auto sm:gap-1.5 sm:px-2"
-            aria-label="Presensi karyawan lain"
-            title="Presensi karyawan lain"
+            aria-label="Absensi karyawan lain"
+            title="Absensi karyawan lain"
             onClick={onClick}
         >
             <UserRoundPlusIcon className="size-4" />
-            <span className="hidden sm:inline">Presensi</span>
+            <span className="hidden sm:inline">Absensi</span>
         </Button>
     );
 }
@@ -672,7 +672,7 @@ function OtherKasirAttendanceDialog({ open, onOpenChange, kasirs }) {
                 forceFormData: true,
                 onSuccess: () => {
                     onOpenChange(false);
-                    toast.success(`Presensi ${selectedKasir?.name ?? 'kasir'} berhasil dicatat.`);
+                    toast.success(`Absensi ${selectedKasir?.name ?? 'kasir'} berhasil dicatat.`);
                 },
                 onFinish: () => setProcessing(false),
             }
@@ -683,27 +683,54 @@ function OtherKasirAttendanceDialog({ open, onOpenChange, kasirs }) {
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Presensi Karyawan Lain</DialogTitle>
+                    <DialogTitle>Absensi Karyawan Lain</DialogTitle>
                     <DialogDescription>
                         Pilih kasir di outlet ini, masukkan PIN harian, lalu ambil foto check-in untuk ditinjau admin.
                     </DialogDescription>
                 </DialogHeader>
                 <div className="flex flex-col gap-2">
-                    <Label htmlFor="attendance-kasir">Pilih Kasir</Label>
-                    <select
-                        id="attendance-kasir"
-                        value={kasirId}
-                        onChange={(event) => setKasirId(event.target.value)}
-                        disabled={processing || kasirs.length === 0}
-                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    >
-                        <option value="">Pilih karyawan</option>
-                        {kasirs.map((employee) => (
-                            <option key={employee.id} value={employee.id} disabled={employee.checkedIn}>
-                                {employee.name}{employee.checkedIn ? ' — Sudah presensi' : ''}
-                            </option>
-                        ))}
-                    </select>
+                    <div className="text-sm font-medium">Pilih Kasir</div>
+                    {kasirs.length > 0 && (
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                            {kasirs.map((employee) => {
+                                const isSelected = String(employee.id) === kasirId;
+
+                                return (
+                                    <button
+                                        key={employee.id}
+                                        type="button"
+                                        disabled={processing || employee.checkedIn}
+                                        aria-pressed={isSelected}
+                                        onClick={() => {
+                                            setKasirId(String(employee.id));
+                                            setPin('');
+                                        }}
+                                        className={`flex min-h-32 flex-col items-center justify-center gap-3 rounded-xl border px-3 py-4 text-center transition disabled:cursor-not-allowed disabled:opacity-60 ${
+                                            isSelected
+                                                ? 'border-primary bg-primary/5 ring-1 ring-primary'
+                                                : employee.checkedIn
+                                                  ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950'
+                                                  : 'border-border bg-card hover:bg-muted'
+                                        }`}
+                                    >
+                                        <span className={`flex size-11 items-center justify-center rounded-full text-base font-bold ${
+                                            employee.checkedIn
+                                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-100'
+                                                : 'bg-muted text-muted-foreground'
+                                        }`}>
+                                            {employee.name.charAt(0)}
+                                        </span>
+                                        <span className="line-clamp-2 text-sm font-medium leading-snug">{employee.name}</span>
+                                        {employee.checkedIn && (
+                                            <span className="rounded-full bg-emerald-600 px-2 py-1 text-xs font-semibold text-white">
+                                                Sudah absensi
+                                            </span>
+                                        )}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    )}
                     {errors.kasir_id && <p className="text-sm text-destructive">{errors.kasir_id}</p>}
                     {kasirs.length === 0 && (
                         <p className="text-sm text-muted-foreground">Tidak ada kasir lain yang aktif di outlet ini.</p>
@@ -730,7 +757,7 @@ function OtherKasirAttendanceDialog({ open, onOpenChange, kasirs }) {
                 {kasirId && pin.length === 6 && (
                     <FaceCapture
                         onCapture={submitAttendance}
-                        buttonLabel="Ambil Foto Presensi"
+                        buttonLabel="Ambil Foto Absensi"
                         disabled={processing}
                     />
                 )}
@@ -963,22 +990,17 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                         variant={weather === 'hujan' ? 'default' : 'outline'}
                         size="icon-xs"
                         className={`sm:h-11 sm:w-auto sm:gap-2 sm:px-3 ${weather === 'hujan' ? 'bg-sky-600 text-white hover:bg-sky-700' : ''}`}
-                        aria-label={weather === 'hujan' ? 'Cuaca hujan' : 'Cuaca normal'}
-                        title={weather === 'hujan' ? 'Hujan' : 'Normal'}
+                        aria-label={weather === 'hujan' ? 'Cuaca hujan' : 'Cuaca cerah'}
+                        title="Cuaca"
                         data-sorot="tombol-cuaca"
                         onClick={() => router.visit(route('pos.cuaca'))}
                     >
                         {weather === 'hujan' ? (
-                            <>
-                                <CloudRainIcon className="size-4 sm:hidden" />
-                                <span className="hidden sm:inline">Hujan</span>
-                            </>
+                            <CloudRainIcon className="size-4 sm:hidden" />
                         ) : (
-                            <>
-                                <SunIcon className="size-4 sm:hidden" />
-                                <span className="hidden sm:inline">Normal</span>
-                            </>
+                            <SunIcon className="size-4 sm:hidden" />
                         )}
+                        <span className="hidden sm:inline">Cuaca</span>
                     </Button>
                     <Button
                         variant="outline"

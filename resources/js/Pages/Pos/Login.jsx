@@ -133,7 +133,7 @@ function SelectKasirStep({ kasirs }) {
                         <div className="line-clamp-2 text-balance text-center text-sm font-medium leading-snug">{k.name}</div>
                         {k.checkedIn && (
                             <span className="rounded-full bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white">
-                                Sudah presensi
+                                Sudah absensi
                             </span>
                         )}
                     </button>

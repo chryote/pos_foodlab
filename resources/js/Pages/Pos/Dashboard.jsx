@@ -46,6 +46,10 @@ function ShiftSummary({ info }) {
 
 const selectClass = 'h-12 w-full rounded-lg border border-input bg-transparent px-3 text-base';
 
+function RequiredMark() {
+    return <span aria-hidden="true" className="text-destructive">*</span>;
+}
+
 function defaultExpiry(shelfLifeDays) {
     const d = new Date();
     d.setDate(d.getDate() + (shelfLifeDays || 0));
@@ -56,7 +60,9 @@ function defaultExpiry(shelfLifeDays) {
 function FileField({ id, label, hint, file, onChange }) {
     return (
         <div className="flex flex-col gap-1">
-            <Label htmlFor={id}>{label}</Label>
+            <Label htmlFor={id}>
+                {label} <RequiredMark />
+            </Label>
             <Input id={id} type="file" accept="image/*" capture="environment" onChange={(e) => onChange(e.target.files[0] ?? null)} />
             {hint && !file && <p className="text-[13px] text-muted-foreground">{hint}</p>}
         </div>
@@ -130,34 +136,42 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
 
                     return (
                         <div key={idx} className="flex flex-col gap-2 rounded-xl border border-border bg-muted/30 p-3">
-                            <div className="flex items-center gap-2">
-                                <select className={selectClass} aria-label={`Bahan ${idx + 1}`} value={r.ingredient_id} onChange={(e) => pick(idx, e.target.value)}>
-                                    <option value="">Pilih bahan…</option>
-                                    {purchasable.map((i) => (
-                                        <option key={i.id} value={i.id} disabled={used.includes(String(i.id)) && String(i.id) !== r.ingredient_id}>
-                                            {i.name} ({i.unit})
-                                        </option>
-                                    ))}
-                                </select>
+                            <div className="flex items-end gap-2">
+                                <div className="flex flex-1 flex-col gap-1">
+                                    <Label htmlFor={`purchase-ingredient-${idx}`}>Bahan <RequiredMark /></Label>
+                                    <select id={`purchase-ingredient-${idx}`} className={selectClass} value={r.ingredient_id} onChange={(e) => pick(idx, e.target.value)}>
+                                        <option value="">Pilih bahan…</option>
+                                        {purchasable.map((i) => (
+                                            <option key={i.id} value={i.id} disabled={used.includes(String(i.id)) && String(i.id) !== r.ingredient_id}>
+                                                {i.name} ({i.unit})
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
                                 {rows.length > 1 && (
                                     <Button type="button" variant="outline" size="icon" aria-label={`Hapus baris ${idx + 1}`} onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}>
                                         <XIcon className="size-5" />
                                     </Button>
                                 )}
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <Input
-                                    className="w-40"
-                                    inputMode="decimal"
-                                    aria-label={`Jumlah bahan ${idx + 1}`}
-                                    placeholder={ing ? `Jumlah (${ing.unit})` : 'Jumlah'}
-                                    value={r.qty}
-                                    onChange={(e) => setRow(idx, { qty: e.target.value.replace(/[^0-9.]/g, '') })}
-                                />
+                            <div className="flex flex-wrap items-end gap-2">
+                                <div className="flex flex-col gap-1">
+                                    <Label htmlFor={`purchase-qty-${idx}`}>Jumlah <RequiredMark /></Label>
+                                    <Input
+                                        id={`purchase-qty-${idx}`}
+                                        className="w-40"
+                                        inputMode="decimal"
+                                        placeholder={ing ? `Jumlah (${ing.unit})` : 'Jumlah'}
+                                        value={r.qty}
+                                        onChange={(e) => setRow(idx, { qty: e.target.value.replace(/[^0-9.]/g, '') })}
+                                    />
+                                </div>
                                 {ing?.trackExpiry && (
-                                    <div className="flex items-center gap-2">
-                                        <span className="text-[13px] text-muted-foreground">Kedaluwarsa</span>
-                                        <Input type="date" className="w-44" aria-label={`Kedaluwarsa ${ing.name}`} value={r.expiry_date} onChange={(e) => setRow(idx, { expiry_date: e.target.value })} />
+                                    <div className="flex flex-col gap-1">
+                                        <Label htmlFor={`purchase-expiry-${idx}`}>
+                                            Kedaluwarsa <RequiredMark />
+                                        </Label>
+                                        <Input id={`purchase-expiry-${idx}`} type="date" className="w-44" aria-label={`Kedaluwarsa ${ing.name}`} value={r.expiry_date} onChange={(e) => setRow(idx, { expiry_date: e.target.value })} />
                                     </div>
                                 )}
                             </div>
@@ -173,7 +187,7 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
             </div>
 
             <div className="flex flex-col gap-1">
-                <Label htmlFor="nominal-beli">Total nota (Rp)</Label>
+                <Label htmlFor="nominal-beli">Total nota (Rp) <RequiredMark /></Label>
                 <Input id="nominal-beli" inputMode="numeric" value={nominal} onChange={(e) => setNominal(e.target.value.replace(/\D/g, ''))} />
             </div>
             <div className="flex flex-col gap-1">
@@ -181,8 +195,8 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
                 <Input id="note-beli" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Toko / alasan membeli" />
             </div>
             <div key={fileKey} className="grid gap-3 sm:grid-cols-2">
-                <FileField id="photo-nota" label="Foto nota (wajib)" file={notaFile} onChange={setNotaFile} hint="Pastikan nominal dan nama toko terbaca." />
-                <FileField id="photo-goods" label="Foto barang (wajib)" file={goodsFile} onChange={setGoodsFile} hint="Satu foto yang menunjukkan barang yang dibeli." />
+                <FileField id="photo-nota" label="Foto nota" file={notaFile} onChange={setNotaFile} hint="Pastikan nominal dan nama toko terbaca." />
+                <FileField id="photo-goods" label="Foto barang" file={goodsFile} onChange={setGoodsFile} hint="Satu foto yang menunjukkan barang yang dibeli." />
             </div>
 
             {messages.map(([k, v]) => (
@@ -217,7 +231,7 @@ function OtherExpenseForm({ expenseRules, hasOpenShift, errors }) {
         <form onSubmit={submit} className="flex flex-col gap-4">
             <p className="text-[13px] text-muted-foreground">Gas, kebersihan, transport, dan keperluan lain yang tidak menambah stok bahan.</p>
             <div className="flex flex-col gap-1">
-                <Label htmlFor="category">Kategori</Label>
+                <Label htmlFor="category">Kategori <RequiredMark /></Label>
                 <select id="category" value={data.category} onChange={(e) => setData('category', e.target.value)} className={selectClass}>
                     <option value="">Pilih kategori…</option>
                     {expenseRules.categories.map((c) => (
@@ -228,7 +242,7 @@ function OtherExpenseForm({ expenseRules, hasOpenShift, errors }) {
                 </select>
             </div>
             <div className="flex flex-col gap-1">
-                <Label htmlFor="nominal">Nominal (Rp)</Label>
+                <Label htmlFor="nominal">Nominal (Rp) <RequiredMark /></Label>
                 <Input id="nominal" inputMode="numeric" value={data.nominal} onChange={(e) => setData('nominal', e.target.value.replace(/\D/g, ''))} />
             </div>
             <div className="flex flex-col gap-1">
@@ -236,7 +250,7 @@ function OtherExpenseForm({ expenseRules, hasOpenShift, errors }) {
                 <Input id="note" value={data.note} onChange={(e) => setData('note', e.target.value)} />
             </div>
             <div key={fileKey}>
-                <FileField id="photo" label="Foto bukti nota (wajib)" file={data.photo} onChange={(f) => setData('photo', f)} />
+                <FileField id="photo" label="Foto bukti nota" file={data.photo} onChange={(f) => setData('photo', f)} />
             </div>
             {['category', 'nominal', 'photo'].map((k) => errors[k] && <p key={k} className="text-sm text-destructive">{errors[k]}</p>)}
             <Button type="submit" size="lg" disabled={!hasOpenShift || processing || !data.nominal || !data.category || !data.photo}>
@@ -321,29 +335,35 @@ function OutletNeedForm({ outletNeeds, expenseRules, hasOpenShift, errors }) {
 
                         return (
                             <div key={idx} className="flex flex-col gap-2 rounded-xl border border-border bg-muted/30 p-3">
-                                <div className="flex items-center gap-2">
-                                    <select className={selectClass} aria-label={`Kebutuhan ${idx + 1}`} value={r.outlet_need_id} onChange={(e) => pick(idx, e.target.value)}>
-                                        <option value="">Pilih kebutuhan…</option>
-                                        {outletNeeds.map((n) => (
-                                            <option key={n.id} value={n.id} disabled={used.includes(String(n.id)) && String(n.id) !== r.outlet_need_id}>
-                                                {n.name} ({n.unit})
-                                            </option>
-                                        ))}
-                                    </select>
+                                <div className="flex items-end gap-2">
+                                    <div className="flex flex-1 flex-col gap-1">
+                                        <Label htmlFor={`outlet-need-${idx}`}>Kebutuhan <RequiredMark /></Label>
+                                        <select id={`outlet-need-${idx}`} className={selectClass} value={r.outlet_need_id} onChange={(e) => pick(idx, e.target.value)}>
+                                            <option value="">Pilih kebutuhan…</option>
+                                            {outletNeeds.map((n) => (
+                                                <option key={n.id} value={n.id} disabled={used.includes(String(n.id)) && String(n.id) !== r.outlet_need_id}>
+                                                    {n.name} ({n.unit})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
                                     {rows.length > 1 && (
                                         <Button type="button" variant="outline" size="icon" aria-label={`Hapus kebutuhan ${idx + 1}`} onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}>
                                             <XIcon className="size-5" />
                                         </Button>
                                     )}
                                 </div>
-                                <Input
-                                    className="w-40"
-                                    inputMode="decimal"
-                                    aria-label={`Jumlah kebutuhan ${idx + 1}`}
-                                    placeholder={need ? `Jumlah (${need.unit})` : 'Jumlah'}
-                                    value={r.qty}
-                                    onChange={(e) => setRow(idx, { qty: e.target.value.replace(/[^0-9.]/g, '') })}
-                                />
+                                <div className="flex flex-col gap-1">
+                                    <Label htmlFor={`outlet-need-qty-${idx}`}>Jumlah <RequiredMark /></Label>
+                                    <Input
+                                        id={`outlet-need-qty-${idx}`}
+                                        className="w-40"
+                                        inputMode="decimal"
+                                        placeholder={need ? `Jumlah (${need.unit})` : 'Jumlah'}
+                                        value={r.qty}
+                                        onChange={(e) => setRow(idx, { qty: e.target.value.replace(/[^0-9.]/g, '') })}
+                                    />
+                                </div>
                             </div>
                         );
                     })}
@@ -357,7 +377,7 @@ function OutletNeedForm({ outletNeeds, expenseRules, hasOpenShift, errors }) {
             )}
 
             <div className="flex flex-col gap-1">
-                <Label htmlFor="need-category">Kategori</Label>
+                <Label htmlFor="need-category">Kategori <RequiredMark /></Label>
                 <select id="need-category" value={category} onChange={(e) => setCategory(e.target.value)} className={selectClass}>
                     <option value="">Pilih kategori…</option>
                     {expenseRules.categories.map((c) => (
@@ -368,7 +388,7 @@ function OutletNeedForm({ outletNeeds, expenseRules, hasOpenShift, errors }) {
                 </select>
             </div>
             <div className="flex flex-col gap-1">
-                <Label htmlFor="nominal-need">Total nota (Rp)</Label>
+                <Label htmlFor="nominal-need">Total nota (Rp) <RequiredMark /></Label>
                 <Input id="nominal-need" inputMode="numeric" value={nominal} onChange={(e) => setNominal(e.target.value.replace(/\D/g, ''))} />
             </div>
             <div className="flex flex-col gap-1">
@@ -376,7 +396,7 @@ function OutletNeedForm({ outletNeeds, expenseRules, hasOpenShift, errors }) {
                 <Input id="note-need" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Toko / keperluan" />
             </div>
             <div key={fileKey}>
-                <FileField id="photo-need" label="Foto bukti nota (wajib)" file={photoFile} onChange={setPhotoFile} />
+                <FileField id="photo-need" label="Foto bukti nota" file={photoFile} onChange={setPhotoFile} />
             </div>
             {messages.map(([k, v]) => (
                 <p key={k} className="text-sm text-destructive">{v}</p>
