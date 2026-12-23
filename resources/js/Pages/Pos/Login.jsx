@@ -6,7 +6,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
-import FaceCapture from '@/Components/Pos/FaceCapture';
+import FaceCapture from '@/components/Pos/FaceCapture';
 
 function goBack() {
     router.post(route('pos.login.back'));

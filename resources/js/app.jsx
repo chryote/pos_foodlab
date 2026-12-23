@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 import { route } from 'ziggy-js';
 import { Toaster } from '@/components/ui/sonner';
-import FlashToast from '@/Components/FlashToast';
+import FlashToast from '@/components/FlashToast';
 
 window.route = route;
 

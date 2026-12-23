@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { buttonVariants } from '@/components/ui/button';
-import FaceCapture from '@/Components/Pos/FaceCapture';
+import FaceCapture from '@/components/Pos/FaceCapture';
 
 // Jeda setelah notif sukses sebelum kembali ke halaman asal, supaya terbaca.
 const REDIRECT_DELAY_MS = 1500;
