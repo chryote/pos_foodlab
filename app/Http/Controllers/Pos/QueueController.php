@@ -7,6 +7,7 @@ use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\CancellationRequest;
 use App\Models\Order;
 use App\Models\Outlet;
+use App\Models\ReceiptFormat;
 use App\Services\Pos\OrderCancellationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -24,7 +25,8 @@ class QueueController extends Controller
         $mapped = $this->todayOrders($outlet->id);
 
         return Inertia::render('Pos/Antrian', [
-            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name],
+            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'address' => $outlet->address],
+            'receiptFormat' => ReceiptFormat::forOutlet($outlet->id),
             'diproses' => $mapped->filter(fn ($o) => $o['status'] === 'diproses' && ! $o['pendingCancellation'])->values(),
             'siap' => $mapped->filter(fn ($o) => $o['status'] === 'siap' && ! $o['pendingCancellation'])->values(),
             'pendingCancel' => $mapped->filter(fn ($o) => $o['pendingCancellation'])->values(),
@@ -160,7 +162,7 @@ class QueueController extends Controller
     {
         return Order::where('outlet_id', $outletId)
             ->whereDate('created_at', today())
-            ->with(['cancellationRequest', 'items.product'])
+            ->with(['cancellationRequest', 'items.product', 'payment', 'coupon', 'kasir'])
             ->orderBy('queue_no')
             ->get()
             ->map(fn ($o) => [
@@ -176,6 +178,23 @@ class QueueController extends Controller
                 'paymentMethod' => $o->payment_method,
                 'status' => $o->status,
                 'createdAt' => $o->created_at->toIso8601String(),
+                'receipt' => [
+                    'invoiceNo' => $o->invoice_no,
+                    'queueNo' => $o->queue_no,
+                    'kasir' => $o->kasir?->name ?? '—',
+                    'createdAt' => $o->created_at->toIso8601String(),
+                    'items' => $o->items->map(fn ($item) => [
+                        'name' => $item->product->name ?? 'Produk dihapus',
+                        'qty' => $item->qty,
+                        'price' => (float) $item->price,
+                    ])->values(),
+                    'total' => (float) $o->total,
+                    'paymentMethod' => $o->payment_method,
+                    'paymentDetail' => $o->payment?->detail,
+                    'tunaiDibayar' => (float) ($o->payment?->tunai_dibayar ?? 0),
+                    'kembalian' => (float) ($o->payment?->kembalian ?? 0),
+                    'couponCode' => $o->coupon?->displayCode(),
+                ],
                 'pendingCancellation' => $o->cancellationRequest?->status === 'menunggu'
                     ? $o->cancellationRequest->id
                     : null,

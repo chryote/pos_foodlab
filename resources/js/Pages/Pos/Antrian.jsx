@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
-import { TriangleAlertIcon, TvIcon, CheckIcon, XIcon, CheckCheckIcon, ArrowLeftIcon, CircleCheckIcon, InfoIcon } from 'lucide-react';
+import { TriangleAlertIcon, TvIcon, CheckIcon, XIcon, CheckCheckIcon, ArrowLeftIcon, CircleCheckIcon, InfoIcon, EyeIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -13,6 +13,7 @@ import {
     DialogFooter,
 } from '@/components/ui/dialog';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
+import StrukPaper from '@/components/Pos/StrukPaper';
 
 function fmt(n) {
     return 'Rp' + Math.round(n).toLocaleString('id-ID');
@@ -25,7 +26,24 @@ function waitMinutes(createdAt) {
 // Batas tunggu (menit) sebelum durasi ditandai merah — angka visual saja, bukan SLA resmi.
 const WAIT_WARN_MINUTES = 10;
 
-function OrderCard({ order, children, showWait = true }) {
+function ReceiptButton({ order, onOpen }) {
+    const queueNo = '#' + String(order.queueNo).padStart(3, '0');
+
+    return (
+        <Button
+            type="button"
+            variant="outline"
+            size="icon-xs"
+            aria-label={`Lihat struk transaksi ${queueNo}`}
+            title={`Lihat struk transaksi ${queueNo}`}
+            onClick={() => onOpen(order.receipt)}
+        >
+            <EyeIcon className="size-4" />
+        </Button>
+    );
+}
+
+function OrderCard({ order, children, showWait = true, onViewReceipt }) {
     const wait = waitMinutes(order.createdAt);
 
     return (
@@ -45,9 +63,34 @@ function OrderCard({ order, children, showWait = true }) {
                         </div>
                     )}
                 </div>
+                <ReceiptButton order={order} onOpen={onViewReceipt} />
             </div>
             {children && <div className="flex gap-2 [&>*]:flex-1">{children}</div>}
         </div>
+    );
+}
+
+function ReceiptDetailsDialog({ receipt, outletName, outletAddress, receiptFormat, onClose }) {
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Detail Transaksi</DialogTitle>
+                    <DialogDescription>{receipt.invoiceNo}</DialogDescription>
+                </DialogHeader>
+                <StrukPaper
+                    receipt={receipt}
+                    outletName={outletName}
+                    outletAddress={outletAddress}
+                    format={receiptFormat}
+                />
+                <DialogFooter>
+                    <Button variant="outline" onClick={onClose}>
+                        Tutup
+                    </Button>
+                </DialogFooter>
+            </DialogContent>
+        </Dialog>
     );
 }
 
@@ -133,10 +176,11 @@ function CancelDialog({ order, onClose, onConfirm }) {
     );
 }
 
-export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat, decisions = [] }) {
+export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat, decisions = [], receiptFormat = null }) {
     const { props } = usePage();
     const [cancelTarget, setCancelTarget] = useState(null);
     const [statusConfirm, setStatusConfirm] = useState(null);
+    const [receiptTarget, setReceiptTarget] = useState(null);
 
     useEffect(() => {
         const interval = setInterval(() => {
@@ -221,7 +265,7 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                             <p className="text-sm text-muted-foreground">Tidak ada pesanan diproses.</p>
                         )}
                         {diproses.map((o) => (
-                            <OrderCard key={o.id} order={o}>
+                            <OrderCard key={o.id} order={o} onViewReceipt={setReceiptTarget}>
                                 <Button size="sm" onClick={() => setStatusConfirm({ type: 'siap', order: o })}>
                                     <CheckIcon className="size-4" />
                                     Tandai Siap
@@ -242,7 +286,7 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                             <p className="text-sm text-muted-foreground">Tidak ada pesanan siap diambil.</p>
                         )}
                         {siap.map((o) => (
-                            <OrderCard key={o.id} order={o}>
+                            <OrderCard key={o.id} order={o} onViewReceipt={setReceiptTarget}>
                                 <Button size="sm" onClick={() => setStatusConfirm({ type: 'diambil', order: o })}>
                                     <CheckCheckIcon className="size-4" />
                                     Sudah Diambil
@@ -268,7 +312,7 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                                 <p className="text-sm text-muted-foreground">Tidak ada permintaan pembatalan menunggu.</p>
                             )}
                             {pendingCancel.map((o) => (
-                                <OrderCard key={o.id} order={o} showWait={false}>
+                                <OrderCard key={o.id} order={o} showWait={false} onViewReceipt={setReceiptTarget}>
                                     <span className="max-w-48 text-right text-[13px] italic text-muted-foreground">
                                         Menunggu keputusan Admin Pusat melalui panel Admin.
                                     </span>
@@ -287,13 +331,16 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                                     <span>
                                         #{String(o.queueNo).padStart(3, '0')} &middot; {fmt(o.total)}
                                     </span>
-                                    <span
-                                        className={`font-semibold ${
-                                            o.status === 'dibatalkan' ? 'text-destructive' : 'text-success'
-                                        }`}
-                                    >
-                                        {o.status === 'dibatalkan' ? 'Dibatalkan' : 'Diambil'}
-                                    </span>
+                                    <div className="flex items-center gap-2">
+                                        <ReceiptButton order={o} onOpen={setReceiptTarget} />
+                                        <span
+                                            className={`font-semibold ${
+                                                o.status === 'dibatalkan' ? 'text-destructive' : 'text-success'
+                                            }`}
+                                        >
+                                            {o.status === 'dibatalkan' ? 'Dibatalkan' : 'Diambil'}
+                                        </span>
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -303,6 +350,16 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
 
             {statusConfirm && (
                 <StatusDialog confirm={statusConfirm} onClose={() => setStatusConfirm(null)} onConfirm={applyStatus} />
+            )}
+
+            {receiptTarget && (
+                <ReceiptDetailsDialog
+                    receipt={receiptTarget}
+                    outletName={outlet.name}
+                    outletAddress={outlet.address}
+                    receiptFormat={receiptFormat}
+                    onClose={() => setReceiptTarget(null)}
+                />
             )}
 
             {cancelTarget && (
