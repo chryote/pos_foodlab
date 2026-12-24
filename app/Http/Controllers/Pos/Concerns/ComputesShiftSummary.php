@@ -29,6 +29,13 @@ trait ComputesShiftSummary
         if ($kuponOrders->isNotEmpty()) {
             $kuponOrders->loadMissing(['items.product:id,name']);
         }
+        $kuponMenuItems = $kuponOrders
+            ->flatMap(fn (Order $order) => $order->items->map(fn ($item): array => [
+                'name' => (int) $item->qty.' '.($item->product?->name ?? 'Menu'),
+                'total' => (float) $item->price * (int) $item->qty,
+            ]))
+            ->values()
+            ->all();
         $kuponItems = $kuponOrders
             ->map(function (Order $order): array {
                 $menuSummary = $order->items
@@ -71,6 +78,7 @@ trait ComputesShiftSummary
             'kuponNominal' => $kuponNominal,
             'kuponCount' => $kuponOrders->count(),
             'kuponItems' => $kuponItems,
+            'kuponMenuItems' => $kuponMenuItems,
             'pendingCancellations' => $pendingCancellations,
             'pengeluaran' => $pengeluaran,
             'kasSistem' => $kasSistem,

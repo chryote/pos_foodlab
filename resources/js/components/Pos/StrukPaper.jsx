@@ -4,9 +4,9 @@ import { receiptLines } from '@/lib/printer';
  * Struk sebagai "kertas" di layar, memakai baris yang SAMA dengan hasil cetak (receiptLines): huruf lebar tetap,
  * 32 kolom untuk kertas 58 mm dan 48 kolom untuk 80 mm. Dipakai pratinjau saat belum ada printer.
  */
-export default function StrukPaper({ receipt, outletName, outletAddress = null, width = 58, format = null }) {
+export default function StrukPaper({ receipt, outletName, outletAddress = null, width = 58, format = null, rows: providedRows = null }) {
     const cols = width === 80 ? 48 : 32;
-    const lines = receiptLines(receipt, outletName, cols, format, outletAddress);
+    const lines = providedRows ?? receiptLines(receipt, outletName, cols, format, outletAddress);
 
     return (
         <div className="overflow-x-auto rounded-lg bg-muted/60 p-3">
@@ -36,7 +36,13 @@ export default function StrukPaper({ receipt, outletName, outletAddress = null, 
                             overflow: 'hidden',
                         }}
                     >
-                        {r.text || '\u00a0'}
+                        {r.segments
+                            ? r.segments.map((segment, index) => (
+                                <span key={index} style={{ fontWeight: segment.bold ? 700 : 400 }}>
+                                    {segment.text}
+                                </span>
+                            ))
+                            : r.text || '\u00a0'}
                     </div>
                 ))}
             </div>

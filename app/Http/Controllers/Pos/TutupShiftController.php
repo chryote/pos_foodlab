@@ -7,6 +7,7 @@ use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\CashHandover;
 use App\Models\ClosingStock;
+use App\Models\ReceiptFormat;
 use App\Models\Shift;
 use App\Services\ActivityLogger;
 use App\Services\Pos\AttendanceService;
@@ -42,7 +43,8 @@ class TutupShiftController extends Controller
         $closingStockDone = ClosingStock::where('shift_id', $shift->id)->exists();
 
         return Inertia::render('Pos/TutupShift', [
-            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name],
+            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'address' => $outlet->address],
+            'cashierName' => Auth::user()->name,
             'closingStockDone' => $closingStockDone,
             'shift' => $this->shiftSummary($shift),
             'shiftCrew' => $attendanceService->formatShiftCrew($outlet, $shift),
@@ -52,6 +54,7 @@ class TutupShiftController extends Controller
                 'kasir',
             ),
             'printerDefault' => in_array(config('pos.printer_default'), ['preview', 'bluetooth', 'usb', 'browser'], true) ? config('pos.printer_default') : 'preview',
+            'receiptFormat' => ReceiptFormat::forOutlet($outlet->id),
         ]);
     }
 

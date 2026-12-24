@@ -187,6 +187,8 @@ const {
     sampleReceipt,
     loadPrinterSettings,
     isAndroidPosShell,
+    closingReceiptLines,
+    buildClosingEscPos,
 } = await import('../../resources/js/lib/printer.js');
 
 test('pairPrinter retries transient GATT disconnect and picks the known printer TX characteristic', async () => {
@@ -577,4 +579,68 @@ test('Android WebView PosAndroidPrinter bridge defaults to bluetooth, prints via
     } finally {
         delete globalThis.window;
     }
+});
+
+test('closing receipt prints the mapped cash totals and every menu covered by coupon orders', async () => {
+    const receipt = {
+        shiftId: 7,
+        openedAt: '2026-12-22T08:03:00+07:00',
+        closedAt: '2026-12-22T21:57:00+07:00',
+        modalAwal: 100000,
+        pengeluaran: 20000,
+        tunaiSales: 212000,
+        qrisSales: 562000,
+        kasSistem: 292000,
+        kasFisik: 854000,
+        kuponNominal: 71000,
+        kuponMenuItems: [
+            { name: '2 Matcha Oat', total: 50000 },
+            { name: '1 Teh Tarik', total: 21000 },
+        ],
+        jumlahTransaksi: 51,
+        jumlahDibatalkan: 1,
+    };
+
+    const rows = closingReceiptLines(
+        receipt,
+        'Ossi Tea Babarsari',
+        'Kasir Babarsari',
+        32,
+        { footerLines: ['Jangan cetak footer ini'] },
+    );
+    const preview = rows.map((row) => row.text).join('\n');
+
+    assert.match(preview, /Modal Awal.*Rp100\.000/);
+    assert.match(preview, /Pengeluaran.*Rp20\.000/);
+    assert.match(preview, /Tunai.*Rp212\.000/);
+    assert.match(preview, /QRIS.*Rp562\.000/);
+    assert.match(preview, /Total uang.*Rp874\.000/);
+    assert.match(preview, /Total Omset.*Rp774\.000/);
+    assert.match(preview, /SALDO TUNAI.*Rp192\.000/);
+    assert.match(preview, /SALDO QRIS.*Rp562\.000/);
+    assert.match(preview, /Total Saldo.*Rp754\.000/);
+    assert.match(preview, /2 Matcha Oat.*Rp50\.000/);
+    assert.match(preview, /1 Teh Tarik.*Rp21\.000/);
+    assert.doesNotMatch(preview, /Kas Masuk|Kas Keluar|Penerimaan Kasir|Saldo Akhir|Jangan cetak footer ini/);
+    const totalUangIndex = rows.findIndex((row) => row.text.startsWith('Total uang'));
+    const totalOmsetIndex = rows.findIndex((row) => row.text.startsWith('Total Omset'));
+    const saldoTunaiIndex = rows.findIndex((row) => row.text.startsWith('SALDO TUNAI'));
+    assert.equal(totalOmsetIndex, totalUangIndex + 1);
+    assert.equal(rows[totalOmsetIndex + 1].text, '-'.repeat(32));
+    assert.equal(rows[saldoTunaiIndex + 1].text, '-'.repeat(32));
+    assert.ok(rows[saldoTunaiIndex + 2].text.startsWith('SALDO QRIS'));
+    const saldoTunaiRow = rows.find((row) => row.text.startsWith('SALDO TUNAI'));
+    assert.deepEqual(saldoTunaiRow.segments.map((segment) => segment.bold), [true, false, true]);
+
+    const printed = Buffer.from(await buildClosingEscPos(receipt, 'Ossi Tea Babarsari', 'Kasir Babarsari')).toString('latin1');
+    assert.match(printed, /2 Matcha Oat/);
+    assert.match(printed, /Total uang/);
+
+    const noCouponRows = closingReceiptLines(
+        { ...receipt, kuponNominal: 0, kuponMenuItems: [] },
+        'Ossi Tea Babarsari',
+        'Kasir Babarsari',
+        32,
+    );
+    assert.match(noCouponRows.find((row) => row.text.startsWith('Kupon')).text, /^Kupon +0$/);
 });

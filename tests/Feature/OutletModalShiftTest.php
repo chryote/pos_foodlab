@@ -7,8 +7,12 @@ use App\Filament\Resources\Outlets\Pages\EditOutlet;
 use App\Models\CashHandover;
 use App\Models\ClosingStock;
 use App\Models\Company;
+use App\Models\Expense;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Outlet;
+use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\Shift;
 use App\Models\User;
 use App\Models\UserOutletRole;
@@ -193,6 +197,92 @@ class OutletModalShiftTest extends TestCase
         $this->assertEquals(150000, (float) $shift->modal_berikutnya);
         $this->assertEquals(50000, $shift->setoranAmount());
         $this->assertEquals(150000, (float) $this->outlet->fresh()->modal_awal);
+    }
+
+    public function test_closed_shift_receipt_summary_includes_cash_totals_and_coupon_menu_items(): void
+    {
+        $this->outlet->update(['modal_awal' => 100000]);
+        $shift = Shift::create([
+            'outlet_id' => $this->outlet->id,
+            'kasir_id' => $this->kasirA->id,
+            'modal_awal' => 100000,
+            'opened_at' => now()->subHours(8),
+            'status' => 'berjalan',
+        ]);
+        $category = ProductCategory::create(['name' => 'Minuman']);
+        $matchaOat = Product::create(['category_id' => $category->id, 'name' => 'Matcha Oat', 'price' => 25000]);
+        $tehTarik = Product::create(['category_id' => $category->id, 'name' => 'Teh Tarik', 'price' => 21000]);
+
+        $couponOrder = Order::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift->id,
+            'kasir_id' => $this->kasirA->id,
+            'invoice_no' => 'INV-CLOSE-COUPON',
+            'queue_no' => 1,
+            'total' => 71000,
+            'payment_method' => 'kupon',
+            'status' => 'diambil',
+        ]);
+        OrderItem::create(['order_id' => $couponOrder->id, 'product_id' => $matchaOat->id, 'qty' => 2, 'price' => 25000]);
+        OrderItem::create(['order_id' => $couponOrder->id, 'product_id' => $tehTarik->id, 'qty' => 1, 'price' => 21000]);
+
+        foreach ([
+            ['invoice_no' => 'INV-CLOSE-CASH', 'queue_no' => 2, 'total' => 212000, 'payment_method' => 'tunai'],
+            ['invoice_no' => 'INV-CLOSE-QRIS', 'queue_no' => 3, 'total' => 562000, 'payment_method' => 'qris'],
+        ] as $orderData) {
+            Order::create([
+                'outlet_id' => $this->outlet->id,
+                'shift_id' => $shift->id,
+                'kasir_id' => $this->kasirA->id,
+                'status' => 'diambil',
+                ...$orderData,
+            ]);
+        }
+
+        Expense::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift->id,
+            'category' => 'operasional',
+            'nominal' => 20000,
+            'created_by' => $this->kasirA->id,
+            'created_at' => now(),
+        ]);
+        ClosingStock::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift->id,
+            'tanggal' => today(),
+            'has_kerugian' => false,
+            'created_at' => now(),
+        ]);
+
+        $this->actingAs($this->kasirA)
+            ->withSession(['pos_outlet_id' => $this->outlet->id])
+            ->post(route('pos.tutup-shift.store'), [
+                'kas_fisik' => 854000,
+                'modal_berikutnya' => 100000,
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->get(route('pos.tutup-shift'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('cashierName', 'Kasir A')
+                ->where('shift.status', 'ditutup')
+                ->where('shift.modalAwal', 100000)
+                ->where('shift.pengeluaran', 20000)
+                ->where('shift.tunaiSales', 212000)
+                ->where('shift.qrisSales', 562000)
+                ->where('shift.kasSistem', 292000)
+                ->where('shift.kasFisik', 854000)
+                ->where('shift.kuponNominal', 71000)
+                ->has('shift.kuponItems', 1)
+                ->where('shift.kuponItems.0.name', 'Matcha Oat ×2, Teh Tarik ×1')
+                ->where('shift.kuponItems.0.total', 71000)
+                ->has('shift.kuponMenuItems', 2)
+                ->where('shift.kuponMenuItems.0.name', '2 Matcha Oat')
+                ->where('shift.kuponMenuItems.0.total', 50000)
+                ->where('shift.kuponMenuItems.1.name', '1 Teh Tarik')
+                ->where('shift.kuponMenuItems.1.total', 21000));
     }
 
     public function test_visiting_pos_home_auto_opens_shift_when_outlet_modal_is_already_recorded(): void
