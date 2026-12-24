@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { toast } from 'sonner';
-import { ArrowLeftIcon, BanknoteIcon, CameraIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon, LogOutIcon } from 'lucide-react';
+import { ArrowLeftIcon, BanknoteIcon, CameraIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon, LogOutIcon, PrinterIcon, SettingsIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -14,9 +14,11 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { loadPrinterSettings, openCashDrawer, restoreBluetoothPrinter, restoreUsbPrinter } from '@/lib/printer';
+import { closingReceiptLines, loadPrinterSettings, openCashDrawer, printClosingReceipt, restoreBluetoothPrinter, restoreUsbPrinter } from '@/lib/printer';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 import FaceCapture from '@/components/Pos/FaceCapture';
+import PrinterSettings from '@/components/Pos/PrinterSettings';
+import StrukPaper from '@/components/Pos/StrukPaper';
 
 function fmt(n) {
     return 'Rp' + Math.round(n).toLocaleString('id-ID');
@@ -28,31 +30,33 @@ function fmtClock(iso) {
         : '';
 }
 
-export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew = [], selfAttendance = null, printerDefault = 'preview' }) {
+export default function TutupShift({ outlet, cashierName, closingStockDone, shift, shiftCrew = [], selfAttendance = null, printerDefault = 'preview', receiptFormat = null }) {
     const { props } = usePage();
     const [fisik, setFisik] = useState('');
-    const [modalBerikutnya, setModalBerikutnya] = useState(() =>
-        shift.modalAwal !== undefined && shift.modalAwal !== null ? String(Math.round(shift.modalAwal)) : ''
-    );
     const [processing, setProcessing] = useState(false);
     const [drawerBusy, setDrawerBusy] = useState(false);
     const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
     const [checkoutTarget, setCheckoutTarget] = useState(null);
     const [checkoutBusy, setCheckoutBusy] = useState(false);
+    const [printBusy, setPrintBusy] = useState(false);
+    const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
+    const [printerOpen, setPrinterOpen] = useState(false);
     const printerSettings = loadPrinterSettings(printerDefault);
 
     const crewList = shiftCrew.length > 0 ? shiftCrew : (selfAttendance ? [{ ...selfAttendance, shiftRole: 'kasir' }] : []);
+    const closingReceiptRows = closingReceiptLines(
+        shift,
+        outlet.name,
+        cashierName,
+        printerSettings.width === 80 ? 48 : 32,
+        receiptFormat,
+        outlet.address,
+    );
 
     useEffect(() => {
         restoreUsbPrinter();
         restoreBluetoothPrinter();
     }, []);
-
-    useEffect(() => {
-        setModalBerikutnya(
-            shift.modalAwal !== undefined && shift.modalAwal !== null ? String(Math.round(shift.modalAwal)) : ''
-        );
-    }, [shift.id, shift.modalAwal]);
 
     async function handleOpenDrawer() {
         setDrawerBusy(true);
@@ -66,18 +70,37 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
         }
     }
 
+    async function handlePrintClosingReceipt() {
+        const settings = loadPrinterSettings(printerDefault);
+        if (settings.mode === 'preview') {
+            setPrintPreviewOpen(true);
+
+            return;
+        }
+
+        setPrintBusy(true);
+        try {
+            await printClosingReceipt(shift, outlet.name, cashierName, settings, receiptFormat, outlet.address);
+            toast.success('Struk tutup shift dikirim ke printer.');
+        } catch (e) {
+            if (e?.name !== 'NotFoundError') toast.error(e?.message || 'Gagal mencetak struk tutup shift.');
+        } finally {
+            setPrintBusy(false);
+        }
+    }
+
     const alreadyClosed = shift.status === 'ditutup';
     const fisikNum = fisik === '' ? null : Number(fisik);
-    const modalBerikutnyaNum = modalBerikutnya === '' ? null : Number(modalBerikutnya);
+    const modalBerikutnyaNum = Number(outlet.modalAwal ?? shift.modalAwal);
     const selisihPreview = fisikNum !== null ? fisikNum - shift.kasSistem : null;
-    const setoranPreview = fisikNum !== null && modalBerikutnyaNum !== null ? fisikNum - modalBerikutnyaNum : null;
+    const setoranPreview = fisikNum !== null ? fisikNum - modalBerikutnyaNum : null;
 
     function closeShift() {
         setConfirmCloseOpen(false);
         setProcessing(true);
         router.post(
             route('pos.tutup-shift.store'),
-            { kas_fisik: fisikNum, modal_berikutnya: modalBerikutnyaNum },
+            { kas_fisik: fisikNum },
             { onFinish: () => setProcessing(false) }
         );
     }
@@ -115,6 +138,18 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                     <div className="text-sm text-muted-foreground">Tutup Shift</div>
                 </div>
                 <div className="flex items-center gap-2">
+                    {alreadyClosed && (
+                        <>
+                            <Button variant="outline" onClick={() => setPrinterOpen(true)}>
+                                <SettingsIcon className="size-4" />
+                                Pengaturan Printer
+                            </Button>
+                            <Button variant="outline" disabled={printBusy} onClick={handlePrintClosingReceipt}>
+                                <PrinterIcon className="size-4" />
+                                Cetak Struk
+                            </Button>
+                        </>
+                    )}
                     {canSelfCheckout && (
                         <Button variant="outline" onClick={() => setCheckoutTarget(selfAttendance)}>
                             <CameraIcon className="size-4" />
@@ -150,11 +185,20 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                             <div className="text-lg font-bold">Shift Ditutup</div>
                             <div className="text-sm text-muted-foreground">
                                 Kas fisik {fmt(shift.kasFisik)} (setoran {fmt(shift.setoran)}, modal shift berikutnya{' '}
-                                {fmt(shift.modalBerikutnya ?? shift.modalAwal)}) tercatat dengan selisih{' '}
+                                {fmt(shift.modalBerikutnya ?? outlet.modalAwal ?? shift.modalAwal)}) tercatat dengan selisih{' '}
                                 {shift.selisih === 0
                                     ? 'Rp0'
                                     : `${shift.selisih > 0 ? 'lebih' : 'kurang'} ${fmt(Math.abs(shift.selisih))}`}
                                 . Menunggu konfirmasi setoran oleh Admin Pusat.
+                            </div>
+                            <div className="w-full max-w-sm">
+                                <StrukPaper
+                                    rows={closingReceiptRows}
+                                    outletName={outlet.name}
+                                    outletAddress={outlet.address}
+                                    width={printerSettings.width}
+                                    format={receiptFormat}
+                                />
                             </div>
                             {crewList.length > 0 && (
                                 <div className="grid w-full max-w-lg grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -318,15 +362,12 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                                             />
                                         </div>
                                         <div className="flex flex-col gap-1">
-                                            <Label htmlFor="modalBerikutnya">Modal untuk shift berikutnya</Label>
-                                            <Input
-                                                id="modalBerikutnya"
-                                                inputMode="numeric"
-                                                value={modalBerikutnya}
-                                                onChange={(e) => setModalBerikutnya(e.target.value.replace(/\D/g, ''))}
-                                            />
+                                            <div className="flex justify-between text-sm">
+                                                <span className="text-muted-foreground">Modal Awal shift berikutnya</span>
+                                                <span className="font-semibold">{fmt(modalBerikutnyaNum)}</span>
+                                            </div>
                                             <p className="text-[12px] text-muted-foreground">
-                                                Ditinggal di laci dan otomatis dipakai saat shift berikutnya dibuka.
+                                                Otomatis menggunakan Modal Awal yang ditetapkan Admin Pusat untuk outlet ini.
                                             </p>
                                         </div>
                                         <div className="flex justify-between border-t border-border pt-2 text-sm">
@@ -350,9 +391,8 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                                             untuk ditinjau Pusat.
                                         </p>
                                         {props.errors?.kas_fisik && <p className="text-sm text-destructive">{props.errors.kas_fisik}</p>}
-                                        {props.errors?.modal_berikutnya && <p className="text-sm text-destructive">{props.errors.modal_berikutnya}</p>}
                                         <Button
-                                            disabled={fisikNum === null || modalBerikutnyaNum === null || !closingStockDone || processing}
+                                            disabled={fisikNum === null || !closingStockDone || processing}
                                             onClick={() => setConfirmCloseOpen(true)}
                                         >
                                             <DoorClosedIcon className="size-4" />
@@ -370,7 +410,7 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                     <DialogHeader>
                         <DialogTitle>Tutup shift sekarang?</DialogTitle>
                         <DialogDescription>
-                            Kas fisik {fmt(fisikNum)} dan modal shift berikutnya {fmt(modalBerikutnyaNum)} akan dicatat, lalu shift ini akan ditutup. Pastikan jumlah kas sudah benar.
+                            Kas fisik {fmt(fisikNum)} dan Modal Awal outlet {fmt(modalBerikutnyaNum)} untuk shift berikutnya akan dicatat, lalu shift ini akan ditutup. Pastikan jumlah kas sudah benar.
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>
@@ -404,6 +444,40 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                     </div>
                 </DialogContent>
             </Dialog>
+            <Dialog open={printPreviewOpen} onOpenChange={setPrintPreviewOpen}>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Pratinjau Struk Tutup Shift</DialogTitle>
+                        <DialogDescription>
+                            Mode printer saat ini hanya pratinjau. Pilih printer pada Pengaturan Printer untuk mencetak secara fisik.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <StrukPaper
+                        rows={closingReceiptRows}
+                        outletName={outlet.name}
+                        outletAddress={outlet.address}
+                        width={printerSettings.width}
+                        format={receiptFormat}
+                    />
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => setPrintPreviewOpen(false)}>Tutup</Button>
+                        <Button onClick={() => { setPrintPreviewOpen(false); setPrinterOpen(true); }}>
+                            <PrinterIcon className="size-4" />
+                            Pengaturan Printer
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+            {printerOpen && (
+                <PrinterSettings
+                    open
+                    onClose={() => setPrinterOpen(false)}
+                    outletName={outlet.name}
+                    outletAddress={outlet.address}
+                    printerDefault={printerDefault}
+                    receiptFormat={receiptFormat}
+                />
+            )}
             <ChangelogFab />
         </div>
     );

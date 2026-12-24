@@ -27,6 +27,7 @@ class QueueController extends Controller
         return Inertia::render('Pos/Antrian', [
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'address' => $outlet->address],
             'receiptFormat' => ReceiptFormat::forOutlet($outlet->id),
+            'printerDefault' => in_array(config('pos.printer_default'), ['preview', 'bluetooth', 'usb', 'browser'], true) ? config('pos.printer_default') : 'preview',
             'diproses' => $mapped->filter(fn ($o) => $o['status'] === 'diproses' && ! $o['pendingCancellation'])->values(),
             'siap' => $mapped->filter(fn ($o) => $o['status'] === 'siap' && ! $o['pendingCancellation'])->values(),
             'pendingCancel' => $mapped->filter(fn ($o) => $o['pendingCancellation'])->values(),

@@ -7,6 +7,8 @@ use App\Http\Controllers\Pos\Concerns\ComputesShiftSummary;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\CashHandover;
 use App\Models\ClosingStock;
+use App\Models\Outlet;
+use App\Models\ReceiptFormat;
 use App\Models\Shift;
 use App\Services\ActivityLogger;
 use App\Services\Pos\AttendanceService;
@@ -42,7 +44,13 @@ class TutupShiftController extends Controller
         $closingStockDone = ClosingStock::where('shift_id', $shift->id)->exists();
 
         return Inertia::render('Pos/TutupShift', [
-            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name],
+            'outlet' => [
+                'id' => $outlet->id,
+                'name' => $outlet->name,
+                'address' => $outlet->address,
+                'modalAwal' => $outlet->modal_awal !== null ? (float) $outlet->modal_awal : null,
+            ],
+            'cashierName' => Auth::user()->name,
             'closingStockDone' => $closingStockDone,
             'shift' => $this->shiftSummary($shift),
             'shiftCrew' => $attendanceService->formatShiftCrew($outlet, $shift),
@@ -52,6 +60,7 @@ class TutupShiftController extends Controller
                 'kasir',
             ),
             'printerDefault' => in_array(config('pos.printer_default'), ['preview', 'bluetooth', 'usb', 'browser'], true) ? config('pos.printer_default') : 'preview',
+            'receiptFormat' => ReceiptFormat::forOutlet($outlet->id),
         ]);
     }
 
@@ -59,12 +68,12 @@ class TutupShiftController extends Controller
     {
         $data = $request->validate([
             'kas_fisik' => ['required', 'numeric', 'min:0'],
-            'modal_berikutnya' => ['nullable', 'numeric', 'min:0'],
         ]);
 
         $outlet = $this->currentOutlet();
 
         $closed = DB::transaction(function () use ($outlet, $data, $attendanceService): string {
+            $lockedOutlet = Outlet::whereKey($outlet->id)->lockForUpdate()->firstOrFail();
             $shift = Shift::where('outlet_id', $outlet->id)
                 ->where('kasir_id', Auth::id())
                 ->where('status', 'berjalan')
@@ -82,8 +91,8 @@ class TutupShiftController extends Controller
             app(OrderCancellationService::class)->autoApprovePendingForShift($shift, Auth::user());
 
             $summary = $this->shiftSummary($shift);
-            $modalBerikutnya = isset($data['modal_berikutnya'])
-                ? (float) $data['modal_berikutnya']
+            $modalBerikutnya = $lockedOutlet->modal_awal !== null
+                ? (float) $lockedOutlet->modal_awal
                 : (float) $shift->modal_awal;
             $selisih = $data['kas_fisik'] - $summary['kasSistem'];
 
@@ -96,9 +105,6 @@ class TutupShiftController extends Controller
             ]);
 
             $attendanceService->closeOpenLogsForShift($shift);
-
-            // Simpan modal untuk shift berikutnya pada outlet agar shift selanjutnya tidak perlu input modal lagi.
-            $outlet->update(['modal_awal' => $modalBerikutnya]);
 
             // Kirim setoran shift langsung ke Admin Pusat (tanpa perantara SPV Regional).
             $closedShift = $shift->fresh();

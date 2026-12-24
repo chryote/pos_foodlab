@@ -136,5 +136,6 @@ class BadgeAntrianTest extends TestCase
         $this->assertSame(12000.0, $receipt['tunaiDibayar']);
         $this->assertSame(2000.0, $receipt['kembalian']);
         $this->assertArrayHasKey('receiptFormat', $props);
+        $this->assertContains($props['printerDefault'], ['preview', 'bluetooth', 'usb', 'browser']);
     }
 }

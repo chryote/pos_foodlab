@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
-import { TriangleAlertIcon, TvIcon, CheckIcon, XIcon, CheckCheckIcon, ArrowLeftIcon, CircleCheckIcon, InfoIcon, EyeIcon } from 'lucide-react';
+import { toast } from 'sonner';
+import { TriangleAlertIcon, TvIcon, CheckIcon, XIcon, CheckCheckIcon, ArrowLeftIcon, CircleCheckIcon, InfoIcon, EyeIcon, PrinterIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -14,6 +15,7 @@ import {
 } from '@/components/ui/dialog';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 import StrukPaper from '@/components/Pos/StrukPaper';
+import { loadPrinterSettings, printReceipt, restoreBluetoothPrinter, restoreUsbPrinter } from '@/lib/printer';
 
 function fmt(n) {
     return 'Rp' + Math.round(n).toLocaleString('id-ID');
@@ -70,7 +72,30 @@ function OrderCard({ order, children, showWait = true, onViewReceipt }) {
     );
 }
 
-function ReceiptDetailsDialog({ receipt, outletName, outletAddress, receiptFormat, onClose }) {
+function ReceiptDetailsDialog({ receipt, outletName, outletAddress, receiptFormat, printerDefault, onClose }) {
+    const [printing, setPrinting] = useState(false);
+
+    async function reprint() {
+        const settings = loadPrinterSettings(printerDefault);
+        if (settings.mode === 'preview') {
+            toast.error('Mode printer masih pratinjau. Atur printer sebelum mencetak ulang.');
+
+            return;
+        }
+
+        setPrinting(true);
+        try {
+            await printReceipt(receipt, outletName, settings, receiptFormat, outletAddress);
+            toast.success('Struk dicetak ulang.');
+        } catch (error) {
+            if (error?.name !== 'NotFoundError') {
+                toast.error(error?.message || 'Gagal mencetak ulang struk.');
+            }
+        } finally {
+            setPrinting(false);
+        }
+    }
+
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
@@ -85,6 +110,10 @@ function ReceiptDetailsDialog({ receipt, outletName, outletAddress, receiptForma
                     format={receiptFormat}
                 />
                 <DialogFooter>
+                    <Button disabled={printing} onClick={reprint}>
+                        <PrinterIcon className="size-4" />
+                        {printing ? 'Mencetak…' : 'Cetak Ulang'}
+                    </Button>
                     <Button variant="outline" onClick={onClose}>
                         Tutup
                     </Button>
@@ -176,13 +205,16 @@ function CancelDialog({ order, onClose, onConfirm }) {
     );
 }
 
-export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat, decisions = [], receiptFormat = null }) {
+export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat, decisions = [], receiptFormat = null, printerDefault = 'preview' }) {
     const { props } = usePage();
     const [cancelTarget, setCancelTarget] = useState(null);
     const [statusConfirm, setStatusConfirm] = useState(null);
     const [receiptTarget, setReceiptTarget] = useState(null);
 
     useEffect(() => {
+        restoreUsbPrinter();
+        restoreBluetoothPrinter();
+
         const interval = setInterval(() => {
             router.reload({ only: ['diproses', 'siap', 'pendingCancel', 'riwayat', 'decisions'] });
         }, 7000);
@@ -358,6 +390,7 @@ export default function Antrian({ outlet, diproses, siap, pendingCancel, riwayat
                     outletName={outlet.name}
                     outletAddress={outlet.address}
                     receiptFormat={receiptFormat}
+                    printerDefault={printerDefault}
                     onClose={() => setReceiptTarget(null)}
                 />
             )}
