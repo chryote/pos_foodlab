@@ -5,7 +5,11 @@ namespace Tests\Feature;
 use App\Models\Company;
 use App\Models\DeviceProvisioning;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\Outlet;
+use App\Models\Payment;
+use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\Shift;
 use App\Models\User;
 use App\Models\UserOutletRole;
@@ -101,5 +105,36 @@ class BadgeAntrianTest extends TestCase
 
         $o->update(['status' => 'dibatalkan']);
         $this->assertSame(0, Order::activeQueueCount($this->outlet->id));
+    }
+
+    public function test_queue_history_includes_the_saved_receipt_details(): void
+    {
+        $order = $this->order($this->outlet, 'diambil');
+        $category = ProductCategory::create(['name' => 'Kopi']);
+        $product = Product::create(['category_id' => $category->id, 'name' => 'Kopi Susu', 'price' => 10000]);
+        OrderItem::create(['order_id' => $order->id, 'product_id' => $product->id, 'qty' => 1, 'price' => 10000]);
+        Payment::create([
+            'order_id' => $order->id,
+            'method' => 'tunai',
+            'amount' => 10000,
+            'tunai_dibayar' => 12000,
+            'kembalian' => 2000,
+            'paid_at' => now(),
+        ]);
+
+        $props = $this->actingAs($this->kasir)
+            ->get('/pos/antrian?device_token=tok')
+            ->assertOk()
+            ->viewData('page')['props'];
+
+        $receipt = $props['riwayat'][0]['receipt'];
+
+        $this->assertSame('INV-B-1', $receipt['invoiceNo']);
+        $this->assertSame('Kasir', $receipt['kasir']);
+        $this->assertSame([['name' => 'Kopi Susu', 'qty' => 1, 'price' => 10000.0]], $receipt['items']);
+        $this->assertSame(10000.0, $receipt['total']);
+        $this->assertSame(12000.0, $receipt['tunaiDibayar']);
+        $this->assertSame(2000.0, $receipt['kembalian']);
+        $this->assertArrayHasKey('receiptFormat', $props);
     }
 }
