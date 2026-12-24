@@ -3,7 +3,9 @@
 namespace App\Services\Pos;
 
 use App\Models\CancellationRequest;
+use App\Models\ClosingStock;
 use App\Models\Order;
+use App\Models\Shift;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use Illuminate\Support\Facades\DB;
@@ -15,11 +17,17 @@ use RuntimeException;
  * Kasir mengajukan pembatalan untuk pesanan aktif (`diproses` atau `siap`) dari layar Antrian;
  * Admin Pusat meninjau (menyetujui atau menolak dengan catatan wajib) atau membatalkan
  * pesanan aktif secara langsung lewat panel Admin di bawah menu Sistem.
+ * Jika outlet sudah menyelesaikan Closing Stock untuk shift terkait, pengajuan pembatalan
+ * disetujui otomatis oleh sistem dengan catatan jelas pada dashboard admin.
  */
 class OrderCancellationService
 {
     /** @var array<int, string> */
     public const CANCELLABLE_STATUSES = ['diproses', 'siap'];
+
+    public const AUTO_APPROVE_NOTE = 'Disetujui otomatis oleh sistem karena outlet sudah melakukan Closing Stock.';
+
+    public function __construct(private readonly CouponService $coupons) {}
 
     public function request(Order $order, User $kasir, ?string $note = null): CancellationRequest
     {
@@ -60,7 +68,11 @@ class OrderCancellationService
                 $kasir,
             );
 
-            return $cancellation;
+            if (ClosingStock::where('shift_id', $lockedOrder->shift_id)->exists()) {
+                $this->finalizeApproval($cancellation, $lockedOrder, null, self::AUTO_APPROVE_NOTE, true, $kasir);
+            }
+
+            return $cancellation->fresh();
         });
     }
 
@@ -87,25 +99,7 @@ class OrderCancellationService
                 throw new RuntimeException('Hanya pesanan dengan status Diproses atau Siap yang dapat dibatalkan.');
             }
 
-            $locked->update([
-                'status' => 'disetujui',
-                'approved_by' => $admin->id,
-                'decision_note' => $cleanNote,
-                'resolved_at' => now(),
-            ]);
-
-            $order->update(['status' => 'dibatalkan']);
-
-            ActivityLogger::log(
-                'pos.cancellation_approved',
-                "Menyetujui pembatalan pesanan #{$order->queue_no} ({$order->invoice_no})",
-                $locked,
-                [
-                    'total' => (float) $order->total,
-                    'alasan' => $cleanNote,
-                ],
-                $admin,
-            );
+            $this->finalizeApproval($locked, $order, $admin, $cleanNote, false, $admin);
 
             return $locked->fresh();
         });
@@ -172,12 +166,6 @@ class OrderCancellationService
                 ->first();
 
             if ($existingPending) {
-                $existingPending->update([
-                    'status' => 'disetujui',
-                    'approved_by' => $admin->id,
-                    'decision_note' => $cleanNote,
-                    'resolved_at' => now(),
-                ]);
                 $cancellation = $existingPending;
             } else {
                 $now = now();
@@ -185,29 +173,102 @@ class OrderCancellationService
                     'order_id' => $lockedOrder->id,
                     'requested_by' => $admin->id,
                     'note' => null,
-                    'status' => 'disetujui',
-                    'approved_by' => $admin->id,
-                    'decision_note' => $cleanNote,
+                    'status' => 'menunggu',
                     'requested_at' => $now,
-                    'resolved_at' => $now,
                 ]);
             }
 
-            $lockedOrder->update(['status' => 'dibatalkan']);
-
-            ActivityLogger::log(
-                'pos.cancellation_approved',
-                "Membatalkan pesanan #{$lockedOrder->queue_no} ({$lockedOrder->invoice_no})",
+            $this->finalizeApproval(
                 $cancellation,
-                [
-                    'total' => (float) $lockedOrder->total,
-                    'alasan' => $cleanNote,
-                    'langsung' => $existingPending === null,
-                ],
+                $lockedOrder,
                 $admin,
+                $cleanNote,
+                false,
+                $admin,
+                $existingPending === null,
             );
 
             return $cancellation->fresh();
         });
+    }
+
+    /** Setujui otomatis seluruh pengajuan pembatalan yang masih menunggu pada shift ini saat Closing Stock selesai. */
+    public function autoApprovePendingForShift(Shift $shift, ?User $actor = null): int
+    {
+        return DB::transaction(function () use ($shift, $actor): int {
+            $pendingRequests = CancellationRequest::query()
+                ->where('status', 'menunggu')
+                ->whereHas('order', fn ($query) => $query->where('shift_id', $shift->id))
+                ->lockForUpdate()
+                ->get();
+
+            $approvedCount = 0;
+
+            foreach ($pendingRequests as $request) {
+                $lockedOrder = Order::whereKey($request->order_id)->lockForUpdate()->first();
+
+                if (! $lockedOrder || ! in_array($lockedOrder->status, self::CANCELLABLE_STATUSES, true)) {
+                    continue;
+                }
+
+                $this->finalizeApproval(
+                    $request,
+                    $lockedOrder,
+                    null,
+                    self::AUTO_APPROVE_NOTE,
+                    true,
+                    $actor,
+                );
+
+                $approvedCount++;
+            }
+
+            return $approvedCount;
+        });
+    }
+
+    private function finalizeApproval(
+        CancellationRequest $cancellation,
+        Order $order,
+        ?User $admin,
+        string $note,
+        bool $automatic,
+        ?User $actor,
+        bool $directWithoutPending = false,
+    ): void {
+        $cancellation->update([
+            'status' => 'disetujui',
+            'approved_by' => $admin?->id,
+            'decision_note' => $note,
+            'resolved_at' => now(),
+        ]);
+
+        $order->update(['status' => 'dibatalkan']);
+        $this->coupons->restoreForCancelledOrder($order);
+
+        $description = match (true) {
+            $automatic => "Menyetujui otomatis pembatalan pesanan #{$order->queue_no} ({$order->invoice_no}) karena Closing Stock selesai",
+            $directWithoutPending => "Membatalkan pesanan #{$order->queue_no} ({$order->invoice_no})",
+            default => "Menyetujui pembatalan pesanan #{$order->queue_no} ({$order->invoice_no})",
+        };
+
+        $context = [
+            'total' => (float) $order->total,
+            'alasan' => $note,
+        ];
+        if ($automatic) {
+            $context['otomatis'] = true;
+        }
+        if ($directWithoutPending) {
+            $context['langsung'] = true;
+        }
+
+        ActivityLogger::log(
+            'pos.cancellation_approved',
+            $description,
+            $cancellation,
+            $context,
+            $actor,
+        );
     }
 }

@@ -188,6 +188,7 @@ class OrderController extends Controller
         $total = collect($data['items'])->sum(
             fn ($item) => $products[$item['product_id']]->price * $item['qty']
         );
+        $totalItemQty = (int) collect($data['items'])->sum('qty');
 
         $isTunai = $data['payment_method'] === 'tunai';
         $isKupon = $data['payment_method'] === 'kupon';
@@ -199,14 +200,14 @@ class OrderController extends Controller
 
         if ($isKupon) {
             try {
-                $coupons->check($data['coupon_code'], $outlet->id);
+                $coupons->check($data['coupon_code'], $outlet->id, $totalItemQty);
             } catch (RuntimeException $e) {
                 return back()->withErrors(['coupon_code' => $e->getMessage()]);
             }
         }
 
         try {
-            $order = DB::transaction(function () use ($data, $products, $total, $outlet, $shift, $isTunai, $isKupon, $isQris, $coupons, $stockDeduction) {
+            $order = DB::transaction(function () use ($data, $products, $total, $totalItemQty, $outlet, $shift, $isTunai, $isKupon, $isQris, $coupons, $stockDeduction) {
                 $queueNo = Order::where('outlet_id', $outlet->id)->whereDate('created_at', today())->count() + 1;
                 // invoice_no unik GLOBAL sedangkan queue_no dihitung per outlet —
                 // tanpa kode outlet, order pertama outlet ke-2 di hari yang sama
@@ -249,7 +250,7 @@ class OrderController extends Controller
                 ]);
 
                 if ($isKupon) {
-                    $coupons->redeem($data['coupon_code'], $order);
+                    $coupons->redeem($data['coupon_code'], $order, $totalItemQty);
                 }
 
                 // Cek stok + kurangi stok dalam transaksi yang sama (baris stok dikunci): pesanan yang kekurangan bahan batal seluruhnya.

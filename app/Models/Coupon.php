@@ -5,15 +5,21 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-/** Kupon pembayaran (WhatsApp gateway): kode sekali pakai yang menggantikan penuh total satu transaksi. */
-#[Fillable(['code', 'status', 'nominal', 'expires_on', 'outlet_id', 'note', 'created_by', 'order_id', 'used_outlet_id', 'used_at'])]
+/** Kupon pembayaran (WhatsApp gateway): kode yang menggantikan penuh total transaksi sesuai kuota pakai dan batas menu. */
+#[Fillable(['code', 'status', 'usage_limit', 'used_count', 'max_items', 'expires_on', 'outlet_id', 'note', 'created_by', 'order_id', 'used_outlet_id', 'used_at'])]
 class Coupon extends Model
 {
     public const STATUSES = ['aktif' => 'Aktif', 'terpakai' => 'Terpakai', 'dibatalkan' => 'Dibatalkan'];
 
     protected function casts(): array
     {
-        return ['nominal' => 'decimal:2', 'expires_on' => 'date', 'used_at' => 'datetime'];
+        return [
+            'usage_limit' => 'integer',
+            'used_count' => 'integer',
+            'max_items' => 'integer',
+            'expires_on' => 'date',
+            'used_at' => 'datetime',
+        ];
     }
 
     public function outlet()
@@ -36,15 +42,45 @@ class Coupon extends Model
         return $this->belongsTo(Order::class);
     }
 
+    public function orders()
+    {
+        return $this->hasMany(Order::class);
+    }
+
     public function isExpired(): bool
     {
         return $this->expires_on->endOfDay()->isPast();
     }
 
-    /** Status tampil: aktif yang sudah lewat masa berlaku disebut kedaluwarsa. */
+    public function hasRemainingUses(): bool
+    {
+        return $this->usage_limit === null || $this->used_count < $this->usage_limit;
+    }
+
+    public function remainingUses(): ?int
+    {
+        return $this->usage_limit === null ? null : max(0, $this->usage_limit - $this->used_count);
+    }
+
+    public function displayUsage(): string
+    {
+        return $this->usage_limit === null
+            ? "{$this->used_count} / ∞"
+            : "{$this->used_count} / {$this->usage_limit}";
+    }
+
+    /** Status tampil: aktif yang sudah habis kuota disebut terpakai, yang lewat masa berlaku disebut kedaluwarsa. */
     public function displayStatus(): string
     {
-        return $this->status === 'aktif' && $this->isExpired() ? 'kedaluwarsa' : $this->status;
+        if ($this->status === 'dibatalkan') {
+            return 'dibatalkan';
+        }
+
+        if ($this->status === 'terpakai' || ! $this->hasRemainingUses()) {
+            return 'terpakai';
+        }
+
+        return $this->isExpired() ? 'kedaluwarsa' : 'aktif';
     }
 
     /** Kode tampil dengan strip: KPN-XXXX-XXXX (di basis data disimpan 8 karakter tanpa strip). */

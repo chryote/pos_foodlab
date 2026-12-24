@@ -7,13 +7,17 @@ use App\Filament\Resources\CancellationRequests\Pages\ListCancellationRequests;
 use App\Filament\Widgets\AdminWorkListWidget;
 use App\Models\CancellationRequest;
 use App\Models\Company;
+use App\Models\Coupon;
 use App\Models\DeviceProvisioning;
+use App\Models\Ingredient;
+use App\Models\IngredientStock;
 use App\Models\Order;
 use App\Models\Outlet;
 use App\Models\Shift;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\Dsh\TaskInboxService;
+use App\Services\Pos\CouponService;
 use App\Services\Pos\OrderCancellationService;
 use App\Services\Pos\SpvPanelData;
 use Filament\Actions\Testing\TestAction;
@@ -310,5 +314,161 @@ class OrderCancellationFlowTest extends TestCase
         // Service prevents cancelling non-active orders (e.g. diambil).
         $this->expectException(RuntimeException::class);
         app(OrderCancellationService::class)->cancelOrderDirectly($done, $this->admin, 'Tidak boleh');
+    }
+
+    public function test_approving_or_cancelling_coupon_order_restores_coupon_usage_quantity(): void
+    {
+        $couponService = app(CouponService::class);
+        $cancellationService = app(OrderCancellationService::class);
+
+        // Kupon kuota 2x: dipakai pada 2 pesanan hingga kuota habis ('terpakai').
+        $coupon = Coupon::create([
+            'code' => 'REST2222',
+            'status' => 'aktif',
+            'usage_limit' => 2,
+            'used_count' => 0,
+            'expires_on' => now()->addDays(10)->toDateString(),
+            'created_by' => $this->admin->id,
+        ]);
+
+        $order1 = $this->makeOrder('diproses');
+        $order1->update(['payment_method' => 'kupon']);
+        $couponService->redeem('REST2222', $order1, 1);
+
+        $order2 = $this->makeOrder('siap');
+        $order2->update(['payment_method' => 'kupon']);
+        $couponService->redeem('REST2222', $order2, 1);
+
+        $coupon->refresh();
+        $this->assertSame('terpakai', $coupon->status);
+        $this->assertSame(2, $coupon->used_count);
+
+        // Pengajuan pembatalan oleh kasir belum mengembalikan kuota sebelum disetujui admin.
+        $this->actingAs($this->kasir)
+            ->post("/pos/antrian/{$order1->id}/cancel?device_token=tok", ['note' => 'Salah menu'])
+            ->assertSessionHas('success');
+        $cr = CancellationRequest::where('order_id', $order1->id)->firstOrFail();
+
+        $this->assertSame(2, $coupon->fresh()->used_count);
+        $this->assertSame('terpakai', $coupon->fresh()->status);
+
+        // Penolakan oleh admin juga tidak mengembalikan kuota kupon.
+        $this->actingAs($this->admin);
+        Livewire::test(ListCancellationRequests::class)
+            ->callAction(TestAction::make('reject')->table($cr), ['decision_note' => 'Pesanan tetap diproses'])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(2, $coupon->fresh()->used_count);
+        $this->assertSame('terpakai', $coupon->fresh()->status);
+
+        // Ajukan ulang untuk order1 lalu setujui pembatalannya oleh Admin Pusat -> kuota kembali 1/2 ('aktif').
+        $this->actingAs($this->kasir)
+            ->post("/pos/antrian/{$order1->id}/cancel?device_token=tok", ['note' => 'Pembeli batal'])
+            ->assertSessionHas('success');
+        $crApproved = CancellationRequest::where('order_id', $order1->id)->where('status', 'menunggu')->firstOrFail();
+
+        $this->actingAs($this->admin);
+        Livewire::test(ListCancellationRequests::class)
+            ->callAction(TestAction::make('approve')->table($crApproved), ['decision_note' => 'Disetujui'])
+            ->assertHasNoActionErrors();
+
+        $coupon->refresh();
+        $this->assertSame('dibatalkan', $order1->fresh()->status);
+        $this->assertSame('aktif', $coupon->status);
+        $this->assertSame(1, $coupon->used_count);
+        $this->assertSame($order2->id, $coupon->order_id);
+
+        // Pembatalan langsung oleh admin pada order2 mengembalikan sisa kuota menjadi 0/2 ('aktif').
+        Livewire::test(ListCancellationRequests::class)
+            ->callAction('cancelOrder', [
+                'order_id' => $order2->id,
+                'decision_note' => 'Dibatalkan langsung oleh admin',
+            ])
+            ->assertHasNoActionErrors();
+
+        $coupon->refresh();
+        $this->assertSame('dibatalkan', $order2->fresh()->status);
+        $this->assertSame('aktif', $coupon->status);
+        $this->assertSame(0, $coupon->used_count);
+        $this->assertNull($coupon->order_id);
+        $this->assertNull($coupon->used_outlet_id);
+        $this->assertNull($coupon->used_at);
+
+        // Kupon yang sudah dipulihkan bisa dipakai kembali.
+        $order3 = $this->makeOrder('diproses');
+        $order3->update(['payment_method' => 'kupon']);
+        $couponService->redeem('REST2222', $order3, 1);
+        $this->assertSame(1, $coupon->fresh()->used_count);
+
+        // Jika kupon sendiri dibatalkan Admin Pusat, pembatalan order tidak mengaktifkannya kembali.
+        $couponService->cancel($coupon->fresh(), $this->admin);
+        $cancellationService->cancelOrderDirectly($order3, $this->admin, 'Batal setelah kupon dimatikan');
+        $this->assertSame('dibatalkan', $coupon->fresh()->status);
+        $this->assertSame(0, $coupon->fresh()->used_count);
+    }
+
+    public function test_closing_stock_auto_approves_pending_and_subsequent_cancellation_requests_with_admin_notes(): void
+    {
+        $ingredient = Ingredient::create(['name' => 'Kopi Bubuk', 'unit' => 'gram', 'cost_per_unit' => 100]);
+        IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $ingredient->id, 'current_stock' => 500]);
+
+        $coupon = Coupon::create([
+            'code' => 'AUTO2222',
+            'status' => 'aktif',
+            'usage_limit' => 1,
+            'used_count' => 0,
+            'expires_on' => now()->addDays(10)->toDateString(),
+            'created_by' => $this->admin->id,
+        ]);
+
+        // Pesanan kupon diajukan pembatalan sebelum Closing Stock selesai.
+        $pendingOrder = $this->makeOrder('diproses');
+        $pendingOrder->update(['payment_method' => 'kupon']);
+        app(CouponService::class)->redeem('AUTO2222', $pendingOrder, 1);
+
+        $this->actingAs($this->kasir)
+            ->post("/pos/antrian/{$pendingOrder->id}/cancel?device_token=tok", ['note' => 'Pelanggan berubah pikiran'])
+            ->assertSessionHas('success');
+        $pendingCr = CancellationRequest::where('order_id', $pendingOrder->id)->firstOrFail();
+        $this->assertSame('menunggu', $pendingCr->status);
+        $this->assertSame('terpakai', $coupon->fresh()->status);
+
+        // Karyawan outlet menyelesaikan Closing Stock -> pengajuan menunggu otomatis disetujui & kupon pulih.
+        $this->actingAs($this->kasir)
+            ->post('/pos/closing-stock?device_token=tok', [
+                'items' => [
+                    ['ingredient_id' => $ingredient->id, 'stok_real' => 500],
+                ],
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success');
+
+        $pendingCr->refresh();
+        $this->assertSame('disetujui', $pendingCr->status);
+        $this->assertNull($pendingCr->approved_by);
+        $this->assertSame(OrderCancellationService::AUTO_APPROVE_NOTE, $pendingCr->decision_note);
+        $this->assertNotNull($pendingCr->resolved_at);
+        $this->assertSame('dibatalkan', $pendingOrder->fresh()->status);
+        $this->assertSame('aktif', $coupon->fresh()->status);
+        $this->assertSame(0, $coupon->fresh()->used_count);
+
+        // Pengajuan baru setelah Closing Stock selesai langsung disetujui otomatis juga.
+        $afterOrder = $this->makeOrder('siap');
+        $this->actingAs($this->kasir)
+            ->post("/pos/antrian/{$afterOrder->id}/cancel?device_token=tok", ['note' => 'Salah buat setelah closing'])
+            ->assertSessionHas('success');
+        $afterCr = CancellationRequest::where('order_id', $afterOrder->id)->firstOrFail();
+        $this->assertSame('disetujui', $afterCr->status);
+        $this->assertNull($afterCr->approved_by);
+        $this->assertSame(OrderCancellationService::AUTO_APPROVE_NOTE, $afterCr->decision_note);
+        $this->assertSame('dibatalkan', $afterOrder->fresh()->status);
+
+        // Dashboard Admin menampilkan catatan otomatis & tidak menghitungnya sebagai menunggu persetujuan.
+        $this->actingAs($this->admin);
+        $this->assertNull(CancellationRequestResource::getNavigationBadge());
+        Livewire::test(ListCancellationRequests::class)
+            ->assertCanSeeTableRecords([$pendingCr, $afterCr])
+            ->assertSee('Sistem (Otomatis)')
+            ->assertSee(OrderCancellationService::AUTO_APPROVE_NOTE);
     }
 }

@@ -150,9 +150,13 @@ class QueueController extends Controller
         ]);
 
         try {
-            $service->request($order, Auth::user(), $data['note'] ?? null);
+            $cancellation = $service->request($order, Auth::user(), $data['note'] ?? null);
         } catch (RuntimeException $e) {
             return back()->withErrors(['cancel' => $e->getMessage()]);
+        }
+
+        if ($cancellation->status === 'disetujui') {
+            return back()->with('success', "Permintaan pembatalan #{$order->queue_no} disetujui otomatis karena Closing Stock sudah selesai.");
         }
 
         return back()->with('success', "Permintaan pembatalan #{$order->queue_no} terkirim ke Admin Pusat.");

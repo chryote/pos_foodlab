@@ -58,7 +58,11 @@ class CancellationRequestInfolist
             TextEntry::make('requestedBy.name')->label('Diajukan Oleh')->placeholder('—'),
             TextEntry::make('requested_at')->label('Waktu Pengajuan')->dateTime('d M Y H:i'),
             TextEntry::make('note')->label('Catatan Kasir')->placeholder('—')->columnSpanFull(),
-            TextEntry::make('approvedBy.name')->label('Diputuskan Oleh')->placeholder('—'),
+            TextEntry::make('approved_by_display')
+                ->label('Diputuskan Oleh')
+                ->state(fn (CancellationRequest $record): string => $record->resolved_at
+                    ? ($record->approvedBy?->name ?? 'Sistem (Otomatis)')
+                    : '—'),
             TextEntry::make('resolved_at')->label('Waktu Keputusan')->dateTime('d M Y H:i')->placeholder('—'),
             TextEntry::make('decision_note')->label('Alasan / Catatan Admin')->placeholder('Belum ada catatan.')->columnSpanFull(),
         ])->columns(2);
