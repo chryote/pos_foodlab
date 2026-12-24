@@ -555,7 +555,9 @@ class DummyDataSeeder extends Seeder
             Coupon::create([
                 'code' => strtoupper(substr(md5('DEV-KPN-'.$this->scale.'-'.$i), 0, 8)),
                 'status' => $status,
-                'nominal' => [10000, 15000, 20000, 25000][$i % 4],
+                'usage_limit' => $i % 5 === 0 ? null : ($i % 3 === 0 ? 3 : 1),
+                'used_count' => 0,
+                'max_items' => $i % 4 === 0 ? 4 : null,
                 'expires_on' => $expiresOn,
                 'outlet_id' => ($i % 3 === 0) ? $outletIds[$i % count($outletIds)] : null,
                 'note' => $notes[$i % count($notes)],
@@ -692,8 +694,10 @@ class DummyDataSeeder extends Seeder
         $cancelRows = [];
 
         $availableCoupons = ! $isToday ? Coupon::where('status', 'aktif')
+            ->whereNull('max_items')
             ->where('expires_on', '>=', $day->toDateString())
             ->where(fn ($q) => $q->whereNull('outlet_id')->orWhere('outlet_id', $outletId))
+            ->where(fn ($q) => $q->whereNull('usage_limit')->orWhereColumn('used_count', '<', 'usage_limit'))
             ->limit(1)
             ->get() : collect();
 
@@ -730,6 +734,7 @@ class DummyDataSeeder extends Seeder
                 'queue_no' => $queue,
                 'total' => $total,
                 'payment_method' => $paymentMethod,
+                'coupon_id' => $redeemedCoupon?->id,
                 'status' => $status,
                 'created_at' => $t,
             ]);
@@ -766,8 +771,11 @@ class DummyDataSeeder extends Seeder
                     'status' => 'berhasil',
                     'paid_at' => $t,
                 ];
+                $nextUsed = $redeemedCoupon->used_count + 1;
+                $exhausted = $redeemedCoupon->usage_limit !== null && $nextUsed >= $redeemedCoupon->usage_limit;
                 $redeemedCoupon->update([
-                    'status' => 'terpakai',
+                    'status' => $exhausted ? 'terpakai' : 'aktif',
+                    'used_count' => $nextUsed,
                     'order_id' => $orderId,
                     'used_outlet_id' => $outletId,
                     'used_at' => $t,

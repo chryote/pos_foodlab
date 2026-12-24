@@ -275,7 +275,7 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                                             )}
                                         </div>
                                         <p className="text-[13px] text-muted-foreground">
-                                            Nominal kupon tidak dihitung ke total penjualan maupun kas fisik yang diterima.
+                                            Nilai kupon dihitung dari harga menu dan tidak dimasukkan ke total penjualan maupun kas fisik yang diterima.
                                         </p>
                                     </CardContent>
                                 </Card>

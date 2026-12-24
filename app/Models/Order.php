@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['outlet_id', 'shift_id', 'kasir_id', 'invoice_no', 'queue_no', 'total', 'payment_method', 'status', 'created_at'])]
+#[Fillable(['outlet_id', 'shift_id', 'kasir_id', 'invoice_no', 'queue_no', 'total', 'payment_method', 'coupon_id', 'status', 'created_at'])]
 class Order extends Model
 {
     public $timestamps = false;
@@ -57,7 +57,7 @@ class Order extends Model
 
     public function coupon()
     {
-        return $this->hasOne(Coupon::class);
+        return $this->belongsTo(Coupon::class);
     }
 
     public function cancellationRequests()

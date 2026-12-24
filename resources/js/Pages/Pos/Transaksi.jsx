@@ -438,7 +438,7 @@ function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit
                                         onChange={(e) => setKupon(e.target.value.toUpperCase())}
                                     />
                                     <p className="text-[13px] text-muted-foreground">
-                                        Kupon berlaku untuk semua produk dan menggantikan seluruh total ({fmt(total)}). Kupon dipakai satu kali dan tampil Rp0 di kas.
+                                        Kupon menggantikan seluruh total ({fmt(total)}) sesuai batas jumlah menu dan kuota pakai pada kode kupon, tampil Rp0 di kas.
                                     </p>
                                     {errors.coupon_code && <p className="text-sm text-destructive">{errors.coupon_code}</p>}
                                 </div>

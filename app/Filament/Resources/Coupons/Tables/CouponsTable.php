@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\Coupons\Tables;
 
 use App\Filament\Support\CompanyRoleAccess;
-use App\Filament\Support\Idr;
 use App\Models\Coupon;
 use App\Models\Outlet;
 use App\Services\Pos\CouponService;
@@ -24,7 +23,13 @@ class CouponsTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn ($query) => $query->with(['outlet', 'creator', 'order', 'usedOutlet'])
+            ->modifyQueryUsing(fn ($query) => $query->with([
+                'outlet',
+                'creator',
+                'order',
+                'orders' => fn ($q) => $q->select(['id', 'coupon_id', 'invoice_no'])->where('status', '!=', 'dibatalkan'),
+                'usedOutlet',
+            ])
                 // Yang masih bisa dipakai di atas (kedaluwarsa paling dekat dulu), lalu terpakai/batal terbaru.
                 ->orderByRaw("CASE WHEN status = 'aktif' AND expires_on >= CURDATE() THEN 0 ELSE 1 END")
                 ->orderByRaw("CASE WHEN status = 'aktif' AND expires_on >= CURDATE() THEN expires_on END ASC")
@@ -32,11 +37,8 @@ class CouponsTable
             ->persistFiltersInSession(false)
             ->columns([
                 TextColumn::make('code')->label('Kode')->formatStateUsing(fn ($state, $record) => $record->displayCode())->copyable()->copyableState(fn ($record) => $record->displayCode())->searchable()->weight('bold'),
-                TextColumn::make('nominal')
-                    ->label('Nominal')
-                    ->formatStateUsing(fn ($state): ?string => $state !== null ? Idr::format($state) : null)
-                    ->placeholder('—')
-                    ->sortable(),
+                TextColumn::make('usage')->label('Kuota pakai')->state(fn (Coupon $record): string => $record->displayUsage()),
+                TextColumn::make('max_items')->label('Maks. menu')->formatStateUsing(fn ($state): ?string => $state !== null ? $state.' menu' : null)->placeholder('Tanpa batas'),
                 TextColumn::make('status')->label('Status')->badge()
                     ->state(fn ($record) => $record->displayStatus())
                     ->formatStateUsing(fn ($state) => self::DISPLAY_STATUSES[$state] ?? $state)
@@ -46,15 +48,31 @@ class CouponsTable
                 TextColumn::make('expires_on')->label('Berlaku s.d.')->date('d M Y'),
                 TextColumn::make('outlet.name')->label('Outlet')->placeholder('Semua outlet'),
                 TextColumn::make('note')->label('Catatan')->limit(40)->placeholder('—')->tooltip(fn ($record) => $record->note),
-                TextColumn::make('used_at')->label('Dipakai')->dateTime('d M Y H:i')->placeholder('—'),
+                TextColumn::make('used_at')->label('Terakhir dipakai')->dateTime('d M Y H:i')->placeholder('—'),
                 TextColumn::make('usedOutlet.name')->label('Dipakai di')->placeholder('—'),
-                TextColumn::make('order.invoice_no')->label('Invoice')->placeholder('—'),
+                TextColumn::make('invoices')
+                    ->label('Invoice')
+                    ->state(function (Coupon $record): ?string {
+                        $invoices = $record->orders->pluck('invoice_no')->filter()->values();
+                        if ($invoices->isEmpty() && $record->order?->invoice_no) {
+                            return $record->order->invoice_no;
+                        }
+
+                        return $invoices->isNotEmpty() ? $invoices->implode(', ') : null;
+                    })
+                    ->limit(30)
+                    ->tooltip(fn (Coupon $record): ?string => $record->orders->pluck('invoice_no')->filter()->implode(', ') ?: $record->order?->invoice_no)
+                    ->placeholder('—'),
                 TextColumn::make('creator.name')->label('Dibuat oleh')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('created_at')->label('Dibuat')->dateTime('d M Y H:i')->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filters([
                 Filter::make('masih_berlaku')->label('Masih bisa dipakai')
-                    ->query(fn ($query) => $query->where('status', 'aktif')->whereDate('expires_on', '>=', today()))->default(),
+                    ->query(fn ($query) => $query
+                        ->where('status', 'aktif')
+                        ->whereDate('expires_on', '>=', today())
+                        ->where(fn ($q) => $q->whereNull('usage_limit')->orWhereColumn('used_count', '<', 'usage_limit')))
+                    ->default(),
                 SelectFilter::make('status')->label('Status')->options(self::DISPLAY_STATUSES)
                     ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
                         'kedaluwarsa' => $query->where('status', 'aktif')->whereDate('expires_on', '<', today()),

@@ -11,9 +11,9 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Kupon pembayaran (aturan sementara, 2026-10-04): kode sekali pakai, berlaku untuk SEMUA produk dan menggantikan penuh
- * total satu transaksi. Siapa yang berhak diinformasikan lewat WhatsApp (di luar sistem); Admin Pusat membuat kodenya.
- * Kupon tidak masuk kas fisik maupun pendapatan (promosi); HPP tetap dihitung.
+ * Kupon pembayaran (WhatsApp gateway): kode dengan kuota pakai (terbatas atau tak terbatas) dan batas jumlah menu
+ * per transaksi, menggantikan penuh total transaksi yang memenuhi syarat. Kupon tidak masuk kas fisik maupun
+ * pendapatan (promosi); HPP tetap dihitung.
  */
 class CouponService
 {
@@ -23,8 +23,15 @@ class CouponService
     private const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
     /** @return list<Coupon> */
-    public function generate(int $count, User $admin, int $validDays = self::DEFAULT_VALID_DAYS, ?int $outletId = null, ?string $note = null, int|float|null $nominal = null): array
-    {
+    public function generate(
+        int $count,
+        User $admin,
+        int $validDays = self::DEFAULT_VALID_DAYS,
+        ?int $outletId = null,
+        ?string $note = null,
+        ?int $usageLimit = 1,
+        ?int $maxItems = null,
+    ): array {
         if ($count < 1 || $count > 100) {
             throw new RuntimeException('Jumlah kupon harus antara 1 dan 100.');
         }
@@ -33,21 +40,27 @@ class CouponService
             throw new RuntimeException('Masa berlaku harus antara 1 dan 365 hari.');
         }
 
-        if ($nominal !== null && $nominal < 0) {
-            throw new RuntimeException('Nominal kupon tidak boleh negatif.');
+        if ($usageLimit !== null && $usageLimit < 1) {
+            throw new RuntimeException('Kuota pakai kupon minimal 1 (atau kosongkan untuk tak terbatas).');
+        }
+
+        if ($maxItems !== null && $maxItems < 1) {
+            throw new RuntimeException('Maksimal menu per transaksi minimal 1 (atau kosongkan untuk tanpa batas).');
         }
 
         if ($outletId !== null && ! Outlet::whereKey($outletId)->exists()) {
             throw new RuntimeException('Outlet tidak ditemukan.');
         }
 
-        $coupons = DB::transaction(function () use ($count, $admin, $validDays, $outletId, $note, $nominal) {
+        $coupons = DB::transaction(function () use ($count, $admin, $validDays, $outletId, $note, $usageLimit, $maxItems) {
             $made = [];
             for ($i = 0; $i < $count; $i++) {
                 $made[] = Coupon::create([
                     'code' => $this->uniqueCode(),
                     'status' => 'aktif',
-                    'nominal' => $nominal,
+                    'usage_limit' => $usageLimit,
+                    'used_count' => 0,
+                    'max_items' => $maxItems,
                     'expires_on' => now()->addDays($validDays)->toDateString(),
                     'outlet_id' => $outletId,
                     'note' => filled($note) ? mb_substr(trim($note), 0, 200) : null,
@@ -58,7 +71,12 @@ class CouponService
             return $made;
         });
 
-        ActivityLogger::log('coupon.generated', "Membuat {$count} kupon (berlaku {$validDays} hari)", null, ['jumlah' => $count, 'nominal' => $nominal, 'catatan' => $note], $admin);
+        ActivityLogger::log('coupon.generated', "Membuat {$count} kupon (berlaku {$validDays} hari)", null, [
+            'jumlah' => $count,
+            'kuota' => $usageLimit,
+            'maks_menu' => $maxItems,
+            'catatan' => $note,
+        ], $admin);
 
         return $coupons;
     }
@@ -71,8 +89,8 @@ class CouponService
         return str_starts_with($clean, 'KPN') && strlen($clean) === 11 ? substr($clean, 3) : $clean;
     }
 
-    /** Periksa kupon untuk outlet tertentu TANPA memakainya. */
-    public function check(string $code, int $outletId): Coupon
+    /** Periksa kupon untuk outlet dan jumlah item keranjang tertentu TANPA memakainya. */
+    public function check(string $code, int $outletId, ?int $totalMenuQty = null): Coupon
     {
         $coupon = Coupon::where('code', $this->normalize($code))->first();
 
@@ -80,7 +98,11 @@ class CouponService
             throw new RuntimeException('Kode kupon tidak ditemukan.');
         }
 
-        if ($coupon->status === 'terpakai') {
+        if ($coupon->status === 'terpakai' || ! $coupon->hasRemainingUses()) {
+            if ($coupon->usage_limit !== null && $coupon->usage_limit > 1) {
+                throw new RuntimeException("Kupon ini sudah dipakai maksimal ({$coupon->used_count}/{$coupon->usage_limit} kali).");
+            }
+
             throw new RuntimeException('Kupon ini sudah dipakai.');
         }
 
@@ -96,16 +118,72 @@ class CouponService
             throw new RuntimeException('Kupon ini hanya berlaku di outlet lain.');
         }
 
+        if ($totalMenuQty !== null && $coupon->max_items !== null && $totalMenuQty > $coupon->max_items) {
+            throw new RuntimeException("Kupon ini maksimal berlaku untuk {$coupon->max_items} menu per transaksi (keranjang berisi {$totalMenuQty} menu).");
+        }
+
         return $coupon;
     }
 
-    /** Pakai kupon untuk sebuah order (dipanggil di dalam transaksi pembuatan order; kunci baris anti dobel pakai). */
-    public function redeem(string $code, Order $order): Coupon
+    /** Pakai kupon untuk sebuah order (dipanggil di dalam transaksi pembuatan order; kunci baris anti balap kuota). */
+    public function redeem(string $code, Order $order, ?int $totalMenuQty = null): Coupon
     {
         Coupon::where('code', $this->normalize($code))->lockForUpdate()->first();
 
-        $coupon = $this->check($code, $order->outlet_id);
-        $coupon->update(['status' => 'terpakai', 'order_id' => $order->id, 'used_outlet_id' => $order->outlet_id, 'used_at' => now()]);
+        $totalMenuQty ??= (int) ($order->relationLoaded('items')
+            ? $order->items->sum('qty')
+            : $order->items()->sum('qty'));
+
+        $coupon = $this->check($code, $order->outlet_id, $totalMenuQty > 0 ? $totalMenuQty : null);
+        $nextUsedCount = $coupon->used_count + 1;
+        $exhausted = $coupon->usage_limit !== null && $nextUsedCount >= $coupon->usage_limit;
+
+        $coupon->update([
+            'status' => $exhausted ? 'terpakai' : 'aktif',
+            'used_count' => $nextUsedCount,
+            'order_id' => $order->id,
+            'used_outlet_id' => $order->outlet_id,
+            'used_at' => now(),
+        ]);
+
+        $order->update(['coupon_id' => $coupon->id]);
+
+        return $coupon;
+    }
+
+    /** Kembalikan 1 kuota pakai kupon saat pesanan berbayar kupon resmi dibatalkan oleh Admin Pusat. */
+    public function restoreForCancelledOrder(Order $order): ?Coupon
+    {
+        if ($order->payment_method !== 'kupon') {
+            return null;
+        }
+
+        $coupon = $order->coupon_id
+            ? Coupon::whereKey($order->coupon_id)->lockForUpdate()->first()
+            : Coupon::where('order_id', $order->id)->lockForUpdate()->first();
+
+        if (! $coupon) {
+            return null;
+        }
+
+        $nextUsedCount = max(0, $coupon->used_count - 1);
+        $nextStatus = $coupon->status === 'dibatalkan'
+            ? 'dibatalkan'
+            : (($coupon->usage_limit === null || $nextUsedCount < $coupon->usage_limit) ? 'aktif' : 'terpakai');
+
+        $latestActiveOrder = Order::where('coupon_id', $coupon->id)
+            ->where('id', '!=', $order->id)
+            ->where('status', '!=', 'dibatalkan')
+            ->latest('id')
+            ->first();
+
+        $coupon->update([
+            'status' => $nextStatus,
+            'used_count' => $nextUsedCount,
+            'order_id' => $latestActiveOrder?->id,
+            'used_outlet_id' => $latestActiveOrder?->outlet_id,
+            'used_at' => $latestActiveOrder?->created_at,
+        ]);
 
         return $coupon;
     }

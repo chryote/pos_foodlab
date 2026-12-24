@@ -11,6 +11,7 @@ use App\Models\IngredientStock;
 use App\Models\Shift;
 use App\Models\StockMovement;
 use App\Services\ActivityLogger;
+use App\Services\Pos\OrderCancellationService;
 use App\Services\Pos\OutletLotService;
 use App\Support\IngredientGroups;
 use App\Support\OutletStockScope;
@@ -122,8 +123,9 @@ class ClosingStockController extends Controller
         $costs = Ingredient::pluck('cost_per_unit', 'id');
         $hasKerugian = false;
         $kerugianNilai = 0.0;
+        $autoApprovedCount = 0;
 
-        DB::transaction(function () use ($data, $outlet, $shift, $stockLevels, $breakdown, $costs, &$hasKerugian, &$kerugianNilai) {
+        DB::transaction(function () use ($data, $outlet, $shift, $stockLevels, $breakdown, $costs, &$hasKerugian, &$kerugianNilai, &$autoApprovedCount) {
             $closingStock = ClosingStock::create([
                 'outlet_id' => $outlet->id,
                 'shift_id' => $shift->id,
@@ -172,18 +174,23 @@ class ClosingStockController extends Controller
             }
 
             $closingStock->update(['has_kerugian' => $hasKerugian, 'kerugian_nilai' => $kerugianNilai]);
+
+            $autoApprovedCount = app(OrderCancellationService::class)->autoApprovePendingForShift($shift, Auth::user());
         });
 
         if ($hasKerugian) {
             ActivityLogger::log('closing.kerugian', "Closing stock {$outlet->name}: stok kurang senilai Rp".number_format($kerugianNilai, 0, ',', '.'), null, ['nilai' => $kerugianNilai]);
         }
 
-        return back()->with(
-            'success',
-            $hasKerugian
-                ? 'Closing stock tersimpan. Stok yang kurang (perkiraan Rp'.number_format($kerugianNilai, 0, ',', '.').') tampil sebagai peringatan di Pusat dan SPV Regional.'
-                : 'Closing stock tersimpan.'
-        );
+        $message = $hasKerugian
+            ? 'Closing stock tersimpan. Stok yang kurang (perkiraan Rp'.number_format($kerugianNilai, 0, ',', '.').') tampil sebagai peringatan di Pusat dan SPV Regional.'
+            : 'Closing stock tersimpan.';
+
+        if ($autoApprovedCount > 0) {
+            $message .= " {$autoApprovedCount} pengajuan pembatalan pesanan disetujui otomatis.";
+        }
+
+        return back()->with('success', $message);
     }
 
     /**

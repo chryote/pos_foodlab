@@ -92,12 +92,12 @@ class CancellationRequestsTable
                     ->tooltip(fn (CancellationRequest $record): ?string => $record->note)
                     ->toggleable(),
                 TextColumn::make('decision_note')
-                    ->label('Alasan Admin')
+                    ->label('Alasan / Catatan Admin')
                     ->placeholder('—')
-                    ->limit(40)
+                    ->limit(50)
                     ->tooltip(fn (CancellationRequest $record): ?string => $record->decision_note)
                     ->description(fn (CancellationRequest $record): ?string => $record->resolved_at
-                        ? ($record->approvedBy?->name ?? 'Admin').' · '.$record->resolved_at->format('d M Y H:i')
+                        ? ($record->approvedBy?->name ?? 'Sistem (Otomatis)').' · '.$record->resolved_at->format('d M Y H:i')
                         : null),
             ])
             ->defaultSort(fn (Builder $query): Builder => $query

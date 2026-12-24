@@ -10,6 +10,7 @@ use App\Models\ClosingStock;
 use App\Models\Shift;
 use App\Services\ActivityLogger;
 use App\Services\Pos\AttendanceService;
+use App\Services\Pos\OrderCancellationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -77,6 +78,8 @@ class TutupShiftController extends Controller
             if (! ClosingStock::where('shift_id', $shift->id)->exists()) {
                 return 'no_closing_stock';
             }
+
+            app(OrderCancellationService::class)->autoApprovePendingForShift($shift, Auth::user());
 
             $summary = $this->shiftSummary($shift);
             $modalBerikutnya = isset($data['modal_berikutnya'])
