@@ -35,3 +35,4 @@ Thumbs.db
 *.sql.gz
 /deploy/node_modules
 /deploy/ssh-credentials.json
+/android-pos

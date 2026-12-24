@@ -31,6 +31,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import java.nio.charset.StandardCharsets
 
 class MainActivity : AppCompatActivity() {
@@ -92,6 +95,22 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        val rootContainer = findViewById<View>(R.id.rootContainer)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(rootContainer)
 
         config = PosUrlConfig(this)
         btPrinter = BluetoothEscPosPrinter(this, config) { onGranted, onDenied ->
@@ -360,7 +379,10 @@ class MainActivity : AppCompatActivity() {
                             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                         }
                     }.start()
-                    2 -> webView.reload()
+                    2 -> {
+                        webView.clearCache(true)
+                        webView.reload()
+                    }
                 }
             }
             .setNegativeButton("Tutup", null)
