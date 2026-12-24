@@ -6,14 +6,14 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 /** Kupon pembayaran (WhatsApp gateway): kode sekali pakai yang menggantikan penuh total satu transaksi. */
-#[Fillable(['code', 'status', 'expires_on', 'outlet_id', 'note', 'created_by', 'order_id', 'used_outlet_id', 'used_at'])]
+#[Fillable(['code', 'status', 'nominal', 'expires_on', 'outlet_id', 'note', 'created_by', 'order_id', 'used_outlet_id', 'used_at'])]
 class Coupon extends Model
 {
     public const STATUSES = ['aktif' => 'Aktif', 'terpakai' => 'Terpakai', 'dibatalkan' => 'Dibatalkan'];
 
     protected function casts(): array
     {
-        return ['expires_on' => 'date', 'used_at' => 'datetime'];
+        return ['nominal' => 'decimal:2', 'expires_on' => 'date', 'used_at' => 'datetime'];
     }
 
     public function outlet()

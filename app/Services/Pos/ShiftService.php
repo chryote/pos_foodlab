@@ -37,6 +37,8 @@ class ShiftService
                 ->first();
 
             if ($existing) {
+                $this->reconcileExistingCrew($existing, $kasirId, $crew);
+
                 return $existing;
             }
 
@@ -102,6 +104,47 @@ class ShiftService
 
             return $shift;
         });
+    }
+
+    /**
+     * Add the submitted crew to a reused shift and keep its active cashier role in sync.
+     *
+     * @param  list<array{user_id:int,role?:string,attendance_log_id?:?int}>  $crew
+     */
+    private function reconcileExistingCrew(Shift $shift, int $kasirId, array $crew): void
+    {
+        $normalizedCrew = collect($crew)
+            ->filter(fn (array $row) => isset($row['user_id']))
+            ->unique('user_id')
+            ->values();
+
+        if ($normalizedCrew->isEmpty() || ! $normalizedCrew->contains(fn (array $row) => (int) $row['user_id'] === $kasirId)) {
+            $normalizedCrew->prepend([
+                'user_id' => $kasirId,
+                'role' => 'kasir',
+                'attendance_log_id' => null,
+            ]);
+        }
+
+        foreach ($normalizedCrew as $member) {
+            $userId = (int) $member['user_id'];
+            $logId = $member['attendance_log_id'] ?? null;
+
+            $this->attachStaffToShift(
+                $shift,
+                User::findOrFail($userId),
+                $logId ? AttendanceLog::findOrFail($logId) : null,
+                $userId === $kasirId ? 'kasir' : 'barista',
+            );
+        }
+
+        ShiftStaff::where('shift_id', $shift->id)
+            ->where('user_id', '!=', $kasirId)
+            ->update(['role' => 'barista']);
+
+        ShiftStaff::where('shift_id', $shift->id)
+            ->where('user_id', $kasirId)
+            ->update(['role' => 'kasir']);
     }
 
     public function attachStaffToShift(Shift $shift, User $user, ?AttendanceLog $log = null, string $role = 'barista'): ShiftStaff

@@ -79,7 +79,39 @@ class AuthController extends Controller
             ->filter(fn (array $s) => $s['checkedIn'])
             ->values();
 
-        $kasirId = Auth::check() ? Auth::id() : $session->get('pos_login.kasir_id');
+        $resumeShiftId = $session->get('pos_resume_shift_id');
+        $resumeShift = $step === 'assign' && $resumeShiftId && $outlet
+            ? Shift::query()
+                ->with('staff.attendanceLog')
+                ->whereKey($resumeShiftId)
+                ->where('outlet_id', $outlet->id)
+                ->where('status', 'berjalan')
+                ->first()
+            : null;
+
+        if ($step === 'assign' && $resumeShiftId && ! $resumeShift) {
+            $session->forget('pos_resume_shift_id');
+        }
+
+        $resumeStaffRows = $resumeShift?->staff->keyBy('user_id') ?? collect();
+        $resumeShiftStaff = $resumeShift
+            ? $staffList->map(function (array $staff) use ($checkedInMap, $resumeStaffRows) {
+                $row = $resumeStaffRows->get($staff['id']);
+                $checkedOut = $row?->attendanceLog?->checked_out_at !== null;
+                $checkedIn = isset($checkedInMap[$staff['id']]) && ! $checkedOut;
+
+                return [
+                    ...$staff,
+                    'shiftRole' => $row?->role,
+                    'checkedIn' => $checkedIn,
+                    'checkedOut' => $checkedOut,
+                    'canSelectKasir' => $checkedIn && ! $checkedOut,
+                ];
+            })->values()
+            : collect();
+
+        $kasirId = $resumeShift?->kasir_id
+            ?? (Auth::check() ? Auth::id() : $session->get('pos_login.kasir_id'));
         $selectedKasir = $kasirId ? User::find($kasirId)?->only(['id', 'name']) : null;
         $baristas = $selectedKasir
             ? $checkedInStaff->filter(fn (array $s) => $s['id'] !== $selectedKasir['id'])->values()
@@ -92,6 +124,8 @@ class AuthController extends Controller
             'kasirs' => $staffList,
             'staff' => $staffList,
             'checkedInStaff' => $checkedInStaff,
+            'resumeShiftStaff' => $resumeShiftStaff,
+            'resumeShiftKasirId' => $resumeShift?->kasir_id,
             'step' => $step,
             'role' => $session->get('pos_login.role'),
             'selectedKasir' => $selectedKasir,

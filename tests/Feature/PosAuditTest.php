@@ -35,6 +35,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 use Livewire\Livewire;
 use RuntimeException;
 use Tests\TestCase;
@@ -125,19 +126,20 @@ class PosAuditTest extends TestCase
     public function test_coupon_generation_makes_unique_valid_codes_and_validates_limits(): void
     {
         $svc = app(CouponService::class);
-        $made = $svc->generate(5, $this->admin, 14, null, '  Kritik saran WA  ');
+        $made = $svc->generate(5, $this->admin, 14, null, '  Kritik saran WA  ', 15000);
 
         $this->assertCount(5, $made);
         $this->assertCount(5, collect($made)->pluck('code')->unique());
         $this->assertMatchesRegularExpression('/^[A-HJ-NP-Z2-9]{8}$/', $made[0]->code);
         $this->assertMatchesRegularExpression('/^KPN-[A-Z0-9]{4}-[A-Z0-9]{4}$/', $made[0]->displayCode());
+        $this->assertEquals(15000, $made[0]->nominal);
         $this->assertSame('Kritik saran WA', $made[0]->note);
         $this->assertTrue($made[0]->expires_on->isSameDay(now()->addDays(14)));
         $this->assertDatabaseHas('activity_logs', ['action' => 'coupon.generated']);
 
-        foreach ([[0, 30], [101, 30], [1, 0], [1, 400]] as [$count, $days]) {
+        foreach ([[0, 30, null], [101, 30, null], [1, 0, null], [1, 400, null], [1, 30, -1000]] as [$count, $days, $nominal]) {
             try {
-                $svc->generate($count, $this->admin, $days);
+                $svc->generate($count, $this->admin, $days, null, null, $nominal);
                 $this->fail('Harus ditolak');
             } catch (RuntimeException $e) {
                 $this->assertNotEmpty($e->getMessage());
@@ -221,6 +223,59 @@ class PosAuditTest extends TestCase
         $this->assertSame(0, Order::count());
     }
 
+    public function test_tutup_shift_summarizes_redeemed_coupon_nominal_and_menu_breakdown(): void
+    {
+        $matcha = Product::create(['category_id' => $this->product->category_id, 'name' => 'Matcha Latte', 'price' => 12000, 'is_active' => true]);
+        $this->coupon(['code' => 'KPN11111', 'nominal' => 15000]);
+        $this->coupon(['code' => 'KPN22222', 'nominal' => 20000]);
+        $this->coupon(['code' => 'KPN33333', 'nominal' => 10000]);
+
+        // Order kupon 1: 2x Kopi Hitam (16.000) memakai kupon nominal 15.000
+        $this->pay(['payment_method' => 'kupon', 'coupon_code' => 'KPN11111', 'tunai_dibayar' => null])->assertSessionHasNoErrors();
+        $firstCouponOrder = Order::latest('id')->first();
+
+        // Order kupon 2: 1x Kopi Hitam (8.000) + 1x Matcha Latte (12.000) memakai kupon nominal 20.000
+        $this->pay([
+            'items' => [
+                ['product_id' => $this->product->id, 'qty' => 1],
+                ['product_id' => $matcha->id, 'qty' => 1],
+            ],
+            'payment_method' => 'kupon',
+            'coupon_code' => 'KPN22222',
+            'tunai_dibayar' => null,
+        ])->assertSessionHasNoErrors();
+        $secondCouponOrder = Order::latest('id')->first();
+
+        // Order kupon 3 dibatalkan: tidak boleh ikut sum nominal maupun rincian menu
+        $this->pay(['payment_method' => 'kupon', 'coupon_code' => 'KPN33333', 'tunai_dibayar' => null], 1)->assertSessionHasNoErrors();
+        Order::latest('id')->first()->update(['status' => 'dibatalkan']);
+
+        // Order tunai biasa: tetap masuk totalPenjualan dan tidak masuk rincian kupon
+        $this->pay([], 1)->assertSessionHasNoErrors();
+
+        $this->actingAs($this->kasir)
+            ->get($this->url('/pos/tutup-shift'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Pos/TutupShift')
+                ->where('shift.kuponSales', 0)
+                ->where('shift.kuponCount', 2)
+                ->where('shift.kuponNominal', 35000)
+                ->where('shift.totalPenjualan', 8000)
+                ->where('shift.kuponItems', [
+                    [
+                        'orderId' => $firstCouponOrder->id,
+                        'name' => 'Kopi Hitam ×2',
+                        'total' => 15000,
+                    ],
+                    [
+                        'orderId' => $secondCouponOrder->id,
+                        'name' => 'Kopi Hitam ×1, Matcha Latte ×1',
+                        'total' => 20000,
+                    ],
+                ]));
+    }
+
     public function test_qris_placeholder_records_order_with_qris_lain_lain_detail_and_excludes_cash_drawer(): void
     {
         $response = $this->pay(['payment_method' => 'qris', 'tunai_dibayar' => null]);
@@ -255,12 +310,14 @@ class PosAuditTest extends TestCase
     {
         $this->actingAs($this->admin);
         Livewire::test(ListCoupons::class)
-            ->callAction('generate', ['count' => 3, 'days' => 20, 'outlet_id' => $this->outlet->id, 'note' => 'Promo WA'])
+            ->callAction('generate', ['count' => 3, 'nominal' => 15000, 'days' => 20, 'outlet_id' => $this->outlet->id, 'note' => 'Promo WA'])
             ->assertHasNoActionErrors();
         $this->assertSame(3, Coupon::count());
         $first = Coupon::first();
+        $this->assertEquals(15000, $first->nominal);
 
         Livewire::test(ListCoupons::class)->assertCanSeeTableRecords(Coupon::all())
+            ->assertSee('Rp15.000')
             ->callAction(TestAction::make('cancel')->table($first))->assertHasNoActionErrors();
         $this->assertSame('dibatalkan', $first->fresh()->status);
 

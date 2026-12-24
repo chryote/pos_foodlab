@@ -30,6 +30,11 @@ class Product extends Model
         return $this->hasMany(ProductIngredient::class);
     }
 
+    public function schedules()
+    {
+        return $this->hasMany(MenuSchedule::class);
+    }
+
     /**
      * Biaya bahan per 1 porsi: resep x harga serah (jatuh ke biaya produksi bila harga serah kosong). Memuat `ingredients.ingredient`
      * bila belum (daftar sebaiknya eager load agar tidak N+1).

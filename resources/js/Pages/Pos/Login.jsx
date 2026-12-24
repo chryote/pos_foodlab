@@ -281,9 +281,18 @@ function FaceAttendanceStep({ staff, checkedInStaff, errors }) {
     );
 }
 
-function AssignKasirStep({ checkedInStaff, errors }) {
-    const [kasirId, setKasirId] = useState(checkedInStaff[0]?.id ?? null);
+function AssignKasirStep({ checkedInStaff, resumeShiftStaff = [], resumeShiftKasirId, errors }) {
+    const candidates = resumeShiftStaff.length > 0 ? resumeShiftStaff : checkedInStaff;
+    const selectableStaff = candidates.filter((person) => person.canSelectKasir ?? person.checkedIn);
+    const [kasirId, setKasirId] = useState(() => {
+        const preferredId = resumeShiftKasirId ?? checkedInStaff[0]?.id;
+
+        return selectableStaff.some((person) => person.id === preferredId)
+            ? preferredId
+            : selectableStaff[0]?.id ?? null;
+    });
     const [processing, setProcessing] = useState(false);
+    const isResumingShift = resumeShiftStaff.length > 0;
 
     function submit() {
         if (!kasirId) return;
@@ -306,22 +315,33 @@ function AssignKasirStep({ checkedInStaff, errors }) {
             </button>
 
             <div>
-                <h2 className="text-lg font-semibold">Set Kasir Shift</h2>
+                <h2 className="text-lg font-semibold">{isResumingShift ? 'Lanjutkan Shift Berjalan' : 'Set Kasir Shift'}</h2>
                 <p className="text-sm text-muted-foreground">
-                    Pilih 1 karyawan sebagai <span className="font-medium text-foreground">Kasir</span>. Karyawan lain yang sudah absensi bertugas sebagai <span className="font-medium text-foreground">Barista</span>.
+                    {isResumingShift
+                        ? 'Pilih Kasir untuk melanjutkan shift. Karyawan yang belum presensi atau sudah Pulang tetap ditampilkan tetapi tidak dapat dipilih.'
+                        : <>Pilih 1 karyawan sebagai <span className="font-medium text-foreground">Kasir</span>. Karyawan lain yang sudah absensi bertugas sebagai <span className="font-medium text-foreground">Barista</span>.</>}
                 </p>
             </div>
 
             <div className="grid auto-rows-fr grid-cols-2 gap-4 sm:grid-cols-3">
-                {checkedInStaff.map((person) => {
+                {candidates.map((person) => {
                     const isKasir = kasirId === person.id;
+                    const isSelectable = person.canSelectKasir ?? person.checkedIn;
+                    const statusLabel = person.checkedOut
+                        ? 'Pulang'
+                        : !person.checkedIn
+                          ? 'Belum presensi'
+                          : isKasir
+                            ? 'Kasir'
+                            : 'Barista';
 
                     return (
                         <button
                             key={person.id}
                             type="button"
-                            disabled={processing}
+                            disabled={processing || !isSelectable}
                             onClick={() => setKasirId(person.id)}
+                            aria-pressed={isKasir}
                             className={`flex min-h-36 flex-col items-center justify-center gap-2.5 rounded-2xl border px-3 py-5 transition active:scale-[0.98] disabled:opacity-50 ${
                                 isKasir
                                     ? 'border-primary bg-primary/5 ring-2 ring-primary'
@@ -341,9 +361,11 @@ function AssignKasirStep({ checkedInStaff, errors }) {
                             <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                                 isKasir
                                     ? 'bg-primary text-primary-foreground'
-                                    : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
+                                    : person.checkedOut || !person.checkedIn
+                                      ? 'bg-muted text-muted-foreground'
+                                      : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
                             }`}>
-                                {isKasir ? 'Kasir' : 'Barista'}
+                                {statusLabel}
                             </span>
                         </button>
                     );
@@ -385,6 +407,14 @@ function ChecklistStep({ errors, selectedKasir, baristas = [], checklistItems = 
         setTimeout(submitToServer, 1750);
     }
 
+    function greetingMessage() {
+        const hour = new Date().getHours();
+        if (hour < 12) return 'Selamat pagi';
+        if (hour < 15) return 'Selamat siang';
+        if (hour < 18) return 'Selamat sore';
+        return 'Selamat malam';
+    }
+
     return (
         <div className="relative flex flex-col gap-4">
             {showMotivation && (
@@ -392,7 +422,7 @@ function ChecklistStep({ errors, selectedKasir, baristas = [], checklistItems = 
                     <div className="flex flex-col items-center gap-2 rounded-2xl bg-card px-10 py-9 text-center shadow-lg">
                         <div className="text-4xl">🔥</div>
                         <div className="text-sm font-semibold">
-                            Semangat pagi, {selectedKasir?.name}! Booth siap melayani pelanggan hari ini 💪
+                            {greetingMessage()}, {selectedKasir?.name}! Booth siap melayani pelanggan hari ini 💪
                         </div>
                     </div>
                 </div>
@@ -460,6 +490,8 @@ export default function Login({
     outlet,
     staff = [],
     checkedInStaff = [],
+    resumeShiftStaff = [],
+    resumeShiftKasirId = null,
     step,
     selectedKasir,
     baristas = [],
@@ -504,6 +536,8 @@ export default function Login({
                         {step === 'assign' && (
                             <AssignKasirStep
                                 checkedInStaff={checkedInStaff}
+                                resumeShiftStaff={resumeShiftStaff}
+                                resumeShiftKasirId={resumeShiftKasirId}
                                 errors={errors}
                             />
                         )}
