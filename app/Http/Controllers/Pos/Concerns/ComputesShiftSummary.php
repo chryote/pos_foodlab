@@ -25,6 +25,25 @@ trait ComputesShiftSummary
         $totalPenjualan = (float) $nonCancelled->where('payment_method', '!=', 'kupon')->sum('total');
         $tunaiSales = (float) $nonCancelled->where('payment_method', 'tunai')->sum('total');
         $qrisSales = (float) $nonCancelled->where('payment_method', 'qris')->sum('total');
+        $kuponOrders = $nonCancelled->where('payment_method', 'kupon');
+        if ($kuponOrders->isNotEmpty()) {
+            $kuponOrders->loadMissing(['coupon:id,order_id,nominal', 'items.product:id,name']);
+        }
+        $kuponNominal = (float) $kuponOrders->sum(fn (Order $order) => (float) ($order->coupon?->nominal ?? 0));
+        $kuponItems = $kuponOrders
+            ->map(function (Order $order): array {
+                $menuSummary = $order->items
+                    ->map(fn ($item) => ($item->product?->name ?? 'Menu').' ×'.(int) $item->qty)
+                    ->implode(', ');
+
+                return [
+                    'orderId' => (int) $order->id,
+                    'name' => $menuSummary ?: ($order->invoice_no ?? 'Kupon'),
+                    'total' => (float) ($order->coupon?->nominal ?? 0),
+                ];
+            })
+            ->values()
+            ->all();
         $pendingCancellations = CancellationRequest::whereIn('order_id', $orders->pluck('id'))->where('status', 'menunggu')->count();
         $pengeluaran = (float) Expense::where('shift_id', $shift->id)->sum('nominal');
         $modal = (float) $shift->modal_awal;
@@ -46,7 +65,9 @@ trait ComputesShiftSummary
             'tunaiSales' => $tunaiSales,
             'qrisSales' => $qrisSales,
             'kuponSales' => 0,
-            'kuponCount' => $nonCancelled->where('payment_method', 'kupon')->count(),
+            'kuponNominal' => $kuponNominal,
+            'kuponCount' => $kuponOrders->count(),
+            'kuponItems' => $kuponItems,
             'pendingCancellations' => $pendingCancellations,
             'pengeluaran' => $pengeluaran,
             'kasSistem' => $kasSistem,

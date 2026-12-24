@@ -23,7 +23,7 @@ class CouponService
     private const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
     /** @return list<Coupon> */
-    public function generate(int $count, User $admin, int $validDays = self::DEFAULT_VALID_DAYS, ?int $outletId = null, ?string $note = null): array
+    public function generate(int $count, User $admin, int $validDays = self::DEFAULT_VALID_DAYS, ?int $outletId = null, ?string $note = null, int|float|null $nominal = null): array
     {
         if ($count < 1 || $count > 100) {
             throw new RuntimeException('Jumlah kupon harus antara 1 dan 100.');
@@ -33,16 +33,21 @@ class CouponService
             throw new RuntimeException('Masa berlaku harus antara 1 dan 365 hari.');
         }
 
+        if ($nominal !== null && $nominal < 0) {
+            throw new RuntimeException('Nominal kupon tidak boleh negatif.');
+        }
+
         if ($outletId !== null && ! Outlet::whereKey($outletId)->exists()) {
             throw new RuntimeException('Outlet tidak ditemukan.');
         }
 
-        $coupons = DB::transaction(function () use ($count, $admin, $validDays, $outletId, $note) {
+        $coupons = DB::transaction(function () use ($count, $admin, $validDays, $outletId, $note, $nominal) {
             $made = [];
             for ($i = 0; $i < $count; $i++) {
                 $made[] = Coupon::create([
                     'code' => $this->uniqueCode(),
                     'status' => 'aktif',
+                    'nominal' => $nominal,
                     'expires_on' => now()->addDays($validDays)->toDateString(),
                     'outlet_id' => $outletId,
                     'note' => filled($note) ? mb_substr(trim($note), 0, 200) : null,
@@ -53,7 +58,7 @@ class CouponService
             return $made;
         });
 
-        ActivityLogger::log('coupon.generated', "Membuat {$count} kupon (berlaku {$validDays} hari)", null, ['jumlah' => $count, 'catatan' => $note], $admin);
+        ActivityLogger::log('coupon.generated', "Membuat {$count} kupon (berlaku {$validDays} hari)", null, ['jumlah' => $count, 'nominal' => $nominal, 'catatan' => $note], $admin);
 
         return $coupons;
     }

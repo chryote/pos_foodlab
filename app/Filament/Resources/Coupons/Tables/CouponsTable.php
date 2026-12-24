@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Coupons\Tables;
 
 use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Support\Idr;
 use App\Models\Coupon;
 use App\Models\Outlet;
 use App\Services\Pos\CouponService;
@@ -31,10 +32,17 @@ class CouponsTable
             ->persistFiltersInSession(false)
             ->columns([
                 TextColumn::make('code')->label('Kode')->formatStateUsing(fn ($state, $record) => $record->displayCode())->copyable()->copyableState(fn ($record) => $record->displayCode())->searchable()->weight('bold'),
+                TextColumn::make('nominal')
+                    ->label('Nominal')
+                    ->formatStateUsing(fn ($state): ?string => $state !== null ? Idr::format($state) : null)
+                    ->placeholder('—')
+                    ->sortable(),
                 TextColumn::make('status')->label('Status')->badge()
                     ->state(fn ($record) => $record->displayStatus())
                     ->formatStateUsing(fn ($state) => self::DISPLAY_STATUSES[$state] ?? $state)
-                    ->color(fn ($state) => match ($state) { 'aktif' => 'success', 'terpakai' => 'gray', 'kedaluwarsa' => 'warning', default => 'danger' }),
+                    ->color(fn ($state) => match ($state) {
+                        'aktif' => 'success', 'terpakai' => 'gray', 'kedaluwarsa' => 'warning', default => 'danger'
+                    }),
                 TextColumn::make('expires_on')->label('Berlaku s.d.')->date('d M Y'),
                 TextColumn::make('outlet.name')->label('Outlet')->placeholder('Semua outlet'),
                 TextColumn::make('note')->label('Catatan')->limit(40)->placeholder('—')->tooltip(fn ($record) => $record->note),

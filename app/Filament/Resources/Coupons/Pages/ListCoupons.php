@@ -30,14 +30,17 @@ class ListCoupons extends ListRecords
                 ->modalDescription('Kupon berlaku untuk semua produk dan menggantikan penuh total satu transaksi. Siapa yang berhak diinformasikan lewat WhatsApp; kirim kodenya ke penerima.')
                 ->schema([
                     TextInput::make('count')->label('Jumlah kupon')->numeric()->default(1)->minValue(1)->maxValue(100)->required(),
+                    TextInput::make('nominal')->label('Nominal')->prefix('Rp')->numeric()->minValue(0)->placeholder('Opsional (mis. 15000)'),
                     TextInput::make('days')->label('Berlaku (hari)')->numeric()->default(CouponService::DEFAULT_VALID_DAYS)->minValue(1)->maxValue(365)->required(),
                     Select::make('outlet_id')->label('Outlet')->options(fn () => Outlet::orderBy('name')->pluck('name', 'id'))->placeholder('Semua outlet')->native(false),
                     Textarea::make('note')->label('Catatan (mis. penerima / alasan)')->rows(2)->maxLength(200),
                 ])
                 ->modalSubmitActionLabel('Buat')
                 ->action(function (array $data, CouponService $service) {
+                    $nominal = filled($data['nominal'] ?? null) ? (float) $data['nominal'] : null;
+
                     try {
-                        $coupons = $service->generate((int) $data['count'], auth()->user(), (int) $data['days'], $data['outlet_id'] ?: null, $data['note'] ?? null);
+                        $coupons = $service->generate((int) $data['count'], auth()->user(), (int) $data['days'], $data['outlet_id'] ?: null, $data['note'] ?? null, $nominal);
                     } catch (RuntimeException $e) {
                         Notification::make()->title($e->getMessage())->danger()->send();
 

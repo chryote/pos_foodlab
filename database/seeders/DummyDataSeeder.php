@@ -555,6 +555,7 @@ class DummyDataSeeder extends Seeder
             Coupon::create([
                 'code' => strtoupper(substr(md5('DEV-KPN-'.$this->scale.'-'.$i), 0, 8)),
                 'status' => $status,
+                'nominal' => [10000, 15000, 20000, 25000][$i % 4],
                 'expires_on' => $expiresOn,
                 'outlet_id' => ($i % 3 === 0) ? $outletIds[$i % count($outletIds)] : null,
                 'note' => $notes[$i % count($notes)],

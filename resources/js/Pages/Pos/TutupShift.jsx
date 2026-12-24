@@ -247,18 +247,35 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
                                         {[
                                             ['Tunai', shift.tunaiSales],
                                             ['QRIS', shift.qrisSales],
-                                            ['Kupon', shift.kuponSales],
                                         ].map(([label, value]) => (
                                             <div key={label} className="flex justify-between text-sm">
                                                 <span className="text-muted-foreground">{label}</span>
-                                                <span className="font-semibold">
-                                                    {fmt(value)}
-                                                    {label === 'Kupon' && shift.kuponCount > 0 ? ` (${shift.kuponCount} transaksi)` : ''}
-                                                </span>
+                                                <span className="font-semibold">{fmt(value)}</span>
                                             </div>
                                         ))}
+                                        <div className="flex flex-col gap-1.5">
+                                            <div className="flex justify-between text-sm">
+                                                <span className="text-muted-foreground">Kupon</span>
+                                                <span className="font-semibold">
+                                                    {fmt(shift.kuponNominal ?? 0)}
+                                                    {shift.kuponCount > 0 ? ` (${shift.kuponCount} transaksi)` : ''}
+                                                </span>
+                                            </div>
+                                            {(shift.kuponItems?.length ?? 0) > 0 && (
+                                                <div className="flex flex-col gap-1 border-l-2 border-border pl-3 text-[13px]">
+                                                    {shift.kuponItems.map((item) => (
+                                                        <div key={item.orderId} className="flex justify-between gap-2 text-muted-foreground">
+                                                            <span>{item.name}</span>
+                                                            <span className="font-medium tabular-nums text-foreground">
+                                                                {fmt(item.total)}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
                                         <p className="text-[13px] text-muted-foreground">
-                                            Kupon ditampilkan Rp0 di rekap kas — bukan kas fisik yang diterima.
+                                            Nominal kupon tidak dihitung ke total penjualan maupun kas fisik yang diterima.
                                         </p>
                                     </CardContent>
                                 </Card>
