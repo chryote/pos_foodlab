@@ -14,7 +14,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { loadPrinterSettings, openCashDrawer, restoreUsbPrinter } from '@/lib/printer';
+import { loadPrinterSettings, openCashDrawer, restoreBluetoothPrinter, restoreUsbPrinter } from '@/lib/printer';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 import FaceCapture from '@/components/Pos/FaceCapture';
 
@@ -45,6 +45,7 @@ export default function TutupShift({ outlet, closingStockDone, shift, shiftCrew 
 
     useEffect(() => {
         restoreUsbPrinter();
+        restoreBluetoothPrinter();
     }, []);
 
     useEffect(() => {

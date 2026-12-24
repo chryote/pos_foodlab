@@ -44,7 +44,7 @@ import HeaderClock from '@/components/Pos/HeaderClock';
 import FaceCapture from '@/components/Pos/FaceCapture';
 import PrinterSettings from '@/components/Pos/PrinterSettings';
 import StrukPaper from '@/components/Pos/StrukPaper';
-import { loadPrinterSettings, openCashDrawer, printReceipt, restoreUsbPrinter } from '@/lib/printer';
+import { loadPrinterSettings, openCashDrawer, printReceipt, restoreBluetoothPrinter, restoreUsbPrinter } from '@/lib/printer';
 import ChangelogFab, {
     CHANGELOG_FAB_VISIBILITY_KEY,
     updateChangelogFabVisibility,
@@ -989,9 +989,10 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     serverOffsetRef.current = serverOffsetMs;
     const [wibClock, setWibClock] = useState(() => getWibClock(serverOffsetMs));
 
-    // Pulihkan izin printer USB yang sebelumnya sudah dipilih di perangkat ini.
+    // Pulihkan izin printer USB/Bluetooth yang sebelumnya sudah dipilih di perangkat ini.
     useEffect(() => {
         restoreUsbPrinter();
+        restoreBluetoothPrinter();
     }, []);
 
     useEffect(() => {
