@@ -54,6 +54,83 @@ function fmt(n) {
     return 'Rp' + Math.round(n).toLocaleString('id-ID');
 }
 
+const WIB_TIME_FORMATTER = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Jakarta',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+});
+
+const WEEKDAY_ISO_MAP = {
+    Mon: 1,
+    Tue: 2,
+    Wed: 3,
+    Thu: 4,
+    Fri: 5,
+    Sat: 6,
+    Sun: 7,
+};
+
+function getWibClock(serverOffsetMs = 0) {
+    const parts = WIB_TIME_FORMATTER.formatToParts(new Date(Date.now() + serverOffsetMs));
+    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+
+    return {
+        dayIso: WEEKDAY_ISO_MAP[values.weekday] ?? 1,
+        hhmm: `${values.hour ?? '00'}:${values.minute ?? '00'}`,
+    };
+}
+
+function isScheduleActiveAt(schedule, wibClock) {
+    const { dayIso, hhmm } = wibClock;
+    const from = schedule.from;
+    const until = schedule.until ?? null;
+    const days = Array.isArray(schedule.days) ? schedule.days : [];
+    const matchesDay = (targetDay) => days.length === 0 || days.includes(targetDay);
+
+    if (until === null) {
+        return matchesDay(dayIso) && hhmm >= from;
+    }
+
+    if (from === until) {
+        return matchesDay(dayIso);
+    }
+
+    if (from < until) {
+        return matchesDay(dayIso) && hhmm >= from && hhmm < until;
+    }
+
+    if (hhmm >= from) {
+        return matchesDay(dayIso);
+    }
+
+    if (hhmm < until) {
+        const yesterdayIso = dayIso === 1 ? 7 : dayIso - 1;
+        return matchesDay(yesterdayIso);
+    }
+
+    return false;
+}
+
+function isProductScheduledOut(product, wibClock) {
+    if (Array.isArray(product.unavailableSchedules) && product.unavailableSchedules.length > 0) {
+        return product.unavailableSchedules.some((schedule) => isScheduleActiveAt(schedule, wibClock));
+    }
+
+    return Boolean(product.scheduledUnavailable);
+}
+
+function formatScheduleTooltip(schedules = []) {
+    if (!Array.isArray(schedules) || schedules.length === 0) {
+        return 'Menu sedang habis sesuai jadwal.';
+    }
+
+    const windows = schedules.map((s) => (s.until ? `${s.from}–${s.until} WIB` : `mulai ${s.from} WIB`));
+
+    return `Habis terjadwal (${windows.join(', ')})`;
+}
+
 /**
  * Placeholder visual per kategori — tampil sebagai fallback ketika foto produk
  * (`product.imageUrl`) belum diunggah atau gagal dimuat.
@@ -907,6 +984,10 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     const [printerOpen, setPrinterOpen] = useState(false);
     const [attendanceOpen, setAttendanceOpen] = useState(false);
     const [flashId, setFlashId] = useState(null);   // baris keranjang yang baru bertambah (disorot sebentar, pengganti toast)
+    const serverOffsetMs = serverNow ? serverNow - Date.now() : 0;
+    const serverOffsetRef = useRef(serverOffsetMs);
+    serverOffsetRef.current = serverOffsetMs;
+    const [wibClock, setWibClock] = useState(() => getWibClock(serverOffsetMs));
 
     // Pulihkan izin printer USB yang sebelumnya sudah dipilih di perangkat ini.
     useEffect(() => {
@@ -916,6 +997,18 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     useEffect(() => {
         setChangelogFabVisible(localStorage.getItem(CHANGELOG_FAB_VISIBILITY_KEY) !== '0');
     }, []);
+
+    // Sinkronkan jam WIB (untuk status "Habis" Menu Berjangka) agar berubah tepat saat jam jadwal tiba.
+    useEffect(() => {
+        const sync = () => {
+            const next = getWibClock(serverOffsetRef.current);
+            setWibClock((prev) => (prev.hhmm === next.hhmm && prev.dayIso === next.dayIso ? prev : next));
+        };
+        sync();
+        const t = setInterval(sync, 1000);
+
+        return () => clearInterval(t);
+    }, [serverNow]);
 
     async function handleOpenDrawer() {
         const settings = loadPrinterSettings(printerDefault);
@@ -933,10 +1026,10 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         }
     }
 
-    // Keputusan Admin atas permintaan pembatalan dan jumlah antrian (dari perangkat lain di outlet yang sama) datang
-    // kapan saja: perbarui lencana tombol Antrian secara berkala.
+    // Keputusan Admin atas permintaan pembatalan, jumlah antrian, dan status menu berjangka
+    // diperbarui secara berkala agar perubahan dari Admin atau jam operasional langsung sinkron.
     useEffect(() => {
-        const t = setInterval(() => router.reload({ only: ['cancelBadge', 'queueCount'] }), 10000);
+        const t = setInterval(() => router.reload({ only: ['cancelBadge', 'queueCount', 'categories', 'serverNow'] }), 10000);
 
         return () => clearInterval(t);
     }, []);
@@ -987,6 +1080,12 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     }
 
     function handleProductClick(product) {
+        if (isProductScheduledOut(product, wibClock)) {
+            toast.error(`${product.name}: sedang habis sesuai jadwal menu.`);
+
+            return;
+        }
+
         if (remainingFor(product) === 0) {
             toast.error(`${product.name}: stok ${product.shortage ?? 'bahan'} tidak cukup`);
 
@@ -1008,6 +1107,11 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     function changeQty(productId, delta) {
         if (delta > 0) {
             const product = categories.flatMap((c) => c.products).find((p) => p.id === productId);
+            if (product && isProductScheduledOut(product, wibClock)) {
+                toast.error(`${product.name}: sedang habis sesuai jadwal menu.`);
+
+                return;
+            }
             if (product && remainingFor(product) === 0) {
                 toast.error(`${product.name}: stok ${product.shortage ?? 'bahan'} tidak cukup untuk porsi tambahan`);
 
@@ -1027,6 +1131,18 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     }
 
     function submitPayment(payment) {
+        const allProducts = categories.flatMap((c) => c.products);
+        const scheduledOutNames = cart
+            .map((item) => allProducts.find((p) => p.id === item.productId))
+            .filter((product) => product && isProductScheduledOut(product, wibClock))
+            .map((product) => product.name);
+
+        if (scheduledOutNames.length > 0) {
+            toast.error(`Menu sedang habis sesuai jadwal: ${scheduledOutNames.join(', ')}. Hapus dari keranjang terlebih dahulu.`);
+
+            return;
+        }
+
         setProcessing(true);
         router.post(
             route('pos.orders.store'),
@@ -1285,15 +1401,17 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                     </div>
                     <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 overflow-y-auto p-3 pb-20">
                         {activeProducts.map((p) => {
+                            const scheduledOut = isProductScheduledOut(p, wibClock);
                             const out = p.portions === 0;
-                            const blocked = out && stockMode === 'block';
-                            const low = !out && p.portions !== null && p.portions <= 5;
+                            const blocked = scheduledOut || (out && stockMode === 'block');
+                            const low = !scheduledOut && !out && p.portions !== null && p.portions <= 5;
                             const { Icon: CategoryIcon, className: categoryTint } = categoryVisual(p.categoryName);
 
                             return (
                                 <button
                                     key={p.id}
                                     onClick={() => handleProductClick(p)}
+                                    disabled={scheduledOut}
                                     aria-disabled={blocked}
                                     className={`relative h-40 overflow-hidden rounded-xl border border-border bg-card p-3 text-left ${blocked ? 'cursor-not-allowed bg-muted/40' : 'hover:bg-muted active:scale-[0.98]'}`}
                                 >
@@ -1304,7 +1422,12 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                                             <div className="mt-0.5 text-sm text-muted-foreground">{fmt(p.price)}</div>
                                         </div>
                                     </div>
-                                    {out && (
+                                    {scheduledOut && (
+                                        <span className="absolute right-2 top-2 rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-white shadow-sm" title={formatScheduleTooltip(p.unavailableSchedules)}>
+                                            Habis
+                                        </span>
+                                    )}
+                                    {!scheduledOut && out && (
                                         <span className="absolute right-2 top-2 rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-white shadow-sm" title={p.shortage ? `Bahan habis: ${p.shortage}` : undefined}>
                                             {stockMode === 'block' ? 'Stok habis' : 'Stok kurang'}
                                         </span>

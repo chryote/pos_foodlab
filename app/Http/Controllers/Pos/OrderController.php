@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Pos;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\CancellationRequest;
+use App\Models\MenuSchedule;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Payment;
@@ -47,6 +48,7 @@ class OrderController extends Controller
 
         // Porsi yang masih bisa dibuat per menu menurut stok bahan outlet ini (null = menu tanpa resep).
         $availability = app(StockDeductionService::class)->availability($outlet->id);
+        $scheduleMap = MenuSchedule::activeMap(now());
 
         $categories = ProductCategory::with(['products' => fn ($q) => $q->where('is_active', true)->with('documents')->orderBy('name')])
             ->get()
@@ -61,6 +63,8 @@ class OrderController extends Controller
                     'imageUrl' => $p->photoUrl(60 * 24),
                     'portions' => $availability[$p->id]['portions'] ?? null,
                     'shortage' => $availability[$p->id]['shortage'] ?? null,
+                    'scheduledUnavailable' => $scheduleMap[$p->id]['unavailable'] ?? false,
+                    'unavailableSchedules' => $scheduleMap[$p->id]['schedules'] ?? [],
                 ]),
             ])->values();
 
@@ -171,6 +175,14 @@ class OrderController extends Controller
 
         if ($products->count() !== $productIds->count()) {
             return back()->withErrors(['items' => 'Ada menu yang sudah tidak aktif. Muat ulang halaman kasir.']);
+        }
+
+        $unavailableNames = MenuSchedule::unavailableProductNames($productIds->all(), now());
+
+        if ($unavailableNames !== []) {
+            return back()->withErrors([
+                'items' => 'Menu sedang habis (jadwal menu berjangka): '.implode(', ', $unavailableNames).'.',
+            ]);
         }
 
         $total = collect($data['items'])->sum(
