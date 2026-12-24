@@ -33,9 +33,6 @@ function fmtClock(iso) {
 export default function TutupShift({ outlet, cashierName, closingStockDone, shift, shiftCrew = [], selfAttendance = null, printerDefault = 'preview', receiptFormat = null }) {
     const { props } = usePage();
     const [fisik, setFisik] = useState('');
-    const [modalBerikutnya, setModalBerikutnya] = useState(() =>
-        shift.modalAwal !== undefined && shift.modalAwal !== null ? String(Math.round(shift.modalAwal)) : ''
-    );
     const [processing, setProcessing] = useState(false);
     const [drawerBusy, setDrawerBusy] = useState(false);
     const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
@@ -60,12 +57,6 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
         restoreUsbPrinter();
         restoreBluetoothPrinter();
     }, []);
-
-    useEffect(() => {
-        setModalBerikutnya(
-            shift.modalAwal !== undefined && shift.modalAwal !== null ? String(Math.round(shift.modalAwal)) : ''
-        );
-    }, [shift.id, shift.modalAwal]);
 
     async function handleOpenDrawer() {
         setDrawerBusy(true);
@@ -100,16 +91,16 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
 
     const alreadyClosed = shift.status === 'ditutup';
     const fisikNum = fisik === '' ? null : Number(fisik);
-    const modalBerikutnyaNum = modalBerikutnya === '' ? null : Number(modalBerikutnya);
+    const modalBerikutnyaNum = Number(outlet.modalAwal ?? shift.modalAwal);
     const selisihPreview = fisikNum !== null ? fisikNum - shift.kasSistem : null;
-    const setoranPreview = fisikNum !== null && modalBerikutnyaNum !== null ? fisikNum - modalBerikutnyaNum : null;
+    const setoranPreview = fisikNum !== null ? fisikNum - modalBerikutnyaNum : null;
 
     function closeShift() {
         setConfirmCloseOpen(false);
         setProcessing(true);
         router.post(
             route('pos.tutup-shift.store'),
-            { kas_fisik: fisikNum, modal_berikutnya: modalBerikutnyaNum },
+            { kas_fisik: fisikNum },
             { onFinish: () => setProcessing(false) }
         );
     }
@@ -188,7 +179,7 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                             <div className="text-lg font-bold">Shift Ditutup</div>
                             <div className="text-sm text-muted-foreground">
                                 Kas fisik {fmt(shift.kasFisik)} (setoran {fmt(shift.setoran)}, modal shift berikutnya{' '}
-                                {fmt(shift.modalBerikutnya ?? shift.modalAwal)}) tercatat dengan selisih{' '}
+                                {fmt(shift.modalBerikutnya ?? outlet.modalAwal ?? shift.modalAwal)}) tercatat dengan selisih{' '}
                                 {shift.selisih === 0
                                     ? 'Rp0'
                                     : `${shift.selisih > 0 ? 'lebih' : 'kurang'} ${fmt(Math.abs(shift.selisih))}`}
@@ -365,15 +356,12 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                                             />
                                         </div>
                                         <div className="flex flex-col gap-1">
-                                            <Label htmlFor="modalBerikutnya">Modal untuk shift berikutnya</Label>
-                                            <Input
-                                                id="modalBerikutnya"
-                                                inputMode="numeric"
-                                                value={modalBerikutnya}
-                                                onChange={(e) => setModalBerikutnya(e.target.value.replace(/\D/g, ''))}
-                                            />
+                                            <div className="flex justify-between text-sm">
+                                                <span className="text-muted-foreground">Modal Awal shift berikutnya</span>
+                                                <span className="font-semibold">{fmt(modalBerikutnyaNum)}</span>
+                                            </div>
                                             <p className="text-[12px] text-muted-foreground">
-                                                Ditinggal di laci dan otomatis dipakai saat shift berikutnya dibuka.
+                                                Otomatis menggunakan Modal Awal yang ditetapkan Admin Pusat untuk outlet ini.
                                             </p>
                                         </div>
                                         <div className="flex justify-between border-t border-border pt-2 text-sm">
@@ -397,9 +385,8 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                                             untuk ditinjau Pusat.
                                         </p>
                                         {props.errors?.kas_fisik && <p className="text-sm text-destructive">{props.errors.kas_fisik}</p>}
-                                        {props.errors?.modal_berikutnya && <p className="text-sm text-destructive">{props.errors.modal_berikutnya}</p>}
                                         <Button
-                                            disabled={fisikNum === null || modalBerikutnyaNum === null || !closingStockDone || processing}
+                                            disabled={fisikNum === null || !closingStockDone || processing}
                                             onClick={() => setConfirmCloseOpen(true)}
                                         >
                                             <DoorClosedIcon className="size-4" />
@@ -417,7 +404,7 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                     <DialogHeader>
                         <DialogTitle>Tutup shift sekarang?</DialogTitle>
                         <DialogDescription>
-                            Kas fisik {fmt(fisikNum)} dan modal shift berikutnya {fmt(modalBerikutnyaNum)} akan dicatat, lalu shift ini akan ditutup. Pastikan jumlah kas sudah benar.
+                            Kas fisik {fmt(fisikNum)} dan Modal Awal outlet {fmt(modalBerikutnyaNum)} untuk shift berikutnya akan dicatat, lalu shift ini akan ditutup. Pastikan jumlah kas sudah benar.
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>

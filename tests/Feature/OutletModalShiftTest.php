@@ -108,7 +108,7 @@ class OutletModalShiftTest extends TestCase
         $this->assertCount(4, $shift->checklists);
     }
 
-    public function test_closing_shift_records_next_modal_updates_setoran_and_auto_opens_next_shift(): void
+    public function test_closing_shift_uses_outlet_modal_default_for_setoran_and_next_shift(): void
     {
         $this->outlet->update(['modal_awal' => 300000]);
 
@@ -137,8 +137,8 @@ class OutletModalShiftTest extends TestCase
             'created_at' => now(),
         ]);
 
-        // Kas sistem = 300.000 + 200.000 = 500.000. Kas fisik = 500.000 (selisih 0).
-        // Kasir meninggalkan 250.000 untuk shift berikutnya -> setoran = 500.000 - 250.000 = 250.000.
+        // Kas sistem = 300.000 + 200.000 = 500.000. Modal outlet 300.000 tetap dipakai.
+        // Setoran = kas fisik 500.000 - modal outlet 300.000 = 200.000.
         $this->post(route('pos.tutup-shift.store'), [
             'kas_fisik' => 500000,
             'modal_berikutnya' => 250000,
@@ -147,32 +147,33 @@ class OutletModalShiftTest extends TestCase
         $shift1->refresh();
         $this->assertSame('ditutup', $shift1->status);
         $this->assertEquals(0, (float) $shift1->selisih);
-        $this->assertEquals(250000, (float) $shift1->modal_berikutnya);
-        $this->assertEquals(250000, $shift1->setoranAmount());
-        $this->assertEquals(250000, (float) $this->outlet->fresh()->modal_awal);
+        $this->assertEquals(300000, (float) $shift1->modal_berikutnya);
+        $this->assertEquals(200000, $shift1->setoranAmount());
+        $this->assertEquals(300000, (float) $this->outlet->fresh()->modal_awal);
 
         $handover = CashHandover::firstOrFail();
-        $this->assertEquals(250000, (float) $handover->expected_amount);
-        $this->assertEquals(250000, (float) $handover->total_kas_fisik);
+        $this->assertEquals(200000, (float) $handover->expected_amount);
+        $this->assertEquals(200000, (float) $handover->total_kas_fisik);
         $this->assertSame('disetor', $handover->status);
 
         $this->post(route('pos.logout'))->assertRedirect(route('pos.login'));
 
-        // Kasir B login: shift langsung terbuka otomatis memakai modal_berikutnya (250.000).
+        // Kasir B login: shift baru memakai kembali Modal Awal outlet dari Admin Pusat (300.000).
         $this->completeChecklistAs($this->kasirB)->assertRedirect(route('pos.home'));
         $shift2 = Shift::where('outlet_id', $this->outlet->id)->where('kasir_id', $this->kasirB->id)->firstOrFail();
         $this->assertSame('berjalan', $shift2->status);
-        $this->assertEquals(250000, (float) $shift2->modal_awal);
+        $this->assertEquals(300000, (float) $shift2->modal_awal);
 
         $this->get(route('pos.home'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->where('shift.id', $shift2->id)
-                ->where('shift.modal_awal', 250000));
+                ->where('shift.modal_awal', 300000));
     }
 
-    public function test_closing_shift_without_modal_berikutnya_defaults_to_current_shift_modal(): void
+    public function test_closing_shift_uses_outlet_modal_default_without_request_input(): void
     {
+        $this->outlet->update(['modal_awal' => 150000]);
         $shift = Shift::create([
             'outlet_id' => $this->outlet->id,
             'kasir_id' => $this->kasirA->id,
@@ -259,7 +260,6 @@ class OutletModalShiftTest extends TestCase
             ->withSession(['pos_outlet_id' => $this->outlet->id])
             ->post(route('pos.tutup-shift.store'), [
                 'kas_fisik' => 854000,
-                'modal_berikutnya' => 100000,
             ])
             ->assertSessionHasNoErrors();
 
