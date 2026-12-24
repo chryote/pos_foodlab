@@ -22,7 +22,7 @@ class MenuSchedulesTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->defaultSort('unavailable_from')
+            ->defaultSort('available_from')
             ->columns([
                 TextColumn::make('product.name')
                     ->label('Menu')
@@ -34,20 +34,20 @@ class MenuSchedulesTable
                     ->badge()
                     ->color('gray'),
                 TextColumn::make('window')
-                    ->label('Jam Tidak Tersedia')
+                    ->label('Jam Tersedia')
                     ->state(fn (MenuSchedule $record): string => $record->windowLabel())
-                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('unavailable_from', $direction)),
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderBy('available_from', $direction)),
                 TextColumn::make('days')
-                    ->label('Hari Berlaku')
+                    ->label('Hari Tersedia')
                     ->state(fn (MenuSchedule $record): string => $record->daysLabel())
                     ->badge()
                     ->color('info'),
                 TextColumn::make('current_status')
                     ->label('Status Saat Ini')
                     ->badge()
-                    ->state(fn (MenuSchedule $record): string => ! $record->is_active ? 'Nonaktif' : ($record->isActiveAt() ? 'Sedang Habis' : 'Tersedia'))
+                    ->state(fn (MenuSchedule $record): string => ! $record->is_active ? 'Nonaktif' : ($record->isUnavailableAt() ? 'Tidak Dapat Dijual' : 'Tersedia'))
                     ->color(fn (string $state): string => match ($state) {
-                        'Sedang Habis' => 'danger',
+                        'Tidak Dapat Dijual' => 'danger',
                         'Tersedia' => 'success',
                         default => 'gray',
                     }),
@@ -91,6 +91,6 @@ class MenuSchedulesTable
             ->recordActionsAlignment('start')
             ->emptyStateIcon(Heroicon::OutlinedClock)
             ->emptyStateHeading('Belum ada jadwal menu berjangka')
-            ->emptyStateDescription('Tambahkan aturan jam untuk menandai menu sebagai "Habis" otomatis di semua outlet.');
+            ->emptyStateDescription('Tambahkan jadwal "Jam Tersedia" untuk membatasi jam penjualan menu di semua outlet. Di luar jam tersebut, menu otomatis bertanda "Tidak Dapat Dijual".');
     }
 }

@@ -20,17 +20,18 @@ class MenuScheduleForm
     {
         return $schema->components([
             Section::make('Pengaturan Menu Berjangka')
-                ->description('Menu yang diatur di sini otomatis bertanda "Habis" dan tidak bisa diklik/dibeli di seluruh outlet pada jam yang ditentukan (pengaturan global).')
+                ->description('Atur Jam Tersedia menu secara global di seluruh outlet. Di luar jam tersebut, menu otomatis bertanda "Tidak Dapat Dijual" dan tidak bisa diklik/dibeli.')
                 ->columns(2)
                 ->schema([
                     Select::make('product_id')
                         ->label('Menu')
                         ->options(fn (?MenuSchedule $record): array => Product::query()
                             ->with('category')
-                            ->where(function ($query) use ($record): void {
-                                $query->where('is_active', true)
-                                    ->when($record?->product_id, fn ($sub, $id) => $sub->orWhereKey($id));
+                            ->where('is_active', true)
+                            ->whereDoesntHave('schedules', function ($sub) use ($record): void {
+                                $sub->when($record, fn ($q) => $q->whereKeyNot($record->id));
                             })
+                            ->when($record?->product_id, fn ($query, int $productId) => $query->orWhereKey($productId))
                             ->orderBy('name')
                             ->get()
                             ->mapWithKeys(fn (Product $product): array => [
@@ -41,46 +42,50 @@ class MenuScheduleForm
                         ->preload()
                         ->native(false)
                         ->required()
-                        ->helperText('Pilih menu yang akan otomatis berstatus "Habis" pada jadwal ini.'),
+                        ->unique(table: 'menu_schedules', column: 'product_id', ignoreRecord: true)
+                        ->validationMessages([
+                            'unique' => 'Menu ini sudah memiliki jadwal Menu Berjangka. Ubah data yang sudah ada.',
+                        ])
+                        ->helperText('Menu yang sudah memiliki jadwal Menu Berjangka (aktif maupun nonaktif) tidak ditampilkan lagi di daftar ini.'),
                     Toggle::make('is_active')
                         ->label('Aktif')
                         ->default(true)
                         ->inline(false)
-                        ->helperText('Nonaktifkan sementara tanpa menghapus aturan jadwal.'),
-                    TimePicker::make('unavailable_from')
-                        ->label('Tidak tersedia mulai pukul (WIB)')
+                        ->helperText('Nonaktifkan sementara tanpa menghapus aturan jam tersedia.'),
+                    TimePicker::make('available_from')
+                        ->label('Tersedia mulai pukul (WIB)')
                         ->seconds(false)
                         ->native(true)
                         ->required()
-                        ->helperText('Contoh: 15:00 berarti mulai pukul 15:00 WIB menu tidak dapat dibeli.'),
-                    TimePicker::make('unavailable_until')
-                        ->label('Sampai pukul (opsional, WIB)')
+                        ->helperText('Contoh: 06:00 berarti menu mulai dapat dibeli pukul 06:00 WIB.'),
+                    TimePicker::make('available_until')
+                        ->label('Tersedia sampai pukul (WIB)')
                         ->seconds(false)
                         ->native(true)
-                        ->nullable()
+                        ->required()
                         ->rule(fn (Get $get): Closure => function (string $attribute, $value, Closure $fail) use ($get): void {
                             if (blank($value)) {
                                 return;
                             }
 
-                            $from = substr((string) $get('unavailable_from'), 0, 5);
+                            $from = substr((string) $get('available_from'), 0, 5);
                             $until = substr((string) $value, 0, 5);
 
                             if ($from !== '' && $from === $until) {
                                 $fail('Jam selesai tidak boleh sama dengan jam mulai.');
                             }
                         })
-                        ->helperText('Kosongkan jika menu tetap habis mulai jam di atas sampai akhir hari (23:59 WIB).'),
+                        ->helperText('Contoh: 15:00 berarti mulai pukul 15:00 WIB menu otomatis berstatus "Tidak Dapat Dijual".'),
                     CheckboxList::make('days_of_week')
-                        ->label('Hari berlaku (opsional)')
+                        ->label('Hari tersedia (opsional)')
                         ->options(MenuSchedule::DAY_LABELS)
                         ->columns(4)
                         ->columnSpanFull()
-                        ->helperText('Kosongkan semua centang agar berlaku setiap hari.'),
+                        ->helperText('Kosongkan semua centang agar Jam Tersedia berlaku setiap hari.'),
                     TextInput::make('note')
                         ->label('Catatan / Alasan (opsional)')
                         ->maxLength(255)
-                        ->placeholder('Mis. Menu pagi, habis mulai pukul 15:00')
+                        ->placeholder('Mis. Menu pagi, hanya tersedia pukul 06:00 - 15:00')
                         ->columnSpanFull(),
                 ]),
         ]);

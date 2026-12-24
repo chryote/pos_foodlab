@@ -144,16 +144,16 @@ class MenuScheduleTest extends TestCase
         $this->assertFalse(MenuScheduleResource::canViewAny());
     }
 
-    public function test_admin_can_create_edit_and_delete_menu_berjangka_and_logs_activity(): void
+    public function test_admin_can_create_edit_and_delete_menu_berjangka_and_active_menu_is_not_listed_again(): void
     {
         $this->actingAs($this->admin);
 
-        // Create schedule: Cappucino unavailable starting 15:00 everyday
+        // Create schedule: Cappucino available 06:00 - 15:00 WIB everyday
         Livewire::test(CreateMenuSchedule::class)
             ->fillForm([
                 'product_id' => $this->cappucino->id,
-                'unavailable_from' => '15:00',
-                'unavailable_until' => null,
+                'available_from' => '06:00',
+                'available_until' => '15:00',
                 'days_of_week' => [],
                 'note' => 'Menu pagi & siang',
                 'is_active' => true,
@@ -162,27 +162,48 @@ class MenuScheduleTest extends TestCase
             ->assertHasNoFormErrors();
 
         $schedule = MenuSchedule::where('product_id', $this->cappucino->id)->firstOrFail();
-        $this->assertSame('Mulai 15:00 WIB', $schedule->windowLabel());
+        $this->assertSame('06:00 - 15:00 WIB', $schedule->windowLabel());
         $this->assertSame('Setiap hari', $schedule->daysLabel());
         $this->assertTrue($schedule->is_active);
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.menu_schedule_created']);
+
+        // Cappucino already has an active restriction -> NOT listed again on Create form, while Latte IS listed
+        $createComponent = Livewire::test(CreateMenuSchedule::class);
+        $createOptions = $createComponent->instance()->form->getFlatFields()['product_id']->getOptions();
+        $this->assertArrayNotHasKey($this->cappucino->id, $createOptions);
+        $this->assertArrayHasKey($this->latte->id, $createOptions);
+
+        // Direct submission of a duplicate active restriction for Cappucino is rejected
+        Livewire::test(CreateMenuSchedule::class)
+            ->fillForm([
+                'product_id' => $this->cappucino->id,
+                'available_from' => '08:00',
+                'available_until' => '12:00',
+                'is_active' => true,
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['product_id']);
 
         // Same start and end time is rejected
         Livewire::test(CreateMenuSchedule::class)
             ->fillForm([
                 'product_id' => $this->latte->id,
-                'unavailable_from' => '15:00',
-                'unavailable_until' => '15:00',
+                'available_from' => '15:00',
+                'available_until' => '15:00',
                 'is_active' => true,
             ])
             ->call('create')
-            ->assertHasFormErrors(['unavailable_until']);
+            ->assertHasFormErrors(['available_until']);
 
-        // Edit schedule
-        Livewire::test(EditMenuSchedule::class, ['record' => $schedule->getRouteKey()])
+        // Edit existing active schedule: its own product remains selectable and updates cleanly
+        $editComponent = Livewire::test(EditMenuSchedule::class, ['record' => $schedule->getRouteKey()]);
+        $editOptions = $editComponent->instance()->form->getFlatFields()['product_id']->getOptions();
+        $this->assertArrayHasKey($this->cappucino->id, $editOptions);
+
+        $editComponent
             ->fillForm([
-                'unavailable_from' => '15:00',
-                'unavailable_until' => '18:00',
+                'available_from' => '07:00',
+                'available_until' => '14:00',
                 'days_of_week' => [6, 7],
                 'is_active' => false,
             ])
@@ -190,32 +211,42 @@ class MenuScheduleTest extends TestCase
             ->assertHasNoFormErrors();
 
         $schedule->refresh();
-        $this->assertSame('15:00 - 18:00 WIB', $schedule->windowLabel());
+        $this->assertSame('07:00 - 14:00 WIB', $schedule->windowLabel());
         $this->assertSame('Sab, Min', $schedule->daysLabel());
         $this->assertFalse($schedule->is_active);
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.menu_schedule_updated']);
 
-        // Delete from list table
+        // Even when deactivated, Cappucino still has a Menu Berjangka record -> NOT listed on Create form
+        $createAfterDisable = Livewire::test(CreateMenuSchedule::class);
+        $optionsAfterDisable = $createAfterDisable->instance()->form->getFlatFields()['product_id']->getOptions();
+        $this->assertArrayNotHasKey($this->cappucino->id, $optionsAfterDisable);
+        $this->assertArrayHasKey($this->latte->id, $optionsAfterDisable);
+
+        // Delete from list table -> Cappucino becomes selectable again
         Livewire::test(ListMenuSchedules::class)
             ->assertCanSeeTableRecords([$schedule])
             ->callAction(TestAction::make('delete')->table($schedule));
 
         $this->assertDatabaseMissing('menu_schedules', ['id' => $schedule->id]);
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.menu_schedule_deleted']);
+
+        $createAfterDelete = Livewire::test(CreateMenuSchedule::class);
+        $optionsAfterDelete = $createAfterDelete->instance()->form->getFlatFields()['product_id']->getOptions();
+        $this->assertArrayHasKey($this->cappucino->id, $optionsAfterDelete);
     }
 
-    public function test_global_schedule_marks_menu_unavailable_across_all_outlets_and_blocks_orders(): void
+    public function test_global_jam_tersedia_allows_within_window_and_blocks_outside_across_all_outlets(): void
     {
         MenuSchedule::create([
             'product_id' => $this->cappucino->id,
-            'unavailable_from' => '15:00:00',
-            'unavailable_until' => null,
+            'available_from' => '06:00:00',
+            'available_until' => '15:00:00',
             'days_of_week' => null,
-            'note' => 'Habis mulai sore',
+            'note' => 'Menu pagi & siang',
             'is_active' => true,
         ]);
 
-        // Before 15:00 WIB: Cappucino available and purchasable on Outlet A
+        // Inside Jam Tersedia (14:59 WIB): Cappucino is available and purchasable on Outlet A
         Carbon::setTestNow(Carbon::create(2026, 12, 24, 14, 59, 0, 'Asia/Jakarta'));
 
         $this->actingAs($this->kasirA)
@@ -227,74 +258,82 @@ class MenuScheduleTest extends TestCase
 
                     return $byName['Cappucino']['scheduledUnavailable'] === false
                         && $byName['Latte']['scheduledUnavailable'] === false
-                        && count($byName['Cappucino']['unavailableSchedules']) === 1
-                        && $byName['Cappucino']['unavailableSchedules'][0]['from'] === '15:00';
+                        && count($byName['Cappucino']['availableSchedules']) === 1
+                        && $byName['Cappucino']['availableSchedules'][0]['from'] === '06:00'
+                        && $byName['Cappucino']['availableSchedules'][0]['until'] === '15:00';
                 }));
 
         $this->placeOrder($this->kasirA, $this->tokenA, $this->cappucino)->assertSessionHasNoErrors();
         $this->assertSame(1, Order::count());
 
-        // At 15:00 WIB: Cappucino becomes unavailable on ALL outlets (A and B), even if stockMode = warn
-        Carbon::setTestNow(Carbon::create(2026, 12, 24, 15, 0, 0, 'Asia/Jakarta'));
+        // Outside Jam Tersedia (15:00 WIB and 05:59 WIB): Cappucino becomes Habis on ALL outlets (A and B), even if stockMode = warn
         config(['pos.out_of_stock_mode' => 'warn']);
 
-        foreach ([[$this->kasirA, $this->tokenA], [$this->kasirB, $this->tokenB]] as [$kasir, $token]) {
-            $this->actingAs($kasir)
-                ->get('/pos?device_token='.$token)
-                ->assertOk()
-                ->assertInertia(fn (Assert $page) => $page
-                    ->where('categories.0.products', function ($products): bool {
-                        $byName = collect($products)->keyBy('name');
+        foreach ([
+            Carbon::create(2026, 12, 24, 15, 0, 0, 'Asia/Jakarta'),
+            Carbon::create(2026, 12, 25, 5, 59, 0, 'Asia/Jakarta'),
+        ] as $outsideTime) {
+            Carbon::setTestNow($outsideTime);
 
-                        return $byName['Cappucino']['scheduledUnavailable'] === true
-                            && $byName['Latte']['scheduledUnavailable'] === false;
-                    }));
+            foreach ([[$this->kasirA, $this->tokenA], [$this->kasirB, $this->tokenB]] as [$kasir, $token]) {
+                $this->actingAs($kasir)
+                    ->get('/pos?device_token='.$token)
+                    ->assertOk()
+                    ->assertInertia(fn (Assert $page) => $page
+                        ->where('categories.0.products', function ($products): bool {
+                            $byName = collect($products)->keyBy('name');
 
-            $this->placeOrder($kasir, $token, $this->cappucino)
-                ->assertSessionHasErrors('items');
+                            return $byName['Cappucino']['scheduledUnavailable'] === true
+                                && $byName['Latte']['scheduledUnavailable'] === false;
+                        }));
+
+                $this->placeOrder($kasir, $token, $this->cappucino)
+                    ->assertSessionHasErrors('items');
+            }
         }
 
-        // Latte (unscheduled) can still be purchased at 15:00 WIB
+        // Latte (without restriction) can still be purchased at 15:00 WIB
+        Carbon::setTestNow(Carbon::create(2026, 12, 24, 15, 0, 0, 'Asia/Jakarta'));
         $this->placeOrder($this->kasirB, $this->tokenB, $this->latte)->assertSessionHasNoErrors();
         $this->assertSame(2, Order::count());
     }
 
-    public function test_optional_end_time_overnight_window_day_filter_and_inactive_toggle(): void
+    public function test_overnight_window_day_filter_and_inactive_toggle(): void
     {
-        // Window 15:00 - 18:00 on Saturday (6) and Sunday (7)
+        // Available 08:00 - 14:00 only on Saturday (6) and Sunday (7)
         $weekendWindow = MenuSchedule::create([
             'product_id' => $this->cappucino->id,
-            'unavailable_from' => '15:00:00',
-            'unavailable_until' => '18:00:00',
+            'available_from' => '08:00:00',
+            'available_until' => '14:00:00',
             'days_of_week' => [6, 7],
             'is_active' => true,
         ]);
 
-        // Thursday 2026-12-24 at 16:00 -> not weekend -> available
-        $this->assertFalse($weekendWindow->isActiveAt(Carbon::create(2026, 12, 24, 16, 0, 0, 'Asia/Jakarta')));
-        // Saturday 2026-12-26 at 15:00 -> unavailable
-        $this->assertTrue($weekendWindow->isActiveAt(Carbon::create(2026, 12, 26, 15, 0, 0, 'Asia/Jakarta')));
-        // Saturday 2026-12-26 at 17:59 -> unavailable
-        $this->assertTrue($weekendWindow->isActiveAt(Carbon::create(2026, 12, 26, 17, 59, 0, 'Asia/Jakarta')));
-        // Saturday 2026-12-26 at 18:00 -> available again
-        $this->assertFalse($weekendWindow->isActiveAt(Carbon::create(2026, 12, 26, 18, 0, 0, 'Asia/Jakarta')));
+        // Thursday 2026-12-24 at 10:00 -> not weekend -> unavailable (Habis)
+        $this->assertTrue($weekendWindow->isUnavailableAt(Carbon::create(2026, 12, 24, 10, 0, 0, 'Asia/Jakarta')));
+        // Saturday 2026-12-26 at 08:00 -> available
+        $this->assertFalse($weekendWindow->isUnavailableAt(Carbon::create(2026, 12, 26, 8, 0, 0, 'Asia/Jakarta')));
+        // Saturday 2026-12-26 at 13:59 -> available
+        $this->assertFalse($weekendWindow->isUnavailableAt(Carbon::create(2026, 12, 26, 13, 59, 0, 'Asia/Jakarta')));
+        // Saturday 2026-12-26 at 14:00 -> unavailable (Habis)
+        $this->assertTrue($weekendWindow->isUnavailableAt(Carbon::create(2026, 12, 26, 14, 0, 0, 'Asia/Jakarta')));
 
         // Inactive rule -> always available
         $weekendWindow->update(['is_active' => false]);
-        $this->assertFalse($weekendWindow->isActiveAt(Carbon::create(2026, 12, 26, 16, 0, 0, 'Asia/Jakarta')));
+        $this->assertFalse($weekendWindow->isUnavailableAt(Carbon::create(2026, 12, 24, 10, 0, 0, 'Asia/Jakarta')));
 
-        // Overnight window 22:00 - 06:00 every day
+        // Overnight available window 18:00 - 02:00 every day
         $overnight = MenuSchedule::create([
             'product_id' => $this->latte->id,
-            'unavailable_from' => '22:00:00',
-            'unavailable_until' => '06:00:00',
+            'available_from' => '18:00:00',
+            'available_until' => '02:00:00',
             'days_of_week' => null,
             'is_active' => true,
         ]);
 
-        $this->assertTrue($overnight->isActiveAt(Carbon::create(2026, 12, 24, 22, 0, 0, 'Asia/Jakarta')));
-        $this->assertTrue($overnight->isActiveAt(Carbon::create(2026, 12, 25, 2, 30, 0, 'Asia/Jakarta')));
-        $this->assertFalse($overnight->isActiveAt(Carbon::create(2026, 12, 25, 6, 0, 0, 'Asia/Jakarta')));
-        $this->assertFalse($overnight->isActiveAt(Carbon::create(2026, 12, 25, 12, 0, 0, 'Asia/Jakarta')));
+        $this->assertFalse($overnight->isUnavailableAt(Carbon::create(2026, 12, 24, 18, 0, 0, 'Asia/Jakarta')));
+        $this->assertFalse($overnight->isUnavailableAt(Carbon::create(2026, 12, 25, 1, 30, 0, 'Asia/Jakarta')));
+        $this->assertTrue($overnight->isUnavailableAt(Carbon::create(2026, 12, 25, 2, 0, 0, 'Asia/Jakarta')));
+        $this->assertTrue($overnight->isUnavailableAt(Carbon::create(2026, 12, 25, 12, 0, 0, 'Asia/Jakarta')));
     }
 }

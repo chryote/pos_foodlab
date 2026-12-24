@@ -8,9 +8,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Pengaturan global jadwal menu tidak tersedia ("Habis") di seluruh outlet pada jam tertentu.
+ * Pengaturan global jadwal "Jam Tersedia" menu di seluruh outlet.
+ * Di luar jam tersedia yang aktif, menu otomatis berstatus "Tidak Dapat Dijual" dan tidak dapat dibeli.
  */
-#[Fillable(['product_id', 'unavailable_from', 'unavailable_until', 'days_of_week', 'note', 'is_active'])]
+#[Fillable(['product_id', 'available_from', 'available_until', 'days_of_week', 'note', 'is_active'])]
 class MenuSchedule extends Model
 {
     /** @var array<int, string> */
@@ -85,8 +86,8 @@ class MenuSchedule extends Model
 
     public function windowLabel(): string
     {
-        $from = substr((string) $this->unavailable_from, 0, 5);
-        $until = filled($this->unavailable_until) ? substr((string) $this->unavailable_until, 0, 5) : null;
+        $from = substr((string) $this->available_from, 0, 5);
+        $until = filled($this->available_until) ? substr((string) $this->available_until, 0, 5) : null;
 
         if ($until === null) {
             return "Mulai {$from} WIB";
@@ -95,16 +96,15 @@ class MenuSchedule extends Model
         return "{$from} - {$until} WIB";
     }
 
-    public function isActiveAt(?Carbon $at = null): bool
+    /**
+     * Cek apakah waktu $at berada di dalam rentang Jam Tersedia jadwal ini.
+     */
+    public function isWithinAvailableWindow(?Carbon $at = null): bool
     {
-        if (! $this->is_active) {
-            return false;
-        }
-
         $at = ($at ?? now())->copy()->timezone((string) config('app.timezone', 'Asia/Jakarta'));
         $time = $at->format('H:i');
-        $from = substr((string) $this->unavailable_from, 0, 5);
-        $until = filled($this->unavailable_until) ? substr((string) $this->unavailable_until, 0, 5) : null;
+        $from = substr((string) $this->available_from, 0, 5);
+        $until = filled($this->available_until) ? substr((string) $this->available_until, 0, 5) : null;
         $days = $this->normalizedDays();
 
         if ($until === null) {
@@ -127,7 +127,7 @@ class MenuSchedule extends Model
             return $time >= $from && $time < $until;
         }
 
-        // Jadwal melewati tengah malam (mis. 22:00 - 06:00).
+        // Jam tersedia melewati tengah malam (mis. 18:00 - 02:00).
         if ($time >= $from) {
             return $days === [] || in_array($at->dayOfWeekIso, $days, true);
         }
@@ -140,7 +140,19 @@ class MenuSchedule extends Model
     }
 
     /**
-     * Peta status & aturan aktif per product_id untuk dikirim ke layar POS outlet.
+     * Cek apakah jadwal ini aktif dan menyebabkan menu berstatus "Tidak Dapat Dijual" pada waktu $at.
+     */
+    public function isUnavailableAt(?Carbon $at = null): bool
+    {
+        if (! $this->is_active) {
+            return false;
+        }
+
+        return ! $this->isWithinAvailableWindow($at);
+    }
+
+    /**
+     * Peta status & aturan Jam Tersedia aktif per product_id untuk dikirim ke layar POS outlet.
      *
      * @return array<int, array{unavailable: bool, schedules: list<array{from: string, until: ?string, days: list<int>, note: ?string}>}>
      */
@@ -150,7 +162,7 @@ class MenuSchedule extends Model
 
         $grouped = static::query()
             ->where('is_active', true)
-            ->orderBy('unavailable_from')
+            ->orderBy('available_from')
             ->orderBy('id')
             ->get()
             ->groupBy('product_id');
@@ -158,11 +170,13 @@ class MenuSchedule extends Model
         $result = [];
 
         foreach ($grouped as $productId => $schedules) {
+            $availableNow = $schedules->contains(fn (self $schedule): bool => $schedule->isWithinAvailableWindow($at));
+
             $result[(int) $productId] = [
-                'unavailable' => $schedules->contains(fn (self $schedule): bool => $schedule->isActiveAt($at)),
+                'unavailable' => ! $availableNow,
                 'schedules' => $schedules->map(fn (self $schedule): array => [
-                    'from' => substr((string) $schedule->unavailable_from, 0, 5),
-                    'until' => filled($schedule->unavailable_until) ? substr((string) $schedule->unavailable_until, 0, 5) : null,
+                    'from' => substr((string) $schedule->available_from, 0, 5),
+                    'until' => filled($schedule->available_until) ? substr((string) $schedule->available_until, 0, 5) : null,
                     'days' => $schedule->normalizedDays(),
                     'note' => $schedule->note,
                 ])->values()->all(),
@@ -173,7 +187,7 @@ class MenuSchedule extends Model
     }
 
     /**
-     * Daftar nama menu yang sedang tidak tersedia (habis) pada waktu tertentu.
+     * Daftar nama menu yang sedang tidak tersedia (di luar Jam Tersedia) pada waktu tertentu.
      *
      * @param  array<int, int|string>  $productIds
      * @return list<string>
@@ -186,15 +200,26 @@ class MenuSchedule extends Model
 
         $at = ($at ?? now())->copy()->timezone((string) config('app.timezone', 'Asia/Jakarta'));
 
-        return static::query()
+        $grouped = static::query()
             ->with('product:id,name')
             ->whereIn('product_id', $productIds)
             ->where('is_active', true)
             ->get()
-            ->filter(fn (self $schedule): bool => $schedule->isActiveAt($at) && $schedule->product !== null)
-            ->map(fn (self $schedule): string => $schedule->product->name)
-            ->unique()
-            ->values()
-            ->all();
+            ->groupBy('product_id');
+
+        $unavailable = [];
+
+        foreach ($grouped as $schedules) {
+            $product = $schedules->first()?->product;
+            if (! $product) {
+                continue;
+            }
+
+            if (! $schedules->contains(fn (self $schedule): bool => $schedule->isWithinAvailableWindow($at))) {
+                $unavailable[] = $product->name;
+            }
+        }
+
+        return array_values(array_unique($unavailable));
     }
 }

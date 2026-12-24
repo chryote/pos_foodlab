@@ -64,7 +64,7 @@ class OrderController extends Controller
                     'portions' => $availability[$p->id]['portions'] ?? null,
                     'shortage' => $availability[$p->id]['shortage'] ?? null,
                     'scheduledUnavailable' => $scheduleMap[$p->id]['unavailable'] ?? false,
-                    'unavailableSchedules' => $scheduleMap[$p->id]['schedules'] ?? [],
+                    'availableSchedules' => $scheduleMap[$p->id]['schedules'] ?? [],
                 ]),
             ])->values();
 
@@ -181,7 +181,7 @@ class OrderController extends Controller
 
         if ($unavailableNames !== []) {
             return back()->withErrors([
-                'items' => 'Menu sedang habis (jadwal menu berjangka): '.implode(', ', $unavailableNames).'.',
+                'items' => 'Menu tidak dapat dijual (di luar Jam Tersedia): '.implode(', ', $unavailableNames).'.',
             ]);
         }
 

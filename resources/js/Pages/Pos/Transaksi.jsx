@@ -82,7 +82,7 @@ function getWibClock(serverOffsetMs = 0) {
     };
 }
 
-function isScheduleActiveAt(schedule, wibClock) {
+function isWithinAvailableWindow(schedule, wibClock) {
     const { dayIso, hhmm } = wibClock;
     const from = schedule.from;
     const until = schedule.until ?? null;
@@ -114,8 +114,8 @@ function isScheduleActiveAt(schedule, wibClock) {
 }
 
 function isProductScheduledOut(product, wibClock) {
-    if (Array.isArray(product.unavailableSchedules) && product.unavailableSchedules.length > 0) {
-        return product.unavailableSchedules.some((schedule) => isScheduleActiveAt(schedule, wibClock));
+    if (Array.isArray(product.availableSchedules) && product.availableSchedules.length > 0) {
+        return !product.availableSchedules.some((schedule) => isWithinAvailableWindow(schedule, wibClock));
     }
 
     return Boolean(product.scheduledUnavailable);
@@ -123,12 +123,12 @@ function isProductScheduledOut(product, wibClock) {
 
 function formatScheduleTooltip(schedules = []) {
     if (!Array.isArray(schedules) || schedules.length === 0) {
-        return 'Menu sedang habis sesuai jadwal.';
+        return 'Menu tidak dapat dijual (di luar jam tersedia).';
     }
 
     const windows = schedules.map((s) => (s.until ? `${s.from}–${s.until} WIB` : `mulai ${s.from} WIB`));
 
-    return `Habis terjadwal (${windows.join(', ')})`;
+    return `Tersedia pukul ${windows.join(', ')}`;
 }
 
 /**
@@ -1081,7 +1081,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
 
     function handleProductClick(product) {
         if (isProductScheduledOut(product, wibClock)) {
-            toast.error(`${product.name}: sedang habis sesuai jadwal menu.`);
+            toast.error(`${product.name}: tidak dapat dijual di luar jam tersedia.`);
 
             return;
         }
@@ -1108,7 +1108,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         if (delta > 0) {
             const product = categories.flatMap((c) => c.products).find((p) => p.id === productId);
             if (product && isProductScheduledOut(product, wibClock)) {
-                toast.error(`${product.name}: sedang habis sesuai jadwal menu.`);
+                toast.error(`${product.name}: tidak dapat dijual di luar jam tersedia.`);
 
                 return;
             }
@@ -1138,7 +1138,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
             .map((product) => product.name);
 
         if (scheduledOutNames.length > 0) {
-            toast.error(`Menu sedang habis sesuai jadwal: ${scheduledOutNames.join(', ')}. Hapus dari keranjang terlebih dahulu.`);
+            toast.error(`Menu tidak dapat dijual di luar jam tersedia: ${scheduledOutNames.join(', ')}. Hapus dari keranjang terlebih dahulu.`);
 
             return;
         }
@@ -1423,8 +1423,8 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                                         </div>
                                     </div>
                                     {scheduledOut && (
-                                        <span className="absolute right-2 top-2 rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-white shadow-sm" title={formatScheduleTooltip(p.unavailableSchedules)}>
-                                            Habis
+                                        <span className="absolute right-2 top-2 rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-white shadow-sm" title={formatScheduleTooltip(p.availableSchedules)}>
+                                            Tidak Dapat Dijual
                                         </span>
                                     )}
                                     {!scheduledOut && out && (

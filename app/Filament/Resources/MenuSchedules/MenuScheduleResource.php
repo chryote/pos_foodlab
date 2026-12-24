@@ -18,8 +18,8 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * Master Menu Berjangka: jadwal global kapan suatu menu otomatis berstatus "Habis"
- * dan tidak dapat dibeli di seluruh outlet (mis. menu tertentu habis mulai pukul 15:00 WIB).
+ * Master Menu Berjangka: pengaturan global "Jam Tersedia" menu di seluruh outlet.
+ * Di luar jam tersedia tersebut, menu otomatis berstatus "Tidak Dapat Dijual" dan tidak dapat dibeli.
  * Dikelola Admin Pusat; Manajer Holding / Owner hanya melihat.
  */
 class MenuScheduleResource extends Resource
