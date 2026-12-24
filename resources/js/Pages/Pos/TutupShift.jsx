@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { toast } from 'sonner';
-import { ArrowLeftIcon, BanknoteIcon, CameraIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon, LogOutIcon, PrinterIcon } from 'lucide-react';
+import { ArrowLeftIcon, BanknoteIcon, CameraIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon, LogOutIcon, PrinterIcon, SettingsIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -139,10 +139,16 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                 </div>
                 <div className="flex items-center gap-2">
                     {alreadyClosed && (
-                        <Button variant="outline" disabled={printBusy} onClick={handlePrintClosingReceipt}>
-                            <PrinterIcon className="size-4" />
-                            Cetak Struk
-                        </Button>
+                        <>
+                            <Button variant="outline" onClick={() => setPrinterOpen(true)}>
+                                <SettingsIcon className="size-4" />
+                                Pengaturan Printer
+                            </Button>
+                            <Button variant="outline" disabled={printBusy} onClick={handlePrintClosingReceipt}>
+                                <PrinterIcon className="size-4" />
+                                Cetak Struk
+                            </Button>
+                        </>
                     )}
                     {canSelfCheckout && (
                         <Button variant="outline" onClick={() => setCheckoutTarget(selfAttendance)}>
