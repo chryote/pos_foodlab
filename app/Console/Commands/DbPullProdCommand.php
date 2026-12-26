@@ -280,12 +280,14 @@ SH;
             throw new RuntimeException("Unable to open {$tempPath} for writing.");
         }
 
+        $interactive = $this->input->isInteractive() && defined('STDIN') && defined('STDERR');
+
         $process = proc_open(
             $sshCommand,
             [
-                0 => ['pipe', 'r'],
+                0 => $interactive ? STDIN : ['pipe', 'r'],
                 1 => ['pipe', 'w'],
-                2 => ['pipe', 'w'],
+                2 => $interactive ? STDERR : ['pipe', 'w'],
             ],
             $pipes,
             base_path(),
@@ -297,7 +299,9 @@ SH;
             throw new RuntimeException('Failed to start ssh process.');
         }
 
-        fclose($pipes[0]);
+        if (isset($pipes[0])) {
+            fclose($pipes[0]);
+        }
         stream_set_blocking($pipes[1], true);
 
         try {
@@ -313,15 +317,19 @@ SH;
         } catch (Throwable $e) {
             fclose($file);
             fclose($pipes[1]);
-            fclose($pipes[2]);
+            if (isset($pipes[2])) {
+                fclose($pipes[2]);
+            }
             proc_close($process);
             @unlink($tempPath);
             throw $e;
         }
 
-        $stderr = stream_get_contents($pipes[2]) ?: '';
+        $stderr = isset($pipes[2]) ? (stream_get_contents($pipes[2]) ?: '') : '';
         fclose($pipes[1]);
-        fclose($pipes[2]);
+        if (isset($pipes[2])) {
+            fclose($pipes[2]);
+        }
         fclose($file);
         $exitCode = proc_close($process);
 
