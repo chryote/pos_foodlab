@@ -155,4 +155,14 @@ class Outlet extends Model
     {
         return $this->hasMany(ReturnRequest::class);
     }
+
+    public function posStatus()
+    {
+        return $this->hasOne(OutletPosStatus::class);
+    }
+
+    public function offlineIncidents()
+    {
+        return $this->hasMany(OutletOfflineIncident::class);
+    }
 }

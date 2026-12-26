@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { toast } from 'sonner';
-import { ArrowLeftIcon, BanknoteIcon, CameraIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon, LogOutIcon, PrinterIcon, SettingsIcon } from 'lucide-react';
+import { ArrowLeftIcon, BanknoteIcon, CameraIcon, CheckIcon, TriangleAlertIcon, DoorClosedIcon, LogOutIcon, PrinterIcon, RefreshCwIcon, SettingsIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -15,6 +15,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { closingReceiptLines, loadPrinterSettings, openCashDrawer, printClosingReceipt, restoreBluetoothPrinter, restoreUsbPrinter } from '@/lib/printer';
+import { clearPosSnapshot, clearSwPosShell, getPendingOrderCount, syncOfflineOrders } from '@/lib/offlinePos';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 import FaceCapture from '@/components/Pos/FaceCapture';
 import PrinterSettings from '@/components/Pos/PrinterSettings';
@@ -41,7 +42,58 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
     const [printBusy, setPrintBusy] = useState(false);
     const [printPreviewOpen, setPrintPreviewOpen] = useState(false);
     const [printerOpen, setPrinterOpen] = useState(false);
+    const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
+    const [syncingOffline, setSyncingOffline] = useState(false);
     const printerSettings = loadPrinterSettings(printerDefault);
+
+    useEffect(() => {
+        let mounted = true;
+        const refresh = async () => {
+            const count = await getPendingOrderCount(outlet.id);
+            if (mounted) setPendingOfflineCount(count);
+        };
+        refresh();
+        window.addEventListener('online', refresh);
+        window.addEventListener('focus', refresh);
+
+        return () => {
+            mounted = false;
+            window.removeEventListener('online', refresh);
+            window.removeEventListener('focus', refresh);
+        };
+    }, [outlet.id]);
+
+    async function handleSyncOffline() {
+        setSyncingOffline(true);
+        try {
+            const res = await syncOfflineOrders({
+                outletId: outlet.id,
+                syncUrl: route('pos.orders.sync'),
+                printSkipUrl: route('pos.print-skip'),
+                refreshUrl: route('pos.tutup-shift'),
+            });
+            const remaining = await getPendingOrderCount(outlet.id);
+            setPendingOfflineCount(remaining);
+            if (res.offline) {
+                toast.error('Perangkat masih offline. Coba lagi setelah terhubung internet.');
+                return;
+            }
+            if ((res.syncedCount || 0) + (res.duplicateCount || 0) > 0) {
+                toast.success('Transaksi offline disinkronkan. Ringkasan shift diperbarui.');
+                router.reload();
+            } else if (res.failedCount > 0) {
+                toast.error('Ada transaksi offline yang gagal disinkronkan. Periksa di halaman Transaksi.');
+            }
+        } finally {
+            setSyncingOffline(false);
+        }
+    }
+
+    async function handleLogout() {
+        clearSwPosShell();
+        await clearPosSnapshot(outlet.id);
+        router.post(route('pos.logout'));
+    }
 
     const crewList = shiftCrew.length > 0 ? shiftCrew : (selfAttendance ? [{ ...selfAttendance, shiftRole: 'kasir' }] : []);
     const closingReceiptRows = closingReceiptLines(
@@ -162,7 +214,7 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                         </span>
                     )}
                     {alreadyClosed ? (
-                        <Button variant="outline" onClick={() => router.post(route('pos.logout'))}>
+                        <Button variant="outline" onClick={handleLogout}>
                             <LogOutIcon className="size-4" />
                             Keluar
                         </Button>
@@ -232,7 +284,7 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                                 </div>
                             )}
                             <div className="flex flex-wrap items-center justify-center gap-2">
-                                <Button onClick={() => router.post(route('pos.logout'))}>
+                                <Button onClick={handleLogout}>
                                     <LogOutIcon className="size-4" />
                                     Keluar
                                 </Button>
@@ -244,6 +296,18 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                     </Card>
                 ) : (
                     <>
+                        {pendingOfflineCount > 0 && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+                                <span className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-200">
+                                    <TriangleAlertIcon className="size-4 shrink-0" />
+                                    Ada {pendingOfflineCount} transaksi offline yang belum tersinkronkan. Sinkronkan sebelum menutup shift agar kas &amp; setoran sesuai.
+                                </span>
+                                <Button size="sm" disabled={syncingOffline} onClick={handleSyncOffline}>
+                                    <RefreshCwIcon className={`size-4 ${syncingOffline ? 'animate-spin' : ''}`} />
+                                    {syncingOffline ? 'Menyinkronkan…' : 'Sinkronkan Sekarang'}
+                                </Button>
+                            </div>
+                        )}
                         {!closingStockDone && (
                             <div className="flex items-center justify-between rounded-xl bg-amber-500/10 p-4">
                                 <span className="flex items-center gap-2 text-sm font-semibold text-amber-700">
@@ -392,7 +456,7 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                                         </p>
                                         {props.errors?.kas_fisik && <p className="text-sm text-destructive">{props.errors.kas_fisik}</p>}
                                         <Button
-                                            disabled={fisikNum === null || !closingStockDone || processing}
+                                            disabled={fisikNum === null || !closingStockDone || pendingOfflineCount > 0 || processing}
                                             onClick={() => setConfirmCloseOpen(true)}
                                         >
                                             <DoorClosedIcon className="size-4" />

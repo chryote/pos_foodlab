@@ -18,4 +18,10 @@ return [
      * sendiri di Pengaturan Printer tidak terpengaruh.
      */
     'printer_default' => env('POS_PRINTER_DEFAULT', 'preview'),
+
+    /*
+     * Batas detik tanpa heartbeat dari perangkat kasir yang sedang membuka shift sebelum outlet ditandai
+     * "Terdeteksi Offline" di dasbor /admin (Transaksi.jsx melakukan polling setiap 10 detik saat online).
+     */
+    'offline_heartbeat_stale_seconds' => (int) env('POS_OFFLINE_STALE_SECONDS', 45),
 ];

@@ -2,7 +2,9 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\Outlet;
 use App\Models\UserOutletRole;
+use App\Services\Pos\OutletConnectivityService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -40,6 +42,26 @@ class EnsurePosAuthenticated
             $request->session()->regenerateToken();
 
             return redirect()->route('pos.login');
+        }
+
+        if (! $request->routeIs('pos.orders.sync', 'pos.connectivity.store')) {
+            try {
+                $outlet = Outlet::resolveForPos($request);
+                $pendingHeader = $request->header('X-Pos-Pending-Count');
+                $pendingCount = is_string($pendingHeader) && is_numeric($pendingHeader)
+                    ? max(0, (int) $pendingHeader)
+                    : null;
+
+                app(OutletConnectivityService::class)->recordHeartbeat(
+                    $outlet,
+                    Auth::user(),
+                    $pendingCount,
+                    $request->ip(),
+                    ['userAgent' => mb_substr((string) $request->userAgent(), 0, 250)],
+                );
+            } catch (\Throwable) {
+                // Jangan blokir transaksi kasir bila pencatatan heartbeat bermasalah.
+            }
         }
 
         return $next($request);

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Pos;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\CancellationRequest;
+use App\Models\IngredientStock;
 use App\Models\MenuSchedule;
 use App\Models\Order;
 use App\Models\OrderItem;
@@ -12,6 +13,7 @@ use App\Models\Outlet;
 use App\Models\Payment;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductIngredient;
 use App\Models\ReceiptFormat;
 use App\Models\Shift;
 use App\Models\UserOutletRole;
@@ -21,10 +23,13 @@ use App\Services\IdempotencyService;
 use App\Services\Pos\AttendanceService;
 use App\Services\Pos\CouponService;
 use App\Services\Pos\InsufficientStockException;
+use App\Services\Pos\OfflineOrderSyncService;
+use App\Services\Pos\OutletConnectivityService;
 use App\Services\Pos\RainCounterService;
 use App\Services\Pos\ShiftService;
 use App\Services\Pos\StockDeductionService;
 use App\Support\OutletInitials;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
@@ -69,6 +74,23 @@ class OrderController extends Controller
                     'availableSchedules' => $scheduleMap[$p->id]['schedules'] ?? [],
                 ]),
             ])->values();
+
+        $productIds = $categories->flatMap(fn (array $category) => collect($category['products'])->pluck('id'))->all();
+        $recipes = ProductIngredient::whereIn('product_id', $productIds)
+            ->get()
+            ->groupBy('product_id')
+            ->map(fn ($lines) => $lines->map(fn (ProductIngredient $line): array => [
+                'ingredientId' => $line->ingredient_id,
+                'qty' => (float) $line->qty_per_unit,
+            ])->values()->all())
+            ->all();
+        $ingredientStocks = IngredientStock::where('outlet_id', $outlet->id)
+            ->pluck('current_stock', 'ingredient_id')
+            ->map(fn ($qty): float => (float) $qty)
+            ->all();
+        $maxQueueNoToday = (int) Order::where('outlet_id', $outlet->id)
+            ->whereDate('created_at', today())
+            ->max('queue_no');
 
         $latestWeather = app(RainCounterService::class)->currentStatus($outlet->id);
         $attendanceService = app(AttendanceService::class);
@@ -136,6 +158,9 @@ class OrderController extends Controller
                 'opened_at' => $shift->opened_at->toIso8601String(),
             ] : null,
             'categories' => $categories,
+            'recipes' => $recipes,
+            'ingredientStocks' => $ingredientStocks,
+            'maxQueueNoToday' => $maxQueueNoToday,
             'weather' => $latestWeather['status'],
             'stockMode' => config('pos.out_of_stock_mode'),
             // Nilai tak dikenal jatuh ke 'preview' (aman: tanpa printer, tidak mengunci alur).
@@ -171,7 +196,7 @@ class OrderController extends Controller
             ])->values()->all(),
             'payment_method' => $data['payment_method'],
             'payment_detail' => $data['payment_detail'] ?? null,
-            'tunai_dibayar' => $data['tunai_dibayar'] ?? null,
+            'tunai_dibayar' => isset($data['tunai_dibayar']) ? (float) $data['tunai_dibayar'] : null,
             'coupon_code' => $data['coupon_code'] ?? null,
         ];
 
@@ -332,6 +357,95 @@ class OrderController extends Controller
         }
 
         return redirect()->route('pos.home')->with('receipt', $outcome['response']['receipt']);
+    }
+
+    /**
+     * Sinkronisasi transaksi POS yang dibuat saat perangkat kasir offline.
+     */
+    public function sync(Request $request, OfflineOrderSyncService $syncService, OutletConnectivityService $connectivity): JsonResponse
+    {
+        $data = $request->validate([
+            'offline_started_at' => ['nullable', 'string', 'max:50'],
+            'remaining_pending_count' => ['nullable', 'integer', 'min:0'],
+            'client_info' => ['nullable', 'array'],
+            'orders' => ['required', 'array', 'min:1', 'max:50'],
+            'orders.*.idempotency_key' => ['required', 'string', 'max:100'],
+            'orders.*.client_invoice_no' => ['nullable', 'string', 'max:60'],
+            'orders.*.local_queue_no' => ['nullable', 'integer', 'min:1'],
+            'orders.*.created_at' => ['nullable', 'string', 'max:50'],
+            'orders.*.items' => ['required', 'array', 'min:1'],
+            'orders.*.items.*.product_id' => ['required', 'integer', 'min:1'],
+            'orders.*.items.*.qty' => ['required', 'integer', 'min:1'],
+            'orders.*.payment_method' => ['required', 'in:tunai,qris,kupon'],
+            'orders.*.payment_detail' => ['nullable', 'string', 'max:100'],
+            'orders.*.tunai_dibayar' => ['required_if:orders.*.payment_method,tunai', 'nullable', 'numeric', 'min:0'],
+            'orders.*.coupon_code' => ['required_if:orders.*.payment_method,kupon', 'nullable', 'string', 'max:30'],
+        ]);
+
+        $outlet = $this->currentOutlet();
+        $kasir = Auth::user();
+        $results = [];
+
+        foreach ($data['orders'] as $orderData) {
+            $results[] = $syncService->syncOne($outlet, $kasir, $orderData);
+        }
+
+        $connectivity->recordSyncOutcome(
+            $outlet,
+            $kasir,
+            $results,
+            $data['offline_started_at'] ?? null,
+            $data['remaining_pending_count'] ?? null,
+            $data['client_info'] ?? null,
+            $request->ip(),
+        );
+
+        return response()->json([
+            'results' => $results,
+            'maxQueueNoToday' => (int) Order::where('outlet_id', $outlet->id)
+                ->whereDate('created_at', today())
+                ->max('queue_no'),
+            'queueCount' => Order::activeQueueCount($outlet->id),
+        ]);
+    }
+
+    /**
+     * Laporkan status konektivitas / pemulihan koneksi POS untuk detektor offline di /admin.
+     */
+    public function connectivity(Request $request, OutletConnectivityService $connectivity): JsonResponse
+    {
+        $data = $request->validate([
+            'event' => ['required', 'in:heartbeat,back_online'],
+            'started_at' => ['nullable', 'string', 'max:50'],
+            'pending_count' => ['nullable', 'integer', 'min:0'],
+            'client_info' => ['nullable', 'array'],
+        ]);
+
+        $outlet = $this->currentOutlet();
+        $kasir = Auth::user();
+        $pendingCount = (int) ($data['pending_count'] ?? 0);
+        $clientInfo = $data['client_info'] ?? null;
+
+        if ($data['event'] === 'back_online') {
+            $connectivity->recordBackOnline(
+                $outlet,
+                $kasir,
+                $data['started_at'] ?? null,
+                $pendingCount,
+                $clientInfo,
+                $request->ip(),
+            );
+        } else {
+            $connectivity->recordHeartbeat(
+                $outlet,
+                $kasir,
+                $pendingCount,
+                $request->ip(),
+                $clientInfo,
+            );
+        }
+
+        return response()->json(['ok' => true]);
     }
 
     /** Kasir melanjutkan tanpa struk karena printer bermasalah: dicatat di log aktivitas agar Pusat bisa meninjau. */
