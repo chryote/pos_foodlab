@@ -3,10 +3,12 @@
 namespace App\Providers\Filament;
 
 use App\Filament\Pages\Auth\EditProfile;
+use App\Filament\Support\CompanyRoleAccess;
 use App\Http\Controllers\DocumentController;
 use App\Http\Middleware\EnsureCompanyAuthenticated;
 use App\Http\Middleware\PanelSessionGuard;
 use App\Http\Middleware\RequirePasswordChange;
+use App\Services\Pos\OutletConnectivityService;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
@@ -17,6 +19,7 @@ use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
@@ -104,6 +107,15 @@ class AdminPanelProvider extends PanelProvider
                 Route::get('/dokumen/{doc}', [DocumentController::class, 'show'])
                     ->middleware('signed')
                     ->name('dokumen');
+
+                Route::get('/offline-detector.json', function (Request $request, OutletConnectivityService $connectivity) {
+                    abort_unless(CompanyRoleAccess::management(), 403);
+
+                    $outletId = $request->integer('outlet') ?: null;
+                    $stale = $request->integer('stale') ?: null;
+
+                    return response()->json($connectivity->snapshot($outletId, $stale));
+                })->name('offline-detector.json');
             })
             ->authMiddleware([
                 EnsureCompanyAuthenticated::class,

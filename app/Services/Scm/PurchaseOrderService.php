@@ -5,6 +5,7 @@ namespace App\Services\Scm;
 use App\Models\PurchaseOrder;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -27,74 +28,92 @@ class PurchaseOrderService
      */
     public function approve(PurchaseOrder $purchaseOrder, array $revisions, User $approvedBy, ?string $note = null): PurchaseOrder
     {
-        if ($purchaseOrder->status !== 'menunggu_approval_spv') {
-            throw new RuntimeException('PO ini sudah tidak menunggu approval SPV.');
-        }
-
         $revisions = collect($revisions)->keyBy('id');
-        $final = [];
+        $note = $note !== null && trim($note) !== '' ? trim($note) : null;
         $changed = false;
 
-        foreach ($purchaseOrder->items as $item) {
-            $qty = $revisions->has($item->id) ? $revisions[$item->id]['qty_disetujui'] : $item->qty_diminta;
+        $locked = DB::transaction(function () use ($purchaseOrder, $revisions, $approvedBy, $note, &$changed): PurchaseOrder {
+            $locked = PurchaseOrder::whereKey($purchaseOrder->id)
+                ->with('items.ingredient')
+                ->lockForUpdate()
+                ->firstOrFail();
 
-            if (! is_numeric($qty) || (float) $qty < 0) {
-                throw new RuntimeException('Jumlah disetujui tidak valid untuk '.($item->ingredient?->name ?? 'salah satu bahan').'.');
+            if ($locked->status !== 'menunggu_approval_spv') {
+                throw new RuntimeException('PO ini sudah tidak menunggu approval SPV.');
             }
 
-            $final[$item->id] = (float) $qty;
-            $changed = $changed || abs((float) $qty - (float) $item->qty_diminta) > 1e-9;
-        }
+            $final = [];
+            $changed = false;
 
-        if (array_sum($final) <= 0) {
-            throw new RuntimeException('Semua jumlah disetujui bernilai 0 — gunakan "Tolak" bila order ini tidak disetujui.');
-        }
+            foreach ($locked->items as $item) {
+                $qty = $revisions->has($item->id) ? $revisions[$item->id]['qty_disetujui'] : $item->qty_diminta;
 
-        $note = $note !== null && trim($note) !== '' ? trim($note) : null;
+                if (! is_numeric($qty) || (float) $qty < 0) {
+                    throw new RuntimeException('Jumlah disetujui tidak valid untuk '.($item->ingredient?->name ?? 'salah satu bahan').'.');
+                }
 
-        if ($changed && $note === null) {
-            throw new RuntimeException('Alasan wajib diisi karena jumlah yang disetujui berbeda dari permintaan outlet.');
-        }
+                $final[$item->id] = (float) $qty;
+                $changed = $changed || abs((float) $qty - (float) $item->qty_diminta) > 1e-9;
+            }
 
-        foreach ($purchaseOrder->items as $item) {
-            $item->update(['qty_disetujui' => $final[$item->id]]);
-        }
+            if (array_sum($final) <= 0) {
+                throw new RuntimeException('Semua jumlah disetujui bernilai 0 — gunakan "Tolak" bila order ini tidak disetujui.');
+            }
 
-        $purchaseOrder->update([
-            'status' => 'disetujui_spv',
-            'approved_by' => $approvedBy->id,
-            'approved_at' => now(),
-            'decision_note' => $note,
-        ]);
+            if ($changed && $note === null) {
+                throw new RuntimeException('Alasan wajib diisi karena jumlah yang disetujui berbeda dari permintaan outlet.');
+            }
 
-        ActivityLogger::log('po.approved', "Menyetujui order bahan {$purchaseOrder->po_no}".($changed ? ' (jumlah direvisi: '.$note.')' : ''), $purchaseOrder, [
-            'po_no' => $purchaseOrder->po_no,
+            foreach ($locked->items as $item) {
+                $item->update(['qty_disetujui' => $final[$item->id]]);
+            }
+
+            $locked->update([
+                'status' => 'disetujui_spv',
+                'approved_by' => $approvedBy->id,
+                'approved_at' => now(),
+                'decision_note' => $note,
+            ]);
+
+            return $locked->fresh();
+        });
+
+        ActivityLogger::log('po.approved', "Menyetujui order bahan {$locked->po_no}".($changed ? ' (jumlah direvisi: '.$note.')' : ''), $locked, [
+            'po_no' => $locked->po_no,
             'direvisi' => $changed,
         ], $approvedBy);
 
-        return $purchaseOrder;
+        return $locked;
     }
 
     /** Tolak PO — alasan WAJIB. Item PO otomatis yang ditolak ditahan `config('ordering.reject_cooldown_days')` hari. */
     public function reject(PurchaseOrder $purchaseOrder, User $approvedBy, ?string $note = null): PurchaseOrder
     {
-        if ($purchaseOrder->status !== 'menunggu_approval_spv') {
-            throw new RuntimeException('PO ini sudah tidak menunggu approval SPV.');
-        }
-
         if ($note === null || trim($note) === '') {
             throw new RuntimeException('Alasan penolakan wajib diisi.');
         }
 
-        $purchaseOrder->update([
-            'status' => 'ditolak_spv',
-            'approved_by' => $approvedBy->id,
-            'approved_at' => now(),
-            'decision_note' => trim($note),
-        ]);
+        $cleanNote = trim($note);
 
-        ActivityLogger::log('po.rejected', "Menolak order bahan {$purchaseOrder->po_no}: ".trim($note), $purchaseOrder, ['po_no' => $purchaseOrder->po_no, 'alasan' => trim($note)], $approvedBy);
+        $locked = DB::transaction(function () use ($purchaseOrder, $approvedBy, $cleanNote): PurchaseOrder {
+            $locked = PurchaseOrder::whereKey($purchaseOrder->id)->lockForUpdate()->firstOrFail();
 
-        return $purchaseOrder;
+            if ($locked->status !== 'menunggu_approval_spv') {
+                throw new RuntimeException('PO ini sudah tidak menunggu approval SPV.');
+            }
+
+            $locked->update([
+                'status' => 'ditolak_spv',
+                'approved_by' => $approvedBy->id,
+                'approved_at' => now(),
+                'decision_note' => $cleanNote,
+            ]);
+
+            return $locked->fresh();
+        });
+
+        ActivityLogger::log('po.rejected', "Menolak order bahan {$locked->po_no}: {$cleanNote}", $locked, ['po_no' => $locked->po_no, 'alasan' => $cleanNote], $approvedBy);
+
+        return $locked;
     }
 }

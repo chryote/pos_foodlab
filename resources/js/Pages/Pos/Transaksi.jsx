@@ -28,6 +28,9 @@ import {
     LayoutGridIcon,
     Trash2Icon,
     UserRoundPlusIcon,
+    WifiOffIcon,
+    RefreshCwIcon,
+    CloudUploadIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
@@ -44,6 +47,23 @@ import HeaderClock from '@/components/Pos/HeaderClock';
 import FaceCapture from '@/components/Pos/FaceCapture';
 import PrinterSettings from '@/components/Pos/PrinterSettings';
 import StrukPaper from '@/components/Pos/StrukPaper';
+import { makeIdempotencyKey } from '@/lib/idempotency';
+import {
+    clearOfflineStartedAt,
+    clearPosSnapshot,
+    clearSwPosShell,
+    computeRemainingPortions,
+    enqueueOfflineOrder,
+    enqueueOfflinePrintSkip,
+    getOfflineStartedAt,
+    getPendingOrders,
+    loadPosSnapshot,
+    markOfflineStarted,
+    reportConnectivityEvent,
+    savePosSnapshot,
+    syncOfflineOrders,
+    warmPosMedia,
+} from '@/lib/offlinePos';
 import { loadPrinterSettings, openCashDrawer, printReceipt, restoreBluetoothPrinter, restoreUsbPrinter } from '@/lib/printer';
 import ChangelogFab, {
     CHANGELOG_FAB_VISIBILITY_KEY,
@@ -476,7 +496,7 @@ function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit
     );
 }
 
-function ReceiptDialog({ receipt, outletName, outletAddress, printerDefault, receiptFormat, onNewTransaction, onOpenPrinterSettings }) {
+function ReceiptDialog({ receipt, outletId, outletName, outletAddress, printerDefault, receiptFormat, isOnline = true, onNewTransaction, onOpenPrinterSettings }) {
     const [printed, setPrinted] = useState(false);
     const [printing, setPrinting] = useState(false);
     const [printError, setPrintError] = useState(null);
@@ -519,6 +539,11 @@ function ReceiptDialog({ receipt, outletName, outletAddress, printerDefault, rec
 
     function skipPrint() {
         // Printer rusak/habis kertas: boleh lanjut, tetapi tercatat di log agar bisa ditinjau Pusat.
+        if (receipt.isOffline || !isOnline) {
+            enqueueOfflinePrintSkip({ outletId, invoiceNo: receipt.invoiceNo, reason: printError ?? '' });
+            setPrinted(true);
+            return;
+        }
         router.post(route('pos.print-skip'), { invoice_no: receipt.invoiceNo, reason: printError ?? '' }, { preserveScroll: true, preserveState: true, only: [] });
         setPrinted(true);
     }
@@ -528,8 +553,11 @@ function ReceiptDialog({ receipt, outletName, outletAddress, printerDefault, rec
         <Dialog open onOpenChange={() => {}}>
             <DialogContent showCloseButton={false} className={!preview ? 'sm:max-w-md' : undefined}>
                 <DialogHeader>
-                    <DialogTitle>Pembayaran Berhasil</DialogTitle>
-                    <DialogDescription>{receipt.invoiceNo}</DialogDescription>
+                    <DialogTitle>{receipt.isOffline ? 'Transaksi Disimpan Offline' : 'Pembayaran Berhasil'}</DialogTitle>
+                    <DialogDescription>
+                        {receipt.invoiceNo}
+                        {receipt.isOffline ? ' · Menunggu sinkronisasi internet' : ''}
+                    </DialogDescription>
                 </DialogHeader>
                 <div className="flex flex-col items-center gap-1 rounded-xl bg-primary/10 py-3">
                     <span className="text-[13px] font-medium text-primary">Nomor Antrian</span>
@@ -971,8 +999,219 @@ function OtherKasirAttendanceDialog({
     );
 }
 
-export default function Transaksi({ outlet, kasir, shift, categories, weather, cancelBadge, queueCount = 0, shiftCrew = [], availableStaff = [], attendanceKasirs = [], selfAttendance = null, serverNow, stockMode = 'block', printerDefault = 'preview', receiptFormat = null }) {
+function OfflineStatusPill({ isOnline, pendingCount, syncing, authRequired, onClick }) {
+    if (isOnline && pendingCount === 0 && !authRequired) {
+        return null;
+    }
+
+    return (
+        <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            onClick={onClick}
+            data-testid="offline-status-pill"
+            className={`shrink-0 gap-1.5 sm:h-9 sm:px-2.5 ${
+                !isOnline
+                    ? 'border-destructive/50 bg-destructive/10 text-destructive hover:bg-destructive/15'
+                    : authRequired
+                      ? 'border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                      : 'border-sky-500/50 bg-sky-500/10 text-sky-800 dark:text-sky-200'
+            }`}
+            title={
+                !isOnline
+                    ? `Mode offline${pendingCount > 0 ? ` · ${pendingCount} transaksi menunggu sinkronisasi` : ''}`
+                    : `${pendingCount} transaksi offline menunggu sinkronisasi`
+            }
+        >
+            {syncing ? (
+                <RefreshCwIcon className="size-3.5 animate-spin" />
+            ) : !isOnline ? (
+                <WifiOffIcon className="size-3.5" />
+            ) : (
+                <CloudUploadIcon className="size-3.5" />
+            )}
+            <span>
+                {!isOnline
+                    ? pendingCount > 0
+                        ? `Offline (${pendingCount})`
+                        : 'Offline'
+                    : syncing
+                      ? 'Sinkron…'
+                      : `${pendingCount} pending`}
+            </span>
+        </Button>
+    );
+}
+
+function OfflineOrdersDialog({
+    open,
+    onOpenChange,
+    pendingOrders,
+    isOnline,
+    syncing,
+    authRequired,
+    onSyncNow,
+    outletName,
+    outletAddress,
+    printerDefault,
+    receiptFormat,
+}) {
+    const [previewReceipt, setPreviewReceipt] = useState(null);
+    const [printingKey, setPrintingKey] = useState(null);
+    const settings = loadPrinterSettings(printerDefault);
+
+    async function handlePrint(order) {
+        if (settings.mode === 'preview') {
+            setPreviewReceipt(order.receipt);
+            return;
+        }
+        setPrintingKey(order.idempotencyKey);
+        try {
+            await printReceipt(order.receipt, outletName, settings, receiptFormat, outletAddress);
+            toast.success('Struk transaksi offline dicetak.');
+        } catch (err) {
+            if (err?.name !== 'NotFoundError') {
+                toast.error(err?.message || 'Gagal mencetak struk.');
+            }
+        } finally {
+            setPrintingKey(null);
+        }
+    }
+
+    return (
+        <>
+            <Dialog open={open} onOpenChange={onOpenChange}>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+                    <DialogHeader>
+                        <DialogTitle>Antrian Transaksi Offline</DialogTitle>
+                        <DialogDescription>
+                            {isOnline
+                                ? 'Koneksi internet tersedia. Transaksi offline akan dikirim otomatis ke server.'
+                                : 'Perangkat sedang offline. Transaksi tunai, QRIS, dan kupon tetap tersimpan aman di perangkat.'}
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {authRequired && (
+                        <div className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
+                            Sesi kasir berakhir saat offline. Muat ulang atau login ulang untuk menyinkronkan transaksi tertunda — data transaksi Anda tetap aman tersimpan di perangkat.
+                        </div>
+                    )}
+
+                    {pendingOrders.length === 0 ? (
+                        <p className="py-6 text-center text-sm text-muted-foreground">
+                            Semua transaksi offline sudah tersinkronkan dengan server.
+                        </p>
+                    ) : (
+                        <div className="flex flex-col gap-2.5">
+                            {pendingOrders.map((order) => (
+                                <div key={order.idempotencyKey} className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div>
+                                            <div className="text-sm font-semibold">
+                                                {order.clientInvoiceNo} &middot; #{String(order.localQueueNo).padStart(3, '0')}
+                                            </div>
+                                            <div className="text-xs text-muted-foreground">
+                                                {new Date(order.createdAt).toLocaleTimeString('id-ID', {
+                                                    hour: '2-digit',
+                                                    minute: '2-digit',
+                                                })}{' '}
+                                                &middot; {order.paymentMethod.toUpperCase()} &middot; {fmt(order.total)}
+                                            </div>
+                                        </div>
+                                        <span
+                                            className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                                order.status === 'failed'
+                                                    ? 'bg-destructive/15 text-destructive'
+                                                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                                            }`}
+                                        >
+                                            {order.status === 'failed' ? 'Perlu perhatian' : 'Menunggu sync'}
+                                        </span>
+                                    </div>
+                                    <div className="text-xs text-muted-foreground">
+                                        {(order.items || []).map((it) => `${it.name} ×${it.qty}`).join(', ')}
+                                    </div>
+                                    {order.lastError && (
+                                        <p className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive">
+                                            {order.lastError}
+                                        </p>
+                                    )}
+                                    <div className="flex justify-end gap-2">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            onClick={() => setPreviewReceipt(order.receipt)}
+                                        >
+                                            Lihat Struk
+                                        </Button>
+                                        {settings.mode !== 'preview' && (
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                disabled={printingKey === order.idempotencyKey}
+                                                onClick={() => handlePrint(order)}
+                                            >
+                                                <PrinterIcon className="size-3.5" />
+                                                {printingKey === order.idempotencyKey ? 'Mencetak…' : 'Cetak Struk'}
+                                            </Button>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    <DialogFooter>
+                        <Button variant="outline" onClick={() => onOpenChange(false)}>
+                            Tutup
+                        </Button>
+                        {pendingOrders.length > 0 && (
+                            <Button disabled={!isOnline || syncing} onClick={onSyncNow}>
+                                <RefreshCwIcon className={`size-4 ${syncing ? 'animate-spin' : ''}`} />
+                                {syncing ? 'Menyinkronkan…' : 'Sinkronkan Sekarang'}
+                            </Button>
+                        )}
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={Boolean(previewReceipt)} onOpenChange={(o) => !o && setPreviewReceipt(null)}>
+                <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Pratinjau Struk Offline</DialogTitle>
+                        <DialogDescription>{previewReceipt?.invoiceNo}</DialogDescription>
+                    </DialogHeader>
+                    {previewReceipt && (
+                        <StrukPaper
+                            receipt={previewReceipt}
+                            outletName={outletName}
+                            outletAddress={outletAddress}
+                            width={settings.width}
+                            format={receiptFormat}
+                        />
+                    )}
+                    <DialogFooter>
+                        <Button onClick={() => setPreviewReceipt(null)}>Tutup</Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+export default function Transaksi({ outlet, kasir, shift, categories, recipes = {}, ingredientStocks = {}, maxQueueNoToday = 0, weather, cancelBadge, queueCount = 0, shiftCrew = [], availableStaff = [], attendanceKasirs = [], selfAttendance = null, serverNow, stockMode = 'block', printerDefault = 'preview', receiptFormat = null }) {
     const { props } = usePage();
+    const [offlineSnapshot, setOfflineSnapshot] = useState(null);
+    const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+    const [pendingOrders, setPendingOrders] = useState([]);
+    const [pendingDialogOpen, setPendingDialogOpen] = useState(false);
+    const [syncing, setSyncing] = useState(false);
+    const [authRequiredForSync, setAuthRequiredForSync] = useState(false);
+    const [offlineReceipt, setOfflineReceipt] = useState(null);
+    const [localMaxQueueNo, setLocalMaxQueueNo] = useState(maxQueueNoToday);
     const [activeCategory, setActiveCategory] = useState('all');
     const [searchQuery, setSearchQuery] = useState('');
     const [changelogFabVisible, setChangelogFabVisible] = useState(true);
@@ -984,10 +1223,187 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     const [printerOpen, setPrinterOpen] = useState(false);
     const [attendanceOpen, setAttendanceOpen] = useState(false);
     const [flashId, setFlashId] = useState(null);   // baris keranjang yang baru bertambah (disorot sebentar, pengganti toast)
-    const serverOffsetMs = serverNow ? serverNow - Date.now() : 0;
+    const checkoutKeyRef = useRef(makeIdempotencyKey());
+    const effectiveShift = shift ?? offlineSnapshot?.shift ?? null;
+    const effectiveCategories = categories?.length ? categories : (offlineSnapshot?.categories ?? categories);
+    const effectiveRecipes = Object.keys(recipes || {}).length > 0 ? recipes : (offlineSnapshot?.recipes ?? recipes);
+    const effectiveIngredientStocks = Object.keys(ingredientStocks || {}).length > 0 ? ingredientStocks : (offlineSnapshot?.ingredientStocks ?? ingredientStocks);
+    const effectiveReceiptFormat = receiptFormat ?? offlineSnapshot?.receiptFormat ?? null;
+    const effectiveStockMode = stockMode ?? offlineSnapshot?.stockMode ?? 'block';
+    const effectivePrinterDefault = printerDefault ?? offlineSnapshot?.printerDefault ?? 'preview';
+    const effectiveServerNow = serverNow ?? offlineSnapshot?.serverNow;
+    const serverOffsetMs = effectiveServerNow ? effectiveServerNow - Date.now() : 0;
     const serverOffsetRef = useRef(serverOffsetMs);
     serverOffsetRef.current = serverOffsetMs;
     const [wibClock, setWibClock] = useState(() => getWibClock(serverOffsetMs));
+
+    const refreshPendingOrders = async () => {
+        const list = await getPendingOrders(outlet.id);
+        setPendingOrders(list);
+        return list;
+    };
+
+    const runSync = async ({ quiet = false } = {}) => {
+        if (!outlet?.id) return null;
+        setSyncing(true);
+        try {
+            const res = await syncOfflineOrders({
+                outletId: outlet.id,
+                syncUrl: route('pos.orders.sync'),
+                printSkipUrl: route('pos.print-skip'),
+                refreshUrl: route('pos.home'),
+            });
+
+            await refreshPendingOrders();
+
+            if (res.offline) {
+                setIsOnline(false);
+                if (!quiet) toast.error('Masih offline. Transaksi tetap tersimpan di perangkat.');
+                return res;
+            }
+
+            if (res.authRequired) {
+                setAuthRequiredForSync(true);
+                if (!quiet) toast.error('Sesi berakhir. Login ulang untuk menyinkronkan transaksi offline.');
+                return res;
+            }
+
+            setIsOnline(true);
+            setAuthRequiredForSync(false);
+
+            if (typeof res.maxQueueNoToday === 'number') {
+                setLocalMaxQueueNo((prev) => Math.max(prev, res.maxQueueNoToday));
+            }
+
+            const totalSynced = (res.syncedCount || 0) + (res.duplicateCount || 0);
+            if (totalSynced > 0) {
+                toast.success(`${totalSynced} transaksi offline berhasil disinkronkan.`);
+                router.reload({
+                    only: ['cancelBadge', 'queueCount', 'categories', 'recipes', 'ingredientStocks', 'maxQueueNoToday', 'serverNow'],
+                    onNetworkError: () => {
+                        setIsOnline(false);
+                        return false;
+                    },
+                });
+            }
+
+            if (Array.isArray(res.warnings) && res.warnings.length > 0) {
+                toast.warning(res.warnings[0], { duration: 9000 });
+            }
+
+            if (res.failedCount > 0) {
+                toast.error(`${res.failedCount} transaksi offline gagal disinkronkan. Cek antrian offline.`);
+            }
+
+            return res;
+        } finally {
+            setSyncing(false);
+        }
+    };
+
+    useEffect(() => {
+        setLocalMaxQueueNo((prev) => Math.max(prev, Number(maxQueueNoToday || 0)));
+    }, [maxQueueNoToday]);
+
+    // Muat antrian offline + snapshot saat halaman terbuka, dan simpan snapshot terbaru saat online.
+    useEffect(() => {
+        let mounted = true;
+        (async () => {
+            const pending = await refreshPendingOrders();
+            if (!mounted) return;
+
+            if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                markOfflineStarted();
+                const snap = await loadPosSnapshot(outlet.id);
+                if (mounted && snap) {
+                    setOfflineSnapshot(snap);
+                    if (typeof snap.maxQueueNoToday === 'number') {
+                        setLocalMaxQueueNo((prev) => Math.max(prev, snap.maxQueueNoToday));
+                    }
+                }
+                return;
+            }
+
+            await savePosSnapshot(outlet.id, {
+                outlet,
+                kasir,
+                shift,
+                categories,
+                recipes,
+                ingredientStocks,
+                maxQueueNoToday,
+                weather,
+                stockMode,
+                printerDefault,
+                receiptFormat,
+                serverNow,
+            });
+
+            const mediaUrls = [
+                ...(categories || []).flatMap((cat) => (cat.products || []).map((p) => p.imageUrl)),
+                receiptFormat?.headerImageUrl,
+                receiptFormat?.qrisImageUrl,
+            ].filter(Boolean);
+            warmPosMedia(mediaUrls);
+
+            if (pending.length > 0) {
+                runSync({ quiet: true });
+            } else if (getOfflineStartedAt()) {
+                reportConnectivityEvent({
+                    event: 'back_online',
+                    url: route('pos.connectivity.store'),
+                    refreshUrl: route('pos.home'),
+                    pendingCount: 0,
+                });
+            }
+        })();
+
+        return () => {
+            mounted = false;
+        };
+    }, [outlet.id, categories, recipes, ingredientStocks, maxQueueNoToday, receiptFormat]);
+
+    // Pantau status koneksi browser + sinkronisasi otomatis saat kembali online.
+    useEffect(() => {
+        const handleOnline = async () => {
+            setIsOnline(true);
+            const currentPending = await refreshPendingOrders();
+            if (currentPending.length > 0) {
+                runSync({ quiet: true });
+            } else if (getOfflineStartedAt()) {
+                reportConnectivityEvent({
+                    event: 'back_online',
+                    url: route('pos.connectivity.store'),
+                    refreshUrl: route('pos.home'),
+                    pendingCount: 0,
+                });
+            }
+        };
+        const handleOffline = () => {
+            markOfflineStarted();
+            setIsOnline(false);
+        };
+
+        window.addEventListener('online', handleOnline);
+        window.addEventListener('offline', handleOffline);
+
+        return () => {
+            window.removeEventListener('online', handleOnline);
+            window.removeEventListener('offline', handleOffline);
+        };
+    }, [outlet.id]);
+
+    // Coba sinkron berkala bila masih ada antrian offline (mengatasi kasus Wi-Fi lokal menyala tapi internet sempat putus).
+    useEffect(() => {
+        if (pendingOrders.length === 0) return undefined;
+        const timer = setInterval(() => {
+            if (typeof navigator === 'undefined' || navigator.onLine) {
+                runSync({ quiet: true });
+            }
+        }, 15000);
+
+        return () => clearInterval(timer);
+    }, [pendingOrders.length, outlet.id]);
 
     // Pulihkan izin printer USB/Bluetooth yang sebelumnya sudah dipilih di perangkat ini.
     useEffect(() => {
@@ -1009,10 +1425,10 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         const t = setInterval(sync, 1000);
 
         return () => clearInterval(t);
-    }, [serverNow]);
+    }, [effectiveServerNow]);
 
     async function handleOpenDrawer() {
-        const settings = loadPrinterSettings(printerDefault);
+        const settings = loadPrinterSettings(effectivePrinterDefault);
         if (settings.mode === 'preview') {
             toast.error('Hubungkan printer di Pengaturan Printer terlebih dahulu.');
             setPrinterOpen(true);
@@ -1030,15 +1446,47 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     // Keputusan Admin atas permintaan pembatalan, jumlah antrian, dan status menu berjangka
     // diperbarui secara berkala agar perubahan dari Admin atau jam operasional langsung sinkron.
     useEffect(() => {
-        const t = setInterval(() => router.reload({ only: ['cancelBadge', 'queueCount', 'categories', 'serverNow'] }), 10000);
+        if (!isOnline) return undefined;
+        const t = setInterval(() => {
+            if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                markOfflineStarted();
+                setIsOnline(false);
+                return;
+            }
+            if (processing || paymentOpen) return;
+            router.reload({
+                only: ['cancelBadge', 'queueCount', 'categories', 'recipes', 'ingredientStocks', 'maxQueueNoToday', 'serverNow'],
+                headers: { 'X-Pos-Pending-Count': String(pendingOrders.length) },
+                onSuccess: () => {
+                    setIsOnline(true);
+                    if (pendingOrders.length === 0 && getOfflineStartedAt()) {
+                        clearOfflineStartedAt();
+                    }
+                },
+                onNetworkError: () => {
+                    markOfflineStarted();
+                    setIsOnline(false);
+                    return false;
+                },
+                onHttpException: (response) => {
+                    if (response?.status >= 500) {
+                        markOfflineStarted();
+                        setIsOnline(false);
+                        return false;
+                    }
+                    return undefined;
+                },
+            });
+        }, 10000);
 
         return () => clearInterval(t);
-    }, []);
+    }, [isOnline, processing, paymentOpen, pendingOrders.length]);
 
     // Dibaca ChangelogFab: pindah halaman dari tombol "Tunjukkan" saat keranjang terisi perlu konfirmasi
     // (keranjang hanya hidup di memori halaman ini).
     useEffect(() => {
         window.__posCartCount = cart.length;
+        checkoutKeyRef.current = makeIdempotencyKey();
 
         return () => {
             window.__posCartCount = 0;
@@ -1050,7 +1498,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         if (props.errors?.items) toast.error(props.errors.items, { duration: 9000 });
     }, [props.errors?.items]);
 
-    const receipt = props.flash?.receipt ?? null;
+    const receipt = props.flash?.receipt ?? offlineReceipt ?? null;
     const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
     const cancelTotal = (cancelBadge?.approved ?? 0) + (cancelBadge?.rejected ?? 0) + (cancelBadge?.pending ?? 0);
 
@@ -1073,11 +1521,16 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
      * Dialog konfirmasi cuma muncul kalau menambah item yang SUDAH ada di
      * keranjang — supaya kasir tidak salah tambah qty tanpa sadar.
      */
-    // Porsi yang masih bisa ditambahkan: stok bahan (portions) dikurangi yang sudah di keranjang. null = tanpa batas (menu tanpa resep / mode peringatan).
+    // Porsi yang masih bisa ditambahkan: stok bahan dikurangi transaksi offline tertunda + isi keranjang.
     function remainingFor(product) {
-        if (stockMode !== 'block' || product.portions === null || product.portions === undefined) return null;
-
-        return Math.max(0, product.portions - (cart.find((i) => i.productId === product.id)?.qty ?? 0));
+        return computeRemainingPortions({
+            product,
+            recipes: effectiveRecipes,
+            ingredientStocks: effectiveIngredientStocks,
+            pendingOrders,
+            cart,
+            stockMode: effectiveStockMode,
+        });
     }
 
     function handleProductClick(product) {
@@ -1107,7 +1560,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
 
     function changeQty(productId, delta) {
         if (delta > 0) {
-            const product = categories.flatMap((c) => c.products).find((p) => p.id === productId);
+            const product = effectiveCategories.flatMap((c) => c.products).find((p) => p.id === productId);
             if (product && isProductScheduledOut(product, wibClock)) {
                 toast.error(`${product.name}: tidak dapat dijual di luar jam tersedia.`);
 
@@ -1131,8 +1584,30 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         setCart((prev) => prev.filter((i) => i.productId !== productId));
     }
 
+    async function completeOfflineCheckout(payment) {
+        markOfflineStarted();
+        const key = checkoutKeyRef.current;
+        const record = await enqueueOfflineOrder({
+            idempotencyKey: key,
+            outletId: outlet.id,
+            kasirId: kasir.id,
+            kasirName: kasir.name,
+            cart,
+            payment,
+            total,
+            serverMaxQueueNoToday: localMaxQueueNo,
+        });
+        await refreshPendingOrders();
+        checkoutKeyRef.current = makeIdempotencyKey();
+        setCart([]);
+        setPaymentOpen(false);
+        setProcessing(false);
+        setOfflineReceipt(record.receipt);
+        toast.info(`Transaksi disimpan offline (${record.clientInvoiceNo}). Akan sinkron otomatis saat online.`);
+    }
+
     function submitPayment(payment) {
-        const allProducts = categories.flatMap((c) => c.products);
+        const allProducts = effectiveCategories.flatMap((c) => c.products);
         const scheduledOutNames = cart
             .map((item) => allProducts.find((p) => p.id === item.productId))
             .filter((product) => product && isProductScheduledOut(product, wibClock))
@@ -1145,32 +1620,127 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         }
 
         setProcessing(true);
+
+        if (!isOnline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+            setIsOnline(false);
+            completeOfflineCheckout(payment);
+            return;
+        }
+
+        const payload = {
+            idempotency_key: checkoutKeyRef.current,
+            items: cart.map((i) => ({ product_id: i.productId, qty: i.qty })),
+            payment_method: payment.method,
+            ...(payment.method === 'kupon'
+                ? { coupon_code: payment.coupon }
+                : payment.method === 'qris'
+                  ? { payment_detail: payment.detail }
+                  : { tunai_dibayar: payment.tunai }),
+        };
+
+        let settled = false;
+        let cancelToken = null;
+        const watchdog = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            cancelToken?.cancel();
+            setIsOnline(false);
+            completeOfflineCheckout(payment);
+        }, 7000);
+
         router.post(
             route('pos.orders.store'),
+            payload,
             {
-                items: cart.map((i) => ({ product_id: i.productId, qty: i.qty })),
-                payment_method: payment.method,
-                ...(payment.method === 'kupon'
-                    ? { coupon_code: payment.coupon }
-                    : payment.method === 'qris'
-                      ? { payment_detail: payment.detail }
-                      : { tunai_dibayar: payment.tunai }),
-            },
-            {
+                onCancelToken: (token) => {
+                    cancelToken = token;
+                },
                 onSuccess: () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(watchdog);
+                    setIsOnline(true);
+                    checkoutKeyRef.current = makeIdempotencyKey();
                     setCart([]);
                     setPaymentOpen(false);
                 },
-                onFinish: () => setProcessing(false),
+                onError: () => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(watchdog);
+                },
+                onNetworkError: () => {
+                    if (settled) return false;
+                    settled = true;
+                    clearTimeout(watchdog);
+                    setIsOnline(false);
+                    completeOfflineCheckout(payment);
+                    return false;
+                },
+                onHttpException: (response) => {
+                    if (settled) return false;
+                    if (response?.status >= 500) {
+                        settled = true;
+                        clearTimeout(watchdog);
+                        setIsOnline(false);
+                        completeOfflineCheckout(payment);
+                        return false;
+                    }
+                    settled = true;
+                    clearTimeout(watchdog);
+                    return undefined;
+                },
+                onFinish: () => {
+                    clearTimeout(watchdog);
+                    setProcessing(false);
+                },
             }
         );
+    }
+
+    async function navigatePos(targetRouteName, { requiresSynced = false } = {}) {
+        if (requiresSynced && pendingOrders.length > 0) {
+            if (isOnline) {
+                const res = await runSync();
+                if (res && res.ok && (await getPendingOrders(outlet.id)).length === 0) {
+                    router.visit(route(targetRouteName));
+                    return;
+                }
+            }
+            toast.error(`Sinkronkan ${pendingOrders.length} transaksi offline terlebih dahulu sebelum melanjutkan.`);
+            setPendingDialogOpen(true);
+            return;
+        }
+
+        if (!isOnline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+            setIsOnline(false);
+            toast.error('Sedang offline. Halaman ini membutuhkan koneksi internet.');
+            return;
+        }
+
+        router.visit(route(targetRouteName));
+    }
+
+    async function handleLogout() {
+        if (pendingOrders.length > 0) {
+            toast.error(`Ada ${pendingOrders.length} transaksi offline yang belum tersinkronkan. Sinkronkan sebelum keluar.`);
+            setPendingDialogOpen(true);
+            return;
+        }
+        if (!isOnline || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+            toast.error('Tidak dapat keluar saat offline.');
+            return;
+        }
+        clearSwPosShell();
+        await clearPosSnapshot(outlet.id);
+        router.post(route('pos.logout'));
     }
 
     const logoutMenuItem = {
         label: 'Keluar',
         icon: LogOutIcon,
         danger: true,
-        onSelect: () => router.post(route('pos.logout')),
+        onSelect: handleLogout,
     };
     const changelogFabMenuItem = {
         label: changelogFabVisible ? 'Sembunyikan Yang Baru' : 'Tampilkan Yang Baru',
@@ -1182,7 +1752,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         },
     };
 
-    if (!shift) {
+    if (!effectiveShift) {
         return (
             <div className="flex h-screen min-h-[32rem] flex-col overflow-hidden bg-background">
                 <header className="sticky top-0 z-[60] flex min-w-0 shrink-0 flex-nowrap items-center gap-1 border-b border-border bg-card px-2 py-2 sm:gap-2 sm:px-4 sm:py-3 xl:px-6">
@@ -1209,7 +1779,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     }
 
     const normalizedSearch = searchQuery.trim().toLowerCase();
-    const activeProducts = (activeCategory === 'all' ? categories : categories.filter((category) => category.id === activeCategory))
+    const activeProducts = (activeCategory === 'all' ? effectiveCategories : effectiveCategories.filter((category) => category.id === activeCategory))
         .flatMap((category) => category.products.map((product) => ({ ...product, categoryName: category.name })))
         .filter((product) => !normalizedSearch || product.name.toLowerCase().includes(normalizedSearch));
 
@@ -1231,6 +1801,13 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                         </span>
                     </div>
                     <AttendanceButton onClick={() => setAttendanceOpen(true)} />
+                    <OfflineStatusPill
+                        isOnline={isOnline}
+                        pendingCount={pendingOrders.length}
+                        syncing={syncing}
+                        authRequired={authRequiredForSync}
+                        onClick={() => setPendingDialogOpen(true)}
+                    />
                 </div>
                 <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-px sm:gap-1">
                     <Button
@@ -1240,7 +1817,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                         aria-label={weather === 'hujan' ? 'Cuaca hujan' : 'Cuaca cerah'}
                         title="Cuaca"
                         data-sorot="tombol-cuaca"
-                        onClick={() => router.visit(route('pos.cuaca'))}
+                        onClick={() => navigatePos('pos.cuaca')}
                     >
                         {weather === 'hujan' ? (
                             <CloudRainIcon className="size-4 sm:hidden" />
@@ -1256,7 +1833,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                         aria-label={`Antrian: ${queueCount}; pembatalan menunggu ${cancelBadge?.pending ?? 0}, disetujui ${cancelBadge?.approved ?? 0}, ditolak ${cancelBadge?.rejected ?? 0}`}
                         title="Antrian"
                         data-sorot="tombol-antrian"
-                        onClick={() => router.visit(route('pos.antrian'))}
+                        onClick={() => navigatePos('pos.antrian')}
                     >
                         Antrian
                         {queueCount > 0 && (
@@ -1291,21 +1868,21 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                         )}
                     </Button>
                     <div role="group" aria-label="Navigasi kasir" className="hidden items-center gap-1 xl:flex">
-                        <Button variant="outline" onClick={() => router.visit(route('pos.dashboard'))}>
+                        <Button variant="outline" onClick={() => navigatePos('pos.dashboard')}>
                             <LayoutDashboardIcon className="size-4" />
                             Dashboard
                         </Button>
-                        <Button className="bg-emerald-600 text-white hover:bg-emerald-700" data-sorot="tombol-stok-masuk" onClick={() => router.visit(route('pos.stok-masuk'))}>
+                        <Button className="bg-emerald-600 text-white hover:bg-emerald-700" data-sorot="tombol-stok-masuk" onClick={() => navigatePos('pos.stok-masuk')}>
                             <PackagePlusIcon className="size-4" />
                             Stok Masuk
                         </Button>
                     </div>
                     <div role="group" aria-label="Stok dan shift" className="hidden items-center gap-1 xl:flex">
-                        <Button className="bg-amber-500 text-amber-950 hover:bg-amber-600" onClick={() => router.visit(route('pos.closing-stock'))}>
+                        <Button className="bg-amber-500 text-amber-950 hover:bg-amber-600" onClick={() => navigatePos('pos.closing-stock', { requiresSynced: true })}>
                             <ArchiveIcon className="size-4" />
                             Closing Stock
                         </Button>
-                        <Button className="bg-rose-600 text-white hover:bg-rose-700" data-sorot="tombol-tutup-shift" onClick={() => router.visit(route('pos.tutup-shift'))}>
+                        <Button className="bg-rose-600 text-white hover:bg-rose-700" data-sorot="tombol-tutup-shift" onClick={() => navigatePos('pos.tutup-shift', { requiresSynced: true })}>
                             <DoorClosedIcon className="size-4" />
                             Tutup Shift
                         </Button>
@@ -1316,8 +1893,8 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                             icon={LayoutDashboardIcon}
                             dataSorot="tombol-stok-masuk"
                             items={[
-                                { label: 'Dashboard Kasir', icon: LayoutDashboardIcon, onSelect: () => router.visit(route('pos.dashboard')) },
-                                { label: 'Stok Masuk', icon: PackagePlusIcon, dataSorot: 'tombol-stok-masuk', onSelect: () => router.visit(route('pos.stok-masuk')) },
+                                { label: 'Dashboard Kasir', icon: LayoutDashboardIcon, onSelect: () => navigatePos('pos.dashboard') },
+                                { label: 'Stok Masuk', icon: PackagePlusIcon, dataSorot: 'tombol-stok-masuk', onSelect: () => navigatePos('pos.stok-masuk') },
                             ]}
                         />
                         <MoreMenu
@@ -1325,13 +1902,14 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                             icon={ArchiveIcon}
                             dataSorot="tombol-tutup-shift"
                             items={[
-                                { label: 'Closing Stock', icon: ArchiveIcon, onSelect: () => router.visit(route('pos.closing-stock')) },
-                                { label: 'Tutup Shift', icon: DoorClosedIcon, onSelect: () => router.visit(route('pos.tutup-shift')) },
+                                { label: 'Closing Stock', icon: ArchiveIcon, onSelect: () => navigatePos('pos.closing-stock', { requiresSynced: true }) },
+                                { label: 'Tutup Shift', icon: DoorClosedIcon, onSelect: () => navigatePos('pos.tutup-shift', { requiresSynced: true }) },
                             ]}
                         />
                     </div>
                     <MoreMenu
                         items={[
+                            { label: `Antrian Offline (${pendingOrders.length})`, icon: CloudUploadIcon, onSelect: () => setPendingDialogOpen(true) },
                             { label: 'Buka Laci Kas', icon: BanknoteIcon, onSelect: handleOpenDrawer },
                             { label: 'Pengaturan Printer', icon: SettingsIcon, onSelect: () => setPrinterOpen(true) },
                             changelogFabMenuItem,
@@ -1340,7 +1918,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                     />
                 </div>
                 <div className="ml-1 shrink-0 sm:ml-2">
-                    <HeaderClock serverNow={serverNow} />
+                    <HeaderClock serverNow={effectiveServerNow} />
                 </div>
             </header>
             <div className="flex min-h-0 flex-1 overflow-hidden max-md:flex-col">
@@ -1357,7 +1935,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                                 <LayoutGridIcon className="size-4 shrink-0" />
                                 <span>Semua kategori</span>
                             </button>
-                            {categories.map((c) => {
+                            {effectiveCategories.map((c) => {
                                 const { Icon } = categoryVisual(c.name);
 
                                 return (
@@ -1403,9 +1981,17 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                     <div className="grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-3 overflow-y-auto p-3 pb-20">
                         {activeProducts.map((p) => {
                             const scheduledOut = isProductScheduledOut(p, wibClock);
-                            const out = p.portions === 0;
-                            const blocked = scheduledOut || (out && stockMode === 'block');
-                            const low = !scheduledOut && !out && p.portions !== null && p.portions <= 5;
+                            const effectivePortions = computeRemainingPortions({
+                                product: p,
+                                recipes: effectiveRecipes,
+                                ingredientStocks: effectiveIngredientStocks,
+                                pendingOrders,
+                                cart: [],
+                                stockMode: effectiveStockMode,
+                            });
+                            const out = effectivePortions === 0;
+                            const blocked = scheduledOut || (out && effectiveStockMode === 'block');
+                            const low = !scheduledOut && !out && effectivePortions !== null && effectivePortions <= 5;
                             const { Icon: CategoryIcon, className: categoryTint } = categoryVisual(p.categoryName);
 
                             return (
@@ -1430,12 +2016,12 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                                     )}
                                     {!scheduledOut && out && (
                                         <span className="absolute right-2 top-2 rounded-full bg-destructive px-2 py-0.5 text-xs font-semibold text-white shadow-sm" title={p.shortage ? `Bahan habis: ${p.shortage}` : undefined}>
-                                            {stockMode === 'block' ? 'Stok habis' : 'Stok kurang'}
+                                            {effectiveStockMode === 'block' ? 'Stok habis' : 'Stok kurang'}
                                         </span>
                                     )}
                                     {low && (
                                         <span className="absolute right-2 top-2 rounded-full bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white shadow-sm">
-                                            Sisa {p.portions}
+                                            Sisa {effectivePortions}
                                         </span>
                                     )}
                                 </button>
@@ -1523,19 +2109,43 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                     onSubmit={submitPayment}
                     errors={props.errors}
                     processing={processing}
-                    receiptFormat={receiptFormat}
+                    receiptFormat={effectiveReceiptFormat}
                 />
             )}
 
             <ReceiptDialog
                 key={receipt?.invoiceNo ?? 'none'}
                 receipt={receipt}
+                outletId={outlet.id}
                 outletName={outlet.name}
                 outletAddress={outlet.address}
-                printerDefault={printerDefault}
-                receiptFormat={receiptFormat}
-                onNewTransaction={() => router.reload({ only: ['flash'] })}
+                printerDefault={effectivePrinterDefault}
+                receiptFormat={effectiveReceiptFormat}
+                isOnline={isOnline}
+                onNewTransaction={() => {
+                    if (offlineReceipt) {
+                        setOfflineReceipt(null);
+                        return;
+                    }
+                    if (isOnline) {
+                        router.reload({ only: ['flash'] });
+                    }
+                }}
                 onOpenPrinterSettings={() => setPrinterOpen(true)}
+            />
+
+            <OfflineOrdersDialog
+                open={pendingDialogOpen}
+                onOpenChange={setPendingDialogOpen}
+                pendingOrders={pendingOrders}
+                isOnline={isOnline}
+                syncing={syncing}
+                authRequired={authRequiredForSync}
+                onSyncNow={() => runSync()}
+                outletName={outlet.name}
+                outletAddress={outlet.address}
+                printerDefault={effectivePrinterDefault}
+                receiptFormat={effectiveReceiptFormat}
             />
 
             <OtherKasirAttendanceDialog
@@ -1546,7 +2156,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
                 kasirs={attendanceKasirs}
                 selfAttendance={selfAttendance}
             />
-            {printerOpen && <PrinterSettings open onClose={() => setPrinterOpen(false)} outletName={outlet.name} outletAddress={outlet.address} printerDefault={printerDefault} receiptFormat={receiptFormat} />}
+            {printerOpen && <PrinterSettings open onClose={() => setPrinterOpen(false)} outletName={outlet.name} outletAddress={outlet.address} printerDefault={effectivePrinterDefault} receiptFormat={effectiveReceiptFormat} />}
             <ChangelogFab />
         </div>
     );

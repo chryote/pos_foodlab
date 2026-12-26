@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { ArrowLeftIcon, CloudRainIcon, SunIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { makeIdempotencyKey } from '@/lib/idempotency';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
 function fmtTime(iso) {
@@ -15,6 +16,11 @@ function fmtTime(iso) {
 export default function Cuaca({ outlet, status, since, cutoffHour = 22 }) {
     const isHujan = status === 'hujan';
     const [processing, setProcessing] = useState(false);
+    const idempotencyKeyRef = useRef(makeIdempotencyKey());
+
+    useEffect(() => {
+        idempotencyKeyRef.current = makeIdempotencyKey();
+    }, [status, since]);
 
     function toggle() {
         if (processing) return;
@@ -22,9 +28,12 @@ export default function Cuaca({ outlet, status, since, cutoffHour = 22 }) {
         setProcessing(true);
         router.post(
             route('pos.cuaca.toggle'),
-            {},
+            { idempotency_key: idempotencyKeyRef.current },
             {
                 preserveScroll: true,
+                onSuccess: () => {
+                    idempotencyKeyRef.current = makeIdempotencyKey();
+                },
                 onFinish: () => setProcessing(false),
             }
         );

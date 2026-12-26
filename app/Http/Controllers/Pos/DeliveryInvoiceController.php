@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\DeliveryInvoice;
 use App\Services\DocumentService;
+use App\Services\IdempotencyConflictException;
+use App\Services\IdempotencyService;
 use App\Services\Pos\DeliveryInvoiceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -21,9 +23,10 @@ class DeliveryInvoiceController extends Controller
 {
     use ResolvesCurrentOutlet;
 
-    public function store(Request $request, DeliveryInvoiceService $service, DocumentService $documents)
+    public function store(Request $request, DeliveryInvoiceService $service, DocumentService $documents, IdempotencyService $idempotency)
     {
         $data = $request->validate([
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
             'invoice_no' => ['required', 'string', 'max:100'],
             'shipment_id' => ['nullable', 'exists:shipments,id'],
             'note' => ['nullable', 'string', 'max:500'],
@@ -38,6 +41,28 @@ class DeliveryInvoiceController extends Controller
             'photos.*.image' => 'Foto bukti harus berupa gambar.',
         ]);
 
+        $outlet = $this->currentOutlet();
+        $idempotencyKey = $idempotency->extractKey($request);
+        $scope = "pos.delivery-invoices.store:outlet:{$outlet->id}";
+        $payload = [
+            'invoice_no' => $data['invoice_no'],
+            'shipment_id' => isset($data['shipment_id']) ? (int) $data['shipment_id'] : null,
+            'note' => $data['note'] ?? null,
+            'items' => collect($data['items'])->map(fn (array $row): array => [
+                'ingredient_id' => (int) $row['ingredient_id'],
+                'qty_real' => (float) $row['qty_real'],
+                'variance_reason' => $row['variance_reason'] ?? null,
+            ])->values()->all(),
+        ];
+
+        try {
+            if ($completed = $idempotency->findCompleted($scope, $idempotencyKey, $payload)) {
+                return back()->with('success', $completed['response']['message'] ?? 'Penerimaan tercatat.');
+            }
+        } catch (IdempotencyConflictException $e) {
+            return back()->withErrors(['invoice' => $e->getMessage()]);
+        }
+
         $uploaded = $documents->uploadMany(
             $request->file('photos', []),
             directory: 'receiving',
@@ -48,25 +73,40 @@ class DeliveryInvoiceController extends Controller
         $paths = $uploaded->pluck('path')->all();
 
         try {
-            $invoice = $service->submit(
-                $this->currentOutlet(),
-                Auth::user(),
-                $data['invoice_no'],
-                $data['shipment_id'] ?? null,
-                $data['items'],
-                $paths,
-                $data['note'] ?? null
-            );
-            $documents->attachTo($uploaded, $invoice);
-        } catch (RuntimeException $e) {
+            $outcome = $idempotency->run($scope, $idempotencyKey, $payload, function () use ($service, $documents, $uploaded, $outlet, $data, $paths) {
+                $invoice = $service->submit(
+                    $outlet,
+                    Auth::user(),
+                    $data['invoice_no'],
+                    $data['shipment_id'] ?? null,
+                    $data['items'],
+                    $paths,
+                    $data['note'] ?? null
+                );
+                $documents->attachTo($uploaded, $invoice);
+
+                $message = $invoice->validation === 'otomatis'
+                    ? 'Penerimaan dikonfirmasi — jumlah sesuai, stok outlet sudah bertambah.'
+                    : 'Penerimaan tercatat dan menunggu validasi Pusat.';
+
+                return [
+                    'result' => $invoice,
+                    'resource_type' => DeliveryInvoice::class,
+                    'resource_id' => $invoice->id,
+                    'response' => ['message' => $message],
+                ];
+            });
+        } catch (IdempotencyConflictException|RuntimeException $e) {
             $documents->delete($uploaded);   // ditolak: jangan sisakan foto yatim
 
             return back()->withErrors(['invoice' => $e->getMessage()]);
         }
 
-        return back()->with('success', $invoice->validation === 'otomatis'
-            ? 'Penerimaan dikonfirmasi — jumlah sesuai, stok outlet sudah bertambah.'
-            : 'Penerimaan tercatat dan menunggu validasi Pusat.');
+        if ($outcome['replayed']) {
+            $documents->delete($uploaded);
+        }
+
+        return back()->with('success', $outcome['response']['message']);
     }
 
     /** Koreksi invoice yang diminta cek ulang oleh Pusat. */

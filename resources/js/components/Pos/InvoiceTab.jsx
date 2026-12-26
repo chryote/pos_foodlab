@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { toast } from 'sonner';
 import { ScanLineIcon, SearchIcon } from 'lucide-react';
 import QrScanDialog from '@/components/Pos/QrScanDialog';
 import { GroupHeading, groupItems } from '@/lib/groups';
+import { makeIdempotencyKey } from '@/lib/idempotency';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -195,6 +196,11 @@ export default function InvoiceTab({ invoices, ingredients, incomingShipments, r
     const [processing, setProcessing] = useState(false);
     const [correcting, setCorrecting] = useState(null);
     const [scanOpen, setScanOpen] = useState(false);
+    const idempotencyKeyRef = useRef(makeIdempotencyKey());
+
+    useEffect(() => {
+        idempotencyKeyRef.current = makeIdempotencyKey();
+    }, [invoiceNo, shipmentId, qty, reasons, note]);
 
     const selectedShipment = incomingShipments.find((s) => s.id === Number(shipmentId));
     const hasReference = !!selectedShipment;
@@ -262,6 +268,7 @@ export default function InvoiceTab({ invoices, ingredients, incomingShipments, r
     const manualEmpty = !hasReference && items.every((it) => !Number(qty[it.ingredientId] || 0));
 
     function reset() {
+        idempotencyKeyRef.current = makeIdempotencyKey();
         setInvoiceNo('');
         setQty({});
         setReasons({});
@@ -280,6 +287,7 @@ export default function InvoiceTab({ invoices, ingredients, incomingShipments, r
         router.post(
             route('pos.dashboard.delivery-invoices.store'),
             {
+                idempotency_key: idempotencyKeyRef.current,
                 invoice_no: invoiceNo,
                 shipment_id: shipmentId || null,
                 note: note || null,

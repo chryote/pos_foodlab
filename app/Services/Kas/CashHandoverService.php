@@ -24,6 +24,8 @@ class CashHandoverService
      */
     public function take(Outlet $outlet, User $spv, array $shiftIds, float $totalKasFisik, ?string $note = null): CashHandover
     {
+        $shiftIds = array_values(array_unique(array_map('intval', $shiftIds)));
+
         if (empty($shiftIds)) {
             throw new RuntimeException('Pilih minimal 1 shift.');
         }
@@ -32,25 +34,30 @@ class CashHandoverService
             throw new RuntimeException('Jumlah yang diambil tidak boleh negatif.');
         }
 
-        $shifts = Shift::where('outlet_id', $outlet->id)
-            ->where('status', 'ditutup')
-            ->whereIn('id', $shiftIds)
-            ->whereDoesntHave('cashHandover')
-            ->get();
-
-        if ($shifts->count() !== count($shiftIds)) {
-            throw new RuntimeException('Salah satu shift tidak valid — sudah diambil sebelumnya, belum ditutup, atau bukan milik outlet ini.');
-        }
-
-        // Jumlah menurut sistem = kas fisik - modal yang ditinggal tiap shift. Bila yang diambil SPV berbeda, alasan wajib.
-        $expected = (float) $shifts->sum(fn ($s) => (float) $s->setoranAmount());
         $note = filled($note) ? trim($note) : null;
+        $expected = 0.0;
+        $shiftCount = 0;
 
-        if (abs($totalKasFisik - $expected) > 0.5 && $note === null) {
-            throw new RuntimeException('Jumlah yang diambil (Rp'.number_format($totalKasFisik, 0, ',', '.').') berbeda dari hitungan sistem (Rp'.number_format($expected, 0, ',', '.').'). Isi catatan alasan perbedaannya.');
-        }
+        $handover = DB::transaction(function () use ($outlet, $spv, $shiftIds, $totalKasFisik, $note, &$expected, &$shiftCount) {
+            $shifts = Shift::where('outlet_id', $outlet->id)
+                ->where('status', 'ditutup')
+                ->whereIn('id', $shiftIds)
+                ->whereDoesntHave('cashHandover')
+                ->lockForUpdate()
+                ->get();
 
-        $handover = DB::transaction(function () use ($outlet, $spv, $shifts, $totalKasFisik, $expected, $note) {
+            if ($shifts->count() !== count($shiftIds)) {
+                throw new RuntimeException('Salah satu shift tidak valid — sudah diambil sebelumnya, belum ditutup, atau bukan milik outlet ini.');
+            }
+
+            // Jumlah menurut sistem = kas fisik - modal yang ditinggal tiap shift. Bila yang diambil SPV berbeda, alasan wajib.
+            $expected = (float) $shifts->sum(fn ($s) => (float) $s->setoranAmount());
+            $shiftCount = $shifts->count();
+
+            if (abs($totalKasFisik - $expected) > 0.5 && $note === null) {
+                throw new RuntimeException('Jumlah yang diambil (Rp'.number_format($totalKasFisik, 0, ',', '.').') berbeda dari hitungan sistem (Rp'.number_format($expected, 0, ',', '.').'). Isi catatan alasan perbedaannya.');
+            }
+
             $handover = CashHandover::create([
                 'outlet_id' => $outlet->id,
                 'spv_id' => $spv->id,
@@ -66,11 +73,11 @@ class CashHandoverService
             return $handover;
         });
 
-        ActivityLogger::log('cash.taken', 'Mengambil setoran Rp'.number_format($totalKasFisik, 0, ',', '.')." dari {$outlet->name} ({$shifts->count()} shift)", $handover, [
+        ActivityLogger::log('cash.taken', 'Mengambil setoran Rp'.number_format($totalKasFisik, 0, ',', '.')." dari {$outlet->name} ({$shiftCount} shift)", $handover, [
             'total_setoran' => $totalKasFisik,
             'menurut_sistem' => $expected,
             'catatan' => $note,
-            'jumlah_shift' => $shifts->count(),
+            'jumlah_shift' => $shiftCount,
         ], $spv);
 
         return $handover;
@@ -78,15 +85,21 @@ class CashHandoverService
 
     public function markDeposited(CashHandover $handover): CashHandover
     {
-        if ($handover->status !== 'diambil') {
-            throw new RuntimeException('Handover ini belum di tahap "diambil".');
-        }
+        $locked = DB::transaction(function () use ($handover): CashHandover {
+            $locked = CashHandover::whereKey($handover->id)->lockForUpdate()->firstOrFail();
 
-        $handover->update(['status' => 'disetor', 'deposited_at' => now()]);
+            if ($locked->status !== 'diambil') {
+                throw new RuntimeException('Handover ini belum di tahap "diambil".');
+            }
 
-        ActivityLogger::log('cash.deposited', "Menandai setoran #{$handover->id} sudah disetor ke bank", $handover);
+            $locked->update(['status' => 'disetor', 'deposited_at' => now()]);
 
-        return $handover;
+            return $locked->fresh();
+        });
+
+        ActivityLogger::log('cash.deposited', "Menandai setoran #{$locked->id} sudah disetor ke bank", $locked);
+
+        return $locked;
     }
 
     /**
@@ -95,33 +108,45 @@ class CashHandoverService
      */
     public function confirmLunas(CashHandover $handover, User $admin, ?float $received = null, ?string $note = null, ?string $proofPath = null): CashHandover
     {
-        if ($handover->status !== 'disetor') {
-            throw new RuntimeException('Handover ini belum di tahap "disetor".');
-        }
-
-        $expected = (float) $handover->total_kas_fisik;
-        $received ??= $expected;
-
-        if ($received < 0) {
+        if ($received !== null && $received < 0) {
             throw new RuntimeException('Jumlah diterima tidak boleh negatif.');
         }
 
         $note = $note !== null && trim($note) !== '' ? trim($note) : null;
+        $expected = 0.0;
+        $actualReceived = 0.0;
 
-        if (abs($received - $expected) > 0.5 && $note === null) {
-            throw new RuntimeException('Jumlah diterima berbeda dari jumlah diambil — catatan alasan wajib diisi.');
-        }
+        $locked = DB::transaction(function () use ($handover, $admin, $received, $note, $proofPath, &$expected, &$actualReceived): CashHandover {
+            $locked = CashHandover::whereKey($handover->id)->lockForUpdate()->firstOrFail();
 
-        $handover->update([
-            'status' => 'lunas', 'confirmed_by' => $admin->id, 'confirmed_at' => now(),
-            'received_amount' => $received, 'variance_note' => $note, 'proof_path' => $proofPath,
-        ]);
+            if ($locked->status !== 'disetor') {
+                throw new RuntimeException('Handover ini belum di tahap "disetor".');
+            }
 
-        $variance = round($received - $expected, 2);
-        ActivityLogger::log('cash.confirmed', "Mengonfirmasi setoran #{$handover->id} lunas (diambil Rp".number_format($expected, 0, ',', '.').', diterima Rp'.number_format($received, 0, ',', '.').($variance != 0 ? ', selisih Rp'.number_format($variance, 0, ',', '.').": {$note}" : '').')', $handover, [
-            'diambil' => $expected, 'diterima' => $received, 'selisih' => $variance,
+            $expected = (float) $locked->total_kas_fisik;
+            $actualReceived = $received ?? $expected;
+
+            if ($actualReceived < 0) {
+                throw new RuntimeException('Jumlah diterima tidak boleh negatif.');
+            }
+
+            if (abs($actualReceived - $expected) > 0.5 && $note === null) {
+                throw new RuntimeException('Jumlah diterima berbeda dari jumlah diambil — catatan alasan wajib diisi.');
+            }
+
+            $locked->update([
+                'status' => 'lunas', 'confirmed_by' => $admin->id, 'confirmed_at' => now(),
+                'received_amount' => $actualReceived, 'variance_note' => $note, 'proof_path' => $proofPath,
+            ]);
+
+            return $locked->fresh();
+        });
+
+        $variance = round($actualReceived - $expected, 2);
+        ActivityLogger::log('cash.confirmed', "Mengonfirmasi setoran #{$locked->id} lunas (diambil Rp".number_format($expected, 0, ',', '.').', diterima Rp'.number_format($actualReceived, 0, ',', '.').($variance != 0 ? ', selisih Rp'.number_format($variance, 0, ',', '.').": {$note}" : '').')', $locked, [
+            'diambil' => $expected, 'diterima' => $actualReceived, 'selisih' => $variance,
         ], $admin);
 
-        return $handover;
+        return $locked;
     }
 }

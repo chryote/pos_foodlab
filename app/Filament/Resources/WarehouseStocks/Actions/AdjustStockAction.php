@@ -2,18 +2,22 @@
 
 namespace App\Filament\Resources\WarehouseStocks\Actions;
 
+use App\Filament\Support\CompanyRoleAccess;
 use App\Services\Scm\WarehouseStockService;
+use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 /** Koreksi stok (stock opname) — dipakai di daftar dan halaman detail Stok Gudang. */
@@ -44,11 +48,17 @@ class AdjustStockAction
             ->label('Koreksi Stok')
             ->icon(Heroicon::OutlinedAdjustmentsHorizontal)
             ->color('warning')
-            ->visible(fn () => \App\Filament\Support\CompanyRoleAccess::check(['spv_produksi']))
+            ->visible(fn () => CompanyRoleAccess::check(['spv_produksi']))
             ->modalHeading(fn ($record) => 'Koreksi Stok — '.$record->ingredient->name)
             ->modalDescription(fn ($record) => 'Stok sistem saat ini '.rtrim(rtrim(number_format((float) $record->current_stock, 4, ',', '.'), '0'), ',').' '.$record->ingredient->unit.'. Masukkan jumlah hasil hitung fisik — selisihnya dicatat sebagai penyesuaian.')
-            ->fillForm(fn ($record) => ['counted' => (float) $record->current_stock])
+            ->fillForm(fn ($record) => [
+                'counted' => (float) $record->current_stock,
+                'expected_current_stock' => (float) $record->current_stock,
+                'idempotency_key' => (string) Str::uuid(),
+            ])
             ->schema(fn ($record) => [
+                Hidden::make('idempotency_key')->default(fn () => (string) Str::uuid()),
+                Hidden::make('expected_current_stock'),
                 TextInput::make('counted')
                     ->label('Stok fisik hasil hitung')
                     ->numeric()
@@ -95,8 +105,12 @@ class AdjustStockAction
                         $data['reason'],
                         $data['note'] ?? null,
                         Auth::user(),
-                        ! empty($data['expiry_date']) ? \Carbon\Carbon::parse($data['expiry_date']) : null,
+                        ! empty($data['expiry_date']) ? Carbon::parse($data['expiry_date']) : null,
                         (bool) ($data['confirm_reserved'] ?? false),
+                        isset($data['expected_current_stock']) && is_numeric($data['expected_current_stock'])
+                            ? (float) $data['expected_current_stock']
+                            : null,
+                        $data['idempotency_key'] ?? null,
                     );
                 } catch (RuntimeException $e) {
                     Notification::make()->title($e->getMessage())->danger()->send();

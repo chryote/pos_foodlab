@@ -73,6 +73,8 @@ Route::prefix('pos')->name('pos.')->group(function () {
         Route::post('/attendance/checkout', [AuthController::class, 'checkOutKasir'])->name('attendance.checkout');
         Route::post('/shift', [ShiftController::class, 'store'])->name('shift.store');
         Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');
+        Route::post('/orders/sync', [OrderController::class, 'sync'])->name('orders.sync');
+        Route::post('/connectivity', [OrderController::class, 'connectivity'])->name('connectivity.store');
         Route::post('/orders/print-skip', [OrderController::class, 'printSkipped'])->name('print-skip');
         Route::post('/printer-logs', [PrinterLogController::class, 'store'])->name('printer-logs.store');
 

@@ -4,8 +4,12 @@ namespace App\Http\Controllers\Pos;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
+use App\Models\WeatherLog;
+use App\Services\IdempotencyConflictException;
+use App\Services\IdempotencyService;
 use App\Services\Pos\RainCounterService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -31,16 +35,35 @@ class WeatherController extends Controller
         ]);
     }
 
-    public function toggle(RainCounterService $rainCounter): RedirectResponse
+    public function toggle(Request $request, RainCounterService $rainCounter, IdempotencyService $idempotency): RedirectResponse
     {
-        $outlet = $this->currentOutlet();
-        $log = $rainCounter->toggle($outlet, Auth::user());
+        $data = $request->validate([
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
+        ]);
 
-        return redirect()->route('pos.cuaca')->with(
-            'success',
-            $log->status === 'hujan'
-                ? 'Hujan dimulai — waktu hujan sedang dihitung.'
-                : 'Periode hujan dicatat.'
-        );
+        $outlet = $this->currentOutlet();
+        $idempotencyKey = $idempotency->extractKey($request);
+        $scope = "pos.cuaca.toggle:outlet:{$outlet->id}";
+
+        try {
+            $outcome = $idempotency->run($scope, $idempotencyKey, ['outlet_id' => $outlet->id], function () use ($rainCounter, $outlet) {
+                $log = $rainCounter->toggle($outlet, Auth::user());
+
+                return [
+                    'result' => $log,
+                    'resource_type' => WeatherLog::class,
+                    'resource_id' => $log->id,
+                    'response' => [
+                        'message' => $log->status === 'hujan'
+                            ? 'Hujan dimulai — waktu hujan sedang dihitung.'
+                            : 'Periode hujan dicatat.',
+                    ],
+                ];
+            });
+        } catch (IdempotencyConflictException $e) {
+            return redirect()->route('pos.cuaca')->withErrors(['cuaca' => $e->getMessage()]);
+        }
+
+        return redirect()->route('pos.cuaca')->with('success', $outcome['response']['message']);
     }
 }

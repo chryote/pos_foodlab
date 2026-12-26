@@ -181,8 +181,13 @@ class ExpenseService
             throw new RuntimeException('Melebihi batas Rp'.number_format($perTransaction, 0, ',', '.').' per pengeluaran. Pembelian sebesar ini diajukan ke pusat, tidak diambil dari laci.');
         }
 
-        Shift::whereKey($shift->id)->lockForUpdate()->first();
-        $spent = (float) Expense::where('shift_id', $shift->id)->sum('nominal');
+        $lockedShift = Shift::whereKey($shift->id)->lockForUpdate()->first();
+
+        if (! $lockedShift || $lockedShift->status !== 'berjalan') {
+            throw new RuntimeException('Shift sudah ditutup.');
+        }
+
+        $spent = (float) Expense::where('shift_id', $lockedShift->id)->sum('nominal');
 
         if ($spent + $nominal > $perShift) {
             $sisa = max(0, $perShift - $spent);

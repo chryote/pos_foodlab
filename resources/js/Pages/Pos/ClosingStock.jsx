@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
-import { ArrowLeftIcon, SearchIcon } from 'lucide-react';
+import { toast } from 'sonner';
+import { ArrowLeftIcon, RefreshCwIcon, SearchIcon, TriangleAlertIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -12,6 +13,8 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { GroupHeading, groupItems } from '@/lib/groups';
+import { makeIdempotencyKey } from '@/lib/idempotency';
+import { getPendingOrderCount, syncOfflineOrders } from '@/lib/offlinePos';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
 function fmtQty(n) {
@@ -120,6 +123,56 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
     const [onlyEmpty, setOnlyEmpty] = useState(false);
     const [activeInputId, setActiveInputId] = useState(null);
     const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
+    const [pendingOfflineCount, setPendingOfflineCount] = useState(0);
+    const [syncingOffline, setSyncingOffline] = useState(false);
+    const idempotencyKeyRef = useRef(makeIdempotencyKey());
+
+    useEffect(() => {
+        idempotencyKeyRef.current = makeIdempotencyKey();
+    }, [values]);
+
+    useEffect(() => {
+        let mounted = true;
+        const refresh = async () => {
+            const count = await getPendingOrderCount(outlet.id);
+            if (mounted) setPendingOfflineCount(count);
+        };
+        refresh();
+        window.addEventListener('online', refresh);
+        window.addEventListener('focus', refresh);
+
+        return () => {
+            mounted = false;
+            window.removeEventListener('online', refresh);
+            window.removeEventListener('focus', refresh);
+        };
+    }, [outlet.id]);
+
+    async function handleSyncOffline() {
+        setSyncingOffline(true);
+        try {
+            const res = await syncOfflineOrders({
+                outletId: outlet.id,
+                syncUrl: route('pos.orders.sync'),
+                printSkipUrl: route('pos.print-skip'),
+                refreshUrl: route('pos.closing-stock'),
+            });
+            const remaining = await getPendingOrderCount(outlet.id);
+            setPendingOfflineCount(remaining);
+            if (res.offline) {
+                toast.error('Perangkat masih offline. Coba lagi setelah terhubung internet.');
+                return;
+            }
+            if ((res.syncedCount || 0) + (res.duplicateCount || 0) > 0) {
+                toast.success('Transaksi offline disinkronkan. Data stok diperbarui.');
+                router.reload();
+            } else if (res.failedCount > 0) {
+                toast.error('Ada transaksi offline yang gagal disinkronkan. Periksa di halaman Transaksi.');
+            }
+        } finally {
+            setSyncingOffline(false);
+        }
+    }
 
     const isFilled = (id) => values[id] !== undefined && values[id] !== '';
     const filledCount = ingredients.filter((i) => isFilled(i.id)).length;
@@ -148,12 +201,18 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
         router.post(
             route('pos.closing-stock.store'),
             {
+                idempotency_key: idempotencyKeyRef.current,
                 items: ingredients.map((i) => ({
                     ingredient_id: i.id,
                     stok_real: Number(values[i.id] || 0),
                 })),
             },
-            { onFinish: () => setProcessing(false) }
+            {
+                onSuccess: () => {
+                    idempotencyKeyRef.current = makeIdempotencyKey();
+                },
+                onFinish: () => setProcessing(false),
+            }
         );
     }
 
@@ -218,6 +277,18 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
                     </div>
 
                     <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 p-6 pb-4">
+                        {pendingOfflineCount > 0 && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+                                <span className="flex items-center gap-2 text-sm font-semibold text-amber-800 dark:text-amber-200">
+                                    <TriangleAlertIcon className="size-4 shrink-0" />
+                                    Ada {pendingOfflineCount} transaksi offline yang belum tersinkronkan. Sinkronkan terlebih dahulu agar pemakaian stok akurat.
+                                </span>
+                                <Button size="sm" disabled={syncingOffline} onClick={handleSyncOffline}>
+                                    <RefreshCwIcon className={`size-4 ${syncingOffline ? 'animate-spin' : ''}`} />
+                                    {syncingOffline ? 'Menyinkronkan…' : 'Sinkronkan Sekarang'}
+                                </Button>
+                            </div>
+                        )}
                         {!hasOpenShift && <p className="text-sm text-destructive">Buka shift dulu di halaman Transaksi.</p>}
                         {props.errors?.items && <p className="text-sm text-destructive">{props.errors.items}</p>}
                         <p className="text-sm text-muted-foreground">
@@ -256,7 +327,7 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
                             <span className="text-sm text-muted-foreground">
                                 {allFilled ? 'Semua bahan sudah dihitung.' : `${ingredients.length - filledCount} bahan belum diisi.`}
                             </span>
-                            <Button size="lg" disabled={!allFilled || !hasOpenShift || processing} onClick={() => setConfirmSaveOpen(true)}>
+                            <Button size="lg" disabled={!allFilled || !hasOpenShift || pendingOfflineCount > 0 || processing} onClick={() => setConfirmSaveOpen(true)}>
                                 Simpan Closing Stock
                             </Button>
                         </div>

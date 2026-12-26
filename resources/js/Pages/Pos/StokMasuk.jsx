@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { ArrowLeftIcon, CheckIcon, PackagePlusIcon, SearchIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { groupItems } from '@/lib/groups';
+import { makeIdempotencyKey } from '@/lib/idempotency';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
 function fmtQty(n) {
@@ -29,6 +30,11 @@ export default function StokMasuk({ outlet, ingredients, recentEntries = [] }) {
     const [query, setQuery] = useState('');
     const [onlyFilled, setOnlyFilled] = useState(false);
     const [processing, setProcessing] = useState(false);
+    const idempotencyKeyRef = useRef(makeIdempotencyKey());
+
+    useEffect(() => {
+        idempotencyKeyRef.current = makeIdempotencyKey();
+    }, [entries, note]);
 
     const today = localDateStr(0);
     const groups = useMemo(() => groupItems(ingredients, (i) => i.group), [ingredients]);
@@ -96,6 +102,7 @@ export default function StokMasuk({ outlet, ingredients, recentEntries = [] }) {
         router.post(
             route('pos.stok-masuk.store'),
             {
+                idempotency_key: idempotencyKeyRef.current,
                 note: note.trim() || null,
                 items: filledIngredients.map((i) => ({
                     ingredient_id: i.id,
@@ -107,6 +114,7 @@ export default function StokMasuk({ outlet, ingredients, recentEntries = [] }) {
             {
                 preserveScroll: true,
                 onSuccess: () => {
+                    idempotencyKeyRef.current = makeIdempotencyKey();
                     setEntries({});
                     setNote('');
                     setOnlyFilled(false);

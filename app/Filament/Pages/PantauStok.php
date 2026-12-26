@@ -16,6 +16,7 @@ use BackedEnum;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -28,6 +29,7 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Livewire\WithPagination;
 use RuntimeException;
 
@@ -304,6 +306,8 @@ class PantauStok extends Page
                         'ingredient_id' => $ingredientId,
                         'mode' => $mode,
                         'qty' => $mode === 'set' ? $current : null,
+                        'expected_current_stock' => $current,
+                        'idempotency_key' => (string) Str::uuid(),
                         'expiry_date' => ($ing?->track_expiry && $ing->shelf_life_days)
                             ? now()->addDays($ing->shelf_life_days)->toDateString()
                             : null,
@@ -311,13 +315,23 @@ class PantauStok extends Page
                     ];
                 })
                 ->schema([
+                    Hidden::make('idempotency_key')->default(fn () => (string) Str::uuid()),
+                    Hidden::make('expected_current_stock'),
                     Select::make('outlet_id')
                         ->label('Outlet')
                         ->options(fn () => Outlet::where('is_active', true)->orderBy('name')->pluck('name', 'id'))
                         ->searchable()
                         ->native(false)
                         ->required()
-                        ->live(),
+                        ->live()
+                        ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
+                            if ($state && $get('ingredient_id')) {
+                                $current = (float) (IngredientStock::where('outlet_id', $state)
+                                    ->where('ingredient_id', $get('ingredient_id'))
+                                    ->value('current_stock') ?? 0);
+                                $set('expected_current_stock', $current);
+                            }
+                        }),
                     Select::make('ingredient_id')
                         ->label('Bahan / Item')
                         ->options(fn () => Ingredient::where('is_active', true)->orderBy('name')->get()
@@ -326,11 +340,17 @@ class PantauStok extends Page
                         ->native(false)
                         ->required()
                         ->live()
-                        ->afterStateUpdated(function (?string $state, Set $set): void {
+                        ->afterStateUpdated(function (?string $state, Get $get, Set $set): void {
                             $ing = $state ? Ingredient::find($state) : null;
                             $set('expiry_date', ($ing?->track_expiry && $ing->shelf_life_days)
                                 ? now()->addDays($ing->shelf_life_days)->toDateString()
                                 : null);
+                            if ($state && $get('outlet_id')) {
+                                $current = (float) (IngredientStock::where('outlet_id', $get('outlet_id'))
+                                    ->where('ingredient_id', $state)
+                                    ->value('current_stock') ?? 0);
+                                $set('expected_current_stock', $current);
+                            }
                         }),
                     Select::make('mode')
                         ->label('Jenis Pembaruan')
@@ -414,6 +434,10 @@ class PantauStok extends Page
                             Auth::user(),
                             ! empty($data['expiry_date']) ? Carbon::parse($data['expiry_date']) : null,
                             $data['lot_no'] ?? null,
+                            isset($data['expected_current_stock']) && is_numeric($data['expected_current_stock'])
+                                ? (float) $data['expected_current_stock']
+                                : null,
+                            $data['idempotency_key'] ?? null,
                         );
                     } catch (RuntimeException $e) {
                         Notification::make()->title($e->getMessage())->danger()->send();

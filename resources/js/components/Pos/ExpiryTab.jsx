@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { makeIdempotencyKey } from '@/lib/idempotency';
 
 const selectClass = 'h-12 w-full rounded-lg border border-input bg-transparent px-3 text-base';
 const num = (n) => Number(n).toLocaleString('id-ID', { maximumFractionDigits: 2 });
@@ -21,13 +22,25 @@ function LotCard({ lot, reasons, errors }) {
     const [note, setNote] = useState('');
     const [processing, setProcessing] = useState(false);
     const [label, cls] = STATUS[lot.status];
+    const idempotencyKeyRef = useRef(makeIdempotencyKey());
+
+    useEffect(() => {
+        idempotencyKeyRef.current = makeIdempotencyKey();
+    }, [qty, reason, note]);
 
     function submit() {
         setProcessing(true);
         router.post(
             route('pos.dashboard.outlet-lots.discard', lot.id),
-            { qty: Number(qty), reason, note: note || null },
-            { preserveScroll: true, onFinish: () => setProcessing(false), onSuccess: () => setOpen(false) }
+            { idempotency_key: idempotencyKeyRef.current, qty: Number(qty), reason, note: note || null },
+            {
+                preserveScroll: true,
+                onFinish: () => setProcessing(false),
+                onSuccess: () => {
+                    idempotencyKeyRef.current = makeIdempotencyKey();
+                    setOpen(false);
+                },
+            }
         );
     }
 

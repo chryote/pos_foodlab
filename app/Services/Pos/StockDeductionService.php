@@ -6,6 +6,7 @@ use App\Models\IngredientStock;
 use App\Models\Order;
 use App\Models\ProductIngredient;
 use App\Models\StockMovement;
+use Carbon\Carbon;
 
 /**
  * Pengurangan stok bahan baku otomatis dari resep (product_ingredients) saat
@@ -67,6 +68,30 @@ class StockDeductionService
             return;
         }
 
+        $short = $this->computeShortages($outletId, $items, true);
+
+        if ($short !== []) {
+            throw new InsufficientStockException('Stok bahan tidak cukup: '.implode('; ', $short).'. Kurangi pesanan, catat Stock Kecil, atau hubungi SPV.');
+        }
+    }
+
+    /**
+     * Kembalikan daftar bahan yang stoknya kurang (tanpa melempar exception) — dipakai sinkronisasi transaksi offline.
+     *
+     * @param  array<int, array{product_id:int|string, qty:int|string}>  $items
+     * @return list<string>
+     */
+    public function shortagesFor(int $outletId, array $items): array
+    {
+        return $this->computeShortages($outletId, $items, true);
+    }
+
+    /**
+     * @param  array<int, array{product_id:int|string, qty:int|string}>  $items
+     * @return list<string>
+     */
+    private function computeShortages(int $outletId, array $items, bool $lockForUpdate): array
+    {
         $qtyByProduct = collect($items)->groupBy('product_id')->map(fn ($rows) => (int) $rows->sum('qty'));
         $lines = ProductIngredient::with('ingredient:id,name,unit', 'product:id,name')->whereIn('product_id', $qtyByProduct->keys())->get();
 
@@ -76,10 +101,14 @@ class StockDeductionService
         }
 
         if ($need === []) {
-            return;
+            return [];
         }
 
-        $stocks = IngredientStock::where('outlet_id', $outletId)->whereIn('ingredient_id', array_keys($need))->lockForUpdate()->pluck('current_stock', 'ingredient_id');
+        $query = IngredientStock::where('outlet_id', $outletId)->whereIn('ingredient_id', array_keys($need));
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
+        }
+        $stocks = $query->pluck('current_stock', 'ingredient_id');
         $short = [];
 
         foreach ($need as $ingredientId => $qty) {
@@ -90,14 +119,13 @@ class StockDeductionService
             }
         }
 
-        if ($short !== []) {
-            throw new InsufficientStockException('Stok bahan tidak cukup: '.implode('; ', $short).'. Kurangi pesanan, catat Stock Kecil, atau hubungi SPV.');
-        }
+        return $short;
     }
 
-    public function deductForOrder(Order $order): void
+    public function deductForOrder(Order $order, ?Carbon $at = null): void
     {
         $outletLots = app(OutletLotService::class);
+        $timestamp = $at ?? now();
 
         foreach ($order->items as $item) {
             $recipe = ProductIngredient::where('product_id', $item->product_id)->get();
@@ -115,7 +143,7 @@ class StockDeductionService
                     'qty' => -$qtyToDeduct,
                     'ref_type' => 'orders',
                     'ref_id' => $order->id,
-                    'created_at' => now(),
+                    'created_at' => $timestamp,
                 ]);
             }
         }

@@ -13,7 +13,7 @@ Artisan::command('inspire', function () {
 // 15 menit dipilih sebagai titik tengah: cukup responsif untuk operasional
 // harian outlet, tidak terlalu sering untuk job yang cuma perlu polling
 // berkala (bukan real-time) — lihat Keputusan_Arsitektur dokumen POS.
-Schedule::command('stk:check-auto-order')->everyFifteenMinutes();
+Schedule::command('stk:check-auto-order')->everyFifteenMinutes()->withoutOverlapping();
 
 // POS — generate ulang kredensial harian outlet setiap tengah malam. Dulu
 // murni manual (command dijalankan tangan, "stand-in untuk dashboard Pusat

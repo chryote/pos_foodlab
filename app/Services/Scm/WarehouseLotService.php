@@ -3,6 +3,7 @@
 namespace App\Services\Scm;
 
 use App\Models\Ingredient;
+use App\Models\ProductionBatchItem;
 use App\Models\WarehouseStock;
 use App\Models\WarehouseStockLot;
 use Carbon\Carbon;
@@ -84,7 +85,7 @@ class WarehouseLotService
 
     private function reservedBase(int $ingredientId, ?int $exceptBatchId)
     {
-        return \App\Models\ProductionBatchItem::query()
+        return ProductionBatchItem::query()
             ->join('production_batches as b', 'b.id', '=', 'production_batch_items.production_batch_id')
             ->leftJoin('packing_orders as p', 'p.production_batch_id', '=', 'b.id')
             ->where('b.status', 'selesai')
@@ -279,12 +280,16 @@ class WarehouseLotService
 
     private function lockedStock(int $companyId, int $ingredientId): WarehouseStock
     {
-        $stock = WarehouseStock::firstOrCreate(
-            ['company_id' => $companyId, 'ingredient_id' => $ingredientId],
-            ['current_stock' => 0]
-        );
+        WarehouseStock::insertOrIgnore([
+            'company_id' => $companyId,
+            'ingredient_id' => $ingredientId,
+            'current_stock' => 0,
+        ]);
 
-        return WarehouseStock::whereKey($stock->id)->lockForUpdate()->first();
+        return WarehouseStock::where('company_id', $companyId)
+            ->where('ingredient_id', $ingredientId)
+            ->lockForUpdate()
+            ->firstOrFail();
     }
 
     private function fmt(float $v): string

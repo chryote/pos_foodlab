@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { router } from '@inertiajs/react';
 import { PlusIcon, Trash2Icon } from 'lucide-react';
+import { makeIdempotencyKey } from '@/lib/idempotency';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -38,6 +39,11 @@ export default function ReturForm({ ingredients, invoices, returnRules, returns,
     const [photos, setPhotos] = useState([]);
     const [fileKey, setFileKey] = useState(0);
     const [processing, setProcessing] = useState(false);
+    const idempotencyKeyRef = useRef(makeIdempotencyKey());
+
+    useEffect(() => {
+        idempotencyKeyRef.current = makeIdempotencyKey();
+    }, [type, invoiceId, note, lines]);
 
     const rusak = type === 'barang_rusak';
     const invoice = invoices.find((i) => i.id === Number(invoiceId));
@@ -55,6 +61,7 @@ export default function ReturForm({ ingredients, invoices, returnRules, returns,
         (!rusak || photos.length > 0);
 
     function reset() {
+        idempotencyKeyRef.current = makeIdempotencyKey();
         setLines([emptyLine]);
         setNote('');
         setInvoiceId('');
@@ -76,7 +83,7 @@ export default function ReturForm({ ingredients, invoices, returnRules, returns,
         setProcessing(true);
         router.post(
             route('pos.dashboard.return-requests.store'),
-            { type, delivery_invoice_id: invoiceId || null, note: note || null, items, photos },
+            { idempotency_key: idempotencyKeyRef.current, type, delivery_invoice_id: invoiceId || null, note: note || null, items, photos },
             { forceFormData: true, onSuccess: reset, onFinish: () => setProcessing(false) }
         );
     }

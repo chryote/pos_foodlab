@@ -12,6 +12,7 @@ use App\Services\Pos\OrderCancellationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use RuntimeException;
 
@@ -114,13 +115,32 @@ class QueueController extends Controller
     {
         $this->ensureOwnOutlet($order);
 
-        if ($order->cancellationRequest?->status === 'menunggu') {
+        $result = DB::transaction(function () use ($order): string {
+            $lockedOrder = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            $hasPendingCancel = CancellationRequest::where('order_id', $lockedOrder->id)
+                ->where('status', 'menunggu')
+                ->lockForUpdate()
+                ->exists();
+
+            if ($hasPendingCancel) {
+                return 'pending_cancel';
+            }
+
+            if ($lockedOrder->status === 'diproses') {
+                $lockedOrder->update(['status' => 'siap']);
+
+                return 'updated';
+            }
+
+            return 'noop';
+        });
+
+        if ($result === 'pending_cancel') {
             return back()->withErrors(['cancel' => 'Pesanan sedang menunggu persetujuan pembatalan.']);
         }
 
-        if ($order->status === 'diproses') {
-            $order->update(['status' => 'siap']);
-
+        if ($result === 'updated') {
             return back()->with('success', "Pesanan #{$order->queue_no} siap diambil.");
         }
 
@@ -131,12 +151,27 @@ class QueueController extends Controller
     {
         $this->ensureOwnOutlet($order);
 
-        if ($order->cancellationRequest?->status === 'menunggu') {
-            return back()->withErrors(['cancel' => 'Pesanan sedang menunggu persetujuan pembatalan.']);
-        }
+        $result = DB::transaction(function () use ($order): string {
+            $lockedOrder = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
 
-        if ($order->status === 'siap') {
-            $order->update(['status' => 'diambil']);
+            $hasPendingCancel = CancellationRequest::where('order_id', $lockedOrder->id)
+                ->where('status', 'menunggu')
+                ->lockForUpdate()
+                ->exists();
+
+            if ($hasPendingCancel) {
+                return 'pending_cancel';
+            }
+
+            if ($lockedOrder->status === 'siap') {
+                $lockedOrder->update(['status' => 'diambil']);
+            }
+
+            return 'ok';
+        });
+
+        if ($result === 'pending_cancel') {
+            return back()->withErrors(['cancel' => 'Pesanan sedang menunggu persetujuan pembatalan.']);
         }
 
         return back()->with('success', "Pesanan #{$order->queue_no} sudah diambil pelanggan.");
