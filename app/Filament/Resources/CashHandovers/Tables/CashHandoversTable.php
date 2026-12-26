@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\CashHandovers\Tables;
 
 use App\Filament\Resources\CashHandovers\CashHandoverResource;
+use App\Filament\Support\AdminPusatAccess;
 use App\Filament\Support\Idr;
 use App\Models\CashHandover;
 use App\Services\DocumentService;
@@ -107,6 +108,7 @@ class CashHandoversTable
             ->label('Konfirmasi Lunas')
             ->icon(Heroicon::OutlinedCheckCircle)
             ->color('success')
+            ->authorize(fn (): bool => AdminPusatAccess::check())
             ->visible(fn ($record) => $record->status === 'disetor')
             ->modalHeading(fn ($record) => 'Konfirmasi setoran '.$record->outlet?->name.' lunas')
             ->modalDescription(fn ($record) => 'Jumlah setoran: '.Idr::format($record->total_kas_fisik)

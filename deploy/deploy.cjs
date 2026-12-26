@@ -190,7 +190,7 @@ async function rollback(conn, ts, restoreDb) {
     if (restoreDb) {
         const has = (await rexec(conn, `test -f ~/${dir}/db.sql.gz && echo y`)).out === 'y';
         if (!has) throw new Error('backup ini tidak punya db.sql.gz');
-        await must(conn, `cd ~/${APP} && PW="$(grep ^DB_PASSWORD .env | cut -d= -f2- | tr -d '"')" && U="$(grep ^DB_USERNAME .env | cut -d= -f2-)" && D="$(grep ^DB_DATABASE .env | cut -d= -f2-)" && gunzip -c ~/${dir}/db.sql.gz | mysql -h127.0.0.1 -u "$U" -p"$PW" "$D"`, 'impor ulang DB');
+        await must(conn, `cd ~/${APP} && PW="$(grep ^DB_PASSWORD .env | cut -d= -f2- | tr -d '"')" && U="$(grep ^DB_USERNAME .env | cut -d= -f2-)" && D="$(grep ^DB_DATABASE .env | cut -d= -f2-)" && MYSQL_PWD="$PW" gunzip -c ~/${dir}/db.sql.gz | MYSQL_PWD="$PW" mysql -h127.0.0.1 -u "$U" "$D"`, 'impor ulang DB');
         log('  DB dipulihkan dari dump');
     }
     await recache(conn);
@@ -250,7 +250,7 @@ async function rollback(conn, ts, restoreDb) {
         const bk = await must(conn, lines.join('\n'), 'backup berkas');
         log(`  backup: ${bk.split('\n').pop()} (M=berkas lama disalin, A=berkas baru)`);
         if (needMigrate) {
-            await must(conn, `cd ~/${APP} && PW="$(grep ^DB_PASSWORD .env | cut -d= -f2- | tr -d '"')" && U="$(grep ^DB_USERNAME .env | cut -d= -f2-)" && D="$(grep ^DB_DATABASE .env | cut -d= -f2-)" && mysqldump -h127.0.0.1 -u "$U" -p"$PW" --single-transaction --no-tablespaces "$D" | gzip > ~/${dir}/db.sql.gz`, 'dump DB');
+            await must(conn, `cd ~/${APP} && PW="$(grep ^DB_PASSWORD .env | cut -d= -f2- | tr -d '"')" && U="$(grep ^DB_USERNAME .env | cut -d= -f2-)" && D="$(grep ^DB_DATABASE .env | cut -d= -f2-)" && MYSQL_PWD="$PW" mysqldump -h127.0.0.1 -u "$U" --single-transaction --no-tablespaces "$D" | gzip > ~/${dir}/db.sql.gz`, 'dump DB');
             log('  backup DB: db.sql.gz');
         }
 

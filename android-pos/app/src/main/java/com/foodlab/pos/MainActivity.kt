@@ -136,7 +136,7 @@ class MainActivity : AppCompatActivity() {
     private fun configureWebView() {
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
+        cookieManager.setAcceptThirdPartyCookies(webView, false)
 
         webView.settings.apply {
             javaScriptEnabled = true
@@ -144,7 +144,7 @@ class MainActivity : AppCompatActivity() {
             databaseEnabled = true
             mediaPlaybackRequiresUserGesture = false
             cacheMode = WebSettings.LOAD_DEFAULT
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             useWideViewPort = true
             loadWithOverviewMode = true
         }
@@ -159,15 +159,19 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
+                if (!isTrustedPosOrigin(request.origin?.toString())) {
+                    request.deny()
+                    return
+                }
                 val needsCamera = request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE)
                 if (!needsCamera) {
-                    request.grant(request.resources)
+                    request.deny()
                     return
                 }
                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) ==
                     PackageManager.PERMISSION_GRANTED
                 ) {
-                    request.grant(request.resources)
+                    request.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))
                 } else {
                     pendingWebPermission?.deny()
                     pendingWebPermission = request
@@ -197,6 +201,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                val target = request?.url?.toString()
+                if (isTrustedPosOrigin(target)) {
+                    return false
+                }
+                Toast.makeText(
+                    this@MainActivity,
+                    "Navigasi ke domain eksternal diblokir.",
+                    Toast.LENGTH_SHORT
+                ).show()
+                return true
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 errorContainer.visibility = View.GONE
             }
@@ -297,6 +317,22 @@ class MainActivity : AppCompatActivity() {
         errorContainer.visibility = View.GONE
         webView.loadUrl(config.getServerUrl())
     }
+
+    private fun isTrustedPosOrigin(rawUrl: String?): Boolean {
+        if (rawUrl.isNullOrBlank()) return false
+        val target = Uri.parse(rawUrl)
+        val configured = Uri.parse(config.getServerUrl())
+        val targetHost = target.host?.lowercase() ?: return false
+        val configuredHost = configured.host?.lowercase() ?: return false
+        val targetScheme = target.scheme?.lowercase() ?: return false
+        val configuredScheme = configured.scheme?.lowercase() ?: return false
+        if (targetScheme != configuredScheme || targetHost != configuredHost) return false
+        val targetPort = if (target.port != -1) target.port else defaultPortFor(targetScheme)
+        val configuredPort = if (configured.port != -1) configured.port else defaultPortFor(configuredScheme)
+        return targetPort == configuredPort
+    }
+
+    private fun defaultPortFor(scheme: String): Int = if (scheme == "https") 443 else 80
 
     private fun showSettingsDialog() {
         val container = LinearLayout(this).apply {

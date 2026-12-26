@@ -146,6 +146,7 @@ class ReturnRequestsTable
             ->label($label)
             ->icon($icon)
             ->color($color)
+            ->authorize(fn (): bool => CompanyRoleAccess::check(['admin_pusat']))
             ->visible(fn ($record) => CompanyRoleAccess::check(['admin_pusat']) && $record->status === 'diajukan')
             ->modalHeading(fn ($record) => $label.' retur '.$record->outlet->name.'?')
             ->modalContent(fn ($record) => view('filament.returns.review', ['record' => $record]))
@@ -176,6 +177,7 @@ class ReturnRequestsTable
             ->label('Tandai Diambil')
             ->icon(Heroicon::OutlinedArchiveBoxArrowDown)
             ->color('primary')
+            ->authorize(fn (): bool => CompanyRoleAccess::check(['spv_pengiriman']))
             ->visible(fn ($record) => CompanyRoleAccess::check(['spv_pengiriman'])
                 && $record->type === 'kelebihan_stok'
                 && $record->status === 'disetujui_spv')
@@ -204,6 +206,7 @@ class ReturnRequestsTable
             ->label('Putuskan')
             ->icon(Heroicon::OutlinedScale)
             ->color('primary')
+            ->authorize(fn (): bool => CompanyRoleAccess::check(['spv_produksi']))
             ->visible(fn ($record) => CompanyRoleAccess::check(['spv_produksi'])
                 && $record->type === 'barang_rusak'
                 && $record->status === 'disetujui_spv')
@@ -277,6 +280,7 @@ class ReturnRequestsTable
             ->label('Periksa & Terima')
             ->icon(Heroicon::OutlinedClipboardDocumentCheck)
             ->color('primary')
+            ->authorize(fn (): bool => CompanyRoleAccess::check(['spv_produksi']))
             ->visible(fn ($record) => CompanyRoleAccess::check(['spv_produksi'])
                 && $record->type === 'kelebihan_stok'
                 && $record->status === 'diambil_pengiriman')

@@ -289,6 +289,7 @@ class PantauStok extends Page
                 ->icon(Heroicon::OutlinedPlusCircle)
                 ->color('primary')
                 ->visible(fn () => AdminPusatAccess::check())
+                ->authorize(fn (): bool => AdminPusatAccess::check())
                 ->modalHeading(fn (array $arguments) => ($arguments['mode'] ?? 'add') === 'set' ? 'Koreksi Stok Outlet' : 'Input / Tambah Stok Outlet')
                 ->modalDescription('Tambahkan stok awal / manual atau sesuaikan saldo stok fisik outlet. Setiap perubahan tercatat di riwayat mutasi stok dan log aktivitas.')
                 ->fillForm(function (array $arguments): array {

@@ -161,6 +161,7 @@ class AuthController extends Controller
         if ($sharedOutlet && Hash::check($data['password'], $sharedOutlet->shared_password)) {
             $this->loginSucceeded($request, 'pos');
             $this->resetLoginProgress($session);
+            $session->regenerate();
             $session->put('pos_outlet_id', $sharedOutlet->id);
             $session->put('pos_login.role', 'kasir');
             $session->put('pos_login.credential_verified_at', now()->toIso8601String());
@@ -177,6 +178,7 @@ class AuthController extends Controller
         if ($credential) {
             $this->loginSucceeded($request, 'pos');
             $this->resetLoginProgress($session);
+            $session->regenerate();
             $session->put('pos_outlet_id', $credential->outlet_id);
             $session->put('pos_login.role', 'kasir');
             $session->put('pos_login.credential_verified_at', now()->toIso8601String());

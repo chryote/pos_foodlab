@@ -126,6 +126,7 @@ class CancellationRequestsTable
                     ->label('Setujui')
                     ->icon(Heroicon::OutlinedCheckCircle)
                     ->color('success')
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->visible(fn (CancellationRequest $record): bool => AdminPusatAccess::check()
                         && $record->status === 'menunggu'
                         && in_array($record->order?->status, OrderCancellationService::CANCELLABLE_STATUSES, true))
@@ -158,6 +159,7 @@ class CancellationRequestsTable
                     ->label('Tolak')
                     ->icon(Heroicon::OutlinedXCircle)
                     ->color('danger')
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->visible(fn (CancellationRequest $record): bool => AdminPusatAccess::check()
                         && $record->status === 'menunggu')
                     ->modalHeading(fn (CancellationRequest $record): string => 'Tolak pembatalan #'.str_pad((string) ($record->order?->queue_no ?? 0), 3, '0', STR_PAD_LEFT).'?')

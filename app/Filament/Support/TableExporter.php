@@ -66,13 +66,34 @@ class TableExporter
         }
 
         $writer->openToFile('php://output');
-        $writer->addRow(Row::fromValues($headers, (new Style)->setFontBold()));
+        $writer->addRow(Row::fromValues(
+            array_map(fn ($h) => self::sanitizeFormula($h), $headers),
+            (new Style)->setFontBold(),
+        ));
 
         foreach ($rows as $row) {
-            $writer->addRow(Row::fromValues($row));
+            $writer->addRow(Row::fromValues(
+                array_map(fn ($cell) => self::sanitizeFormula($cell), $row),
+            ));
         }
 
         $writer->close();
+    }
+
+    /** Neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`, tab, CR) on string cells. */
+    public static function sanitizeFormula(mixed $value): mixed
+    {
+        if (! is_string($value) || $value === '') {
+            return $value;
+        }
+
+        $first = $value[0];
+
+        if (in_array($first, ['=', '+', '-', '@', "\t", "\r"], true)) {
+            return "'".$value;
+        }
+
+        return $value;
     }
 
     /** Nilai sel dari sebuah kolom — teks yang sama seperti yang dilihat di layar. */
@@ -83,7 +104,9 @@ class TableExporter
 
         // Kolom berisi daftar (mis. beberapa peran): gabung dengan titik koma.
         if (is_array($state) || $state instanceof Collection) {
-            return collect($state)->map(fn ($s) => self::scalar($column->formatState($s)))->filter(fn ($v) => $v !== '' && $v !== null)->implode('; ');
+            return self::sanitizeFormula(
+                collect($state)->map(fn ($s) => self::scalar($column->formatState($s)))->filter(fn ($v) => $v !== '' && $v !== null)->implode('; ')
+            );
         }
 
         $formatted = $column->formatState($state);
@@ -97,7 +120,7 @@ class TableExporter
             return $state ? 'Ya' : 'Tidak';
         }
 
-        return self::scalar($formatted);
+        return self::sanitizeFormula(self::scalar($formatted));
     }
 
     private static function scalar(mixed $value): string|int|float|null

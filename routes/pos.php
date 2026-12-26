@@ -40,7 +40,6 @@ Route::prefix('pos')->name('pos.')->group(function () {
     Route::post('/login/restart', [AuthController::class, 'restart'])->name('login.restart');
     Route::post('/login/checklist', [AuthController::class, 'completeChecklist'])->name('login.checklist');
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
-    Route::post('/attendance', [AuthController::class, 'checkInOtherKasir'])->name('attendance.store');
 
     // SPV — sengaja DI LUAR grup pos.auth (tidak butuh kasir login duluan).
     // Bisa diakses dari 2 pintu: front-door (kredensial di layar login
@@ -70,6 +69,7 @@ Route::prefix('pos')->name('pos.')->group(function () {
         Route::get('/', [OrderController::class, 'index'])->name('home');
         Route::post('/switch-kasir', [AuthController::class, 'switchKasir'])->name('switch-kasir');
         Route::post('/presensi/switch-kasir', [AuthController::class, 'switchActiveKasir'])->name('presensi.switch-kasir');
+        Route::post('/attendance', [AuthController::class, 'checkInOtherKasir'])->name('attendance.store');
         Route::post('/attendance/checkout', [AuthController::class, 'checkOutKasir'])->name('attendance.checkout');
         Route::post('/shift', [ShiftController::class, 'store'])->name('shift.store');
         Route::post('/orders', [OrderController::class, 'store'])->name('orders.store');

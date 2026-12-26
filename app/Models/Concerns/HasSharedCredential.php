@@ -68,7 +68,14 @@ trait HasSharedCredential
             ? trim((string) $this->shared_username)
             : $defaultUsername;
 
-        $password = (string) random_int(100000, 999999);
+        $alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        $password = '';
+
+        for ($i = 0; $i < 10; $i++) {
+            $password .= $alphabet[random_int(0, strlen($alphabet) - 1)];
+        }
+
+        $password .= '#'.random_int(10, 99);
 
         $this->forceFill([
             'shared_username' => $username,

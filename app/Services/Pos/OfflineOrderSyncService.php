@@ -97,8 +97,11 @@ class OfflineOrderSyncService
         }
 
         $orderCreatedAt = $this->parseCreatedAt($orderData['created_at'] ?? null);
-        $clientInvoiceNo = filled($orderData['client_invoice_no'] ?? null)
-            ? mb_substr(trim((string) $orderData['client_invoice_no']), 0, 60)
+        $rawClientInvoice = is_string($orderData['client_invoice_no'] ?? null)
+            ? trim((string) $orderData['client_invoice_no'])
+            : '';
+        $clientInvoiceNo = ($rawClientInvoice !== '' && preg_match('/^[A-Za-z0-9_-]{1,60}$/', $rawClientInvoice) === 1)
+            ? $rawClientInvoice
             : null;
 
         try {
@@ -327,7 +330,7 @@ class OfflineOrderSyncService
 
         try {
             $parsed = Carbon::parse($raw);
-            if ($parsed->greaterThan(now()->addMinutes(5))) {
+            if ($parsed->greaterThan(now()->addMinutes(5)) || $parsed->lessThan(now()->subHours(72))) {
                 return now();
             }
 

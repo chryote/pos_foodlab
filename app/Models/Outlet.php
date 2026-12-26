@@ -58,7 +58,8 @@ class Outlet extends Model
     public static function resolveForPos(?Request $request = null): self
     {
         $request ??= request();
-        $outletId = $request->session()->get('pos_outlet_id');
+        $hasSession = $request->hasSession();
+        $outletId = $hasSession ? $request->session()->get('pos_outlet_id') : null;
 
         if ($outletId && ($outlet = static::find($outletId))) {
             return $outlet;
@@ -76,7 +77,7 @@ class Outlet extends Model
             }
         }
 
-        if ($spvUserId = $request->session()->get('spv_session.user_id')) {
+        if ($hasSession && ($spvUserId = $request->session()->get('spv_session.user_id'))) {
             $spvOutletId = UserOutletRole::where('user_id', $spvUserId)
                 ->where('role', 'spv_regional')
                 ->where('is_active', true)
@@ -88,7 +89,7 @@ class Outlet extends Model
             }
         }
 
-        return static::firstOrFail();
+        abort(403, 'Outlet POS tidak teridentifikasi untuk sesi ini.');
     }
 
     public function company()

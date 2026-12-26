@@ -3,10 +3,11 @@
 # Nilai di bawah adalah bawaan yang aman; isi sendiri semua yang bertanda <ISI>.
 
 APP_NAME="CBMS - Coffee Booth Management System"
-APP_ENV=staging                 # staging/local untuk review dan pengembangan; "production" DITOLAK oleh fitur review (lihat README bagian 5, 8).
+APP_ENV=production              # Set "production" untuk go-live (menutup /preview dan semua bypass demo).
 APP_KEY=<ISI: base64:... dibuat php artisan key:generate>
 APP_DEBUG=false
 APP_URL=https://<domain-anda>
+# TRUSTED_PROXIES=127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
 APP_LOCALE=id
 APP_FALLBACK_LOCALE=en
 APP_FAKER_LOCALE=id_ID
@@ -27,9 +28,9 @@ DB_USERNAME=<ISI>
 DB_PASSWORD=<ISI>
 DB_TIMEZONE=+07:00
 
-SESSION_DRIVER=file
+SESSION_DRIVER=database
 SESSION_LIFETIME=120
-SESSION_ENCRYPT=false
+SESSION_ENCRYPT=true
 SESSION_PATH=/
 SESSION_DOMAIN=null
 SESSION_SECURE_COOKIE=true      # true bila memakai HTTPS (disarankan)
@@ -45,10 +46,10 @@ MAIL_FROM_NAME="${APP_NAME}"
 
 VITE_APP_NAME="${APP_NAME}"
 
-# --- Fitur masa review (HAPUS/UBAH saat go-live, lihat README bagian 8) ---
+# --- Fitur masa review (wajib false saat go-live) ---
 REVIEW_BANNER=false
-REVIEW_OPEN_LOGIN=true
-REVIEW_DEMO_FACE_BYPASS=true
+REVIEW_OPEN_LOGIN=false
+REVIEW_DEMO_FACE_BYPASS=false
 # DEV_SEED_SCALE=1               # faktor pengali integer untuk DevelopmentSeeder (0 = master saja, 1+ = skala data dummy)
 
 # --- Opsional (tidak diset di server demo; ada nilai bawaan di config/) ---

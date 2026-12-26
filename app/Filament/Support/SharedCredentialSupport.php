@@ -54,6 +54,7 @@ class SharedCredentialSupport
             ->icon(Heroicon::OutlinedKey)
             ->color('warning')
             ->visible(fn () => AdminPusatAccess::check())
+            ->authorize(fn (): bool => AdminPusatAccess::check())
             ->requiresConfirmation()
             ->modalHeading(fn (Model $record) => 'Generate kredensial '.$labelResolver($record).'?')
             ->modalDescription('Membuat atau memutar password bersama baru. Username yang sudah ada dipertahankan, atau diisi otomatis jika masih kosong.')

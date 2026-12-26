@@ -59,6 +59,7 @@ class CompaniesTable
                     ->icon(fn (Company $record) => $record->is_active ? Heroicon::OutlinedNoSymbol : Heroicon::OutlinedCheckCircle)
                     ->color(fn (Company $record) => $record->is_active ? 'danger' : 'success')
                     ->visible(fn () => AdminPusatAccess::check())
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->requiresConfirmation()
                     ->modalHeading(fn (Company $record) => ($record->is_active ? 'Nonaktifkan ' : 'Aktifkan ').$record->name.'?')
                     ->modalDescription(fn (Company $record) => $record->is_active

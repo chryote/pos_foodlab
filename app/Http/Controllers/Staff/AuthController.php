@@ -165,6 +165,7 @@ class AuthController extends Controller
         if ($sharedCompany && Hash::check($data['password'], $sharedCompany->shared_password)) {
             $this->loginSucceeded($request, 'staff');
             $this->clearStaffLoginSession($request);
+            $request->session()->regenerate();
             $request->session()->put('staff_login.mode', 'shared');
             $request->session()->put('staff_login.company_id', $sharedCompany->id);
             $request->session()->put('staff_login.credential_verified_at', now()->toIso8601String());
@@ -239,6 +240,7 @@ class AuthController extends Controller
 
         if (
             config('review.demo_face_bypass')
+            && ! app()->isProduction()
             && (in_array($roleHere->role, ['spv_produksi', 'spv_packing', 'spv_pengiriman'], true)
                 || ReviewBypass::allows($user))
         ) {

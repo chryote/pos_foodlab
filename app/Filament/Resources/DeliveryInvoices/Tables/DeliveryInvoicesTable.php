@@ -3,6 +3,9 @@
 namespace App\Filament\Resources\DeliveryInvoices\Tables;
 
 use App\Filament\Resources\DeliveryInvoices\Schemas\DeliveryInvoiceInfolist;
+use App\Filament\Support\AdminPusatAccess;
+use App\Filament\Support\DocumentActions;
+use App\Filament\Support\Idr;
 use App\Services\Pos\DeliveryInvoiceService;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
@@ -11,6 +14,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\Auth;
@@ -55,7 +59,7 @@ class DeliveryInvoicesTable
 
         return $items->map(fn ($i) => $i->ingredient->name.': dikirim '.self::fmt($i->qty_kirim).', diterima '.self::fmt($i->qty_real)
             .' ('.($i->variance() > 0 ? '+' : '').self::fmt($i->variance()).' '.$i->ingredient->unit.') — '.(DeliveryInvoiceService::VARIANCE_REASONS[$i->variance_reason] ?? '—'))
-            ->implode('; ').'. Barang yang diterima sudah masuk stok outlet (kurang maupun lebih). Nilai kekurangan '.\App\Filament\Support\Idr::format($record->shortageValue()).' akan DITAGIHKAN ke PT penanggung yang Anda pilih (penanggung Outlet = ditanggung outlet, tidak ditagihkan).';
+            ->implode('; ').'. Barang yang diterima sudah masuk stok outlet (kurang maupun lebih). Nilai kekurangan '.Idr::format($record->shortageValue()).' akan DITAGIHKAN ke PT penanggung yang Anda pilih (penanggung Outlet = ditanggung outlet, tidak ditagihkan).';
     }
 
     public static function configure(Table $table): Table
@@ -89,7 +93,7 @@ class DeliveryInvoicesTable
                 TextColumn::make('total')
                     ->label('Nilai')
                     ->state(fn ($record) => $record->total())
-                    ->formatStateUsing(fn ($state) => \App\Filament\Support\Idr::format($state))
+                    ->formatStateUsing(fn ($state) => Idr::format($state))
                     ->alignEnd(),
                 TextColumn::make('status')
                     ->badge()
@@ -110,8 +114,8 @@ class DeliveryInvoicesTable
             ->emptyStateDescription('Penerimaan barang yang dikonfirmasi kasir tampil di sini. Hanya yang punya selisih (atau tanpa acuan pengiriman) menunggu validasi Pusat.')
             ->recordActions([
                 ViewAction::make(),
-                \App\Filament\Support\DocumentActions::print('cetakPdf', 'delivery_invoice', 'Cetak PDF')->color('gray'),
-                \App\Filament\Support\DocumentActions::download('unduhPdf', 'delivery_invoice', 'Unduh PDF')->color('gray'),
+                DocumentActions::print('cetakPdf', 'delivery_invoice', 'Cetak PDF')->color('gray'),
+                DocumentActions::download('unduhPdf', 'delivery_invoice', 'Unduh PDF')->color('gray'),
                 Action::make('approve')
                     ->label('Validasi')
                     ->icon(Heroicon::OutlinedCheckCircle)
@@ -122,6 +126,7 @@ class DeliveryInvoicesTable
                     ->modalWidth('3xl')
                     ->modalSubmitActionLabel('Ya, Validasi')
                     ->modalCancelActionLabel('Batal')
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->visible(fn ($record) => $record->status === 'menunggu_approval')
                     ->schema(fn ($record) => [
                         Select::make('responsible')
@@ -151,6 +156,7 @@ class DeliveryInvoicesTable
                     ->modalDescription('Invoice dikembalikan ke kasir outlet untuk dihitung ulang dan dikoreksi. Stok yang sudah masuk hanya disesuaikan sebesar selisih koreksinya.')
                     ->modalSubmitActionLabel('Kirim ke Kasir')
                     ->modalCancelActionLabel('Batal')
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->visible(fn ($record) => $record->status === 'menunggu_approval')
                     ->schema([
                         Textarea::make('note')->label('Catatan untuk kasir')->required()->maxLength(255)->rows(3),
@@ -166,6 +172,6 @@ class DeliveryInvoicesTable
 
                         Notification::make()->title('Dikembalikan ke kasir untuk cek ulang.')->success()->send();
                     }),
-            ], position: \Filament\Tables\Enums\RecordActionsPosition::BeforeCells);
+            ], position: RecordActionsPosition::BeforeCells);
     }
 }

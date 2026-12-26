@@ -21,7 +21,11 @@
         "^resources/(js|css)/",
         "^public/index\\.php$",
         "^public/\\.htaccess$",
-        "^public/robots\\.txt$"
+        "^public/robots\\.txt$",
+        "^03-repo-git\\.bundle$",
+        "\\.sql(\\.gz)?$",
+        "^_backups/",
+        "^android-pos/"
     ],
     "needsBuild": ["^resources/(js|css)/", "^vite\\.config\\.js$", "^package(-lock)?\\.json$"],
     "needsComposer": ["^composer\\.(json|lock)$"],

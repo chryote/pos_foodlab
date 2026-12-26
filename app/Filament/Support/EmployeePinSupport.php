@@ -47,6 +47,7 @@ class EmployeePinSupport
             ->icon(Heroicon::OutlinedShieldCheck)
             ->color(fn (Model $record): string => $record->todayPin ? 'warning' : 'primary')
             ->visible(fn (Model $record): bool => AdminPusatAccess::check() && $visibilityResolver($record))
+            ->authorize(fn (Model $record): bool => AdminPusatAccess::check() && $visibilityResolver($record))
             ->requiresConfirmation()
             ->modalHeading(fn (Model $record): string => ($record->todayPin ? 'Putar PIN absensi ' : 'Generate PIN absensi ').($userResolver($record)?->name ?? 'Pengguna').'?')
             ->modalDescription(fn (Model $record): string => $record->todayPin
@@ -88,6 +89,7 @@ class EmployeePinSupport
             ->icon(Heroicon::OutlinedShieldCheck)
             ->color('warning')
             ->visible(fn (): bool => AdminPusatAccess::check())
+            ->authorize(fn (): bool => AdminPusatAccess::check())
             ->requiresConfirmation()
             ->modalHeading('Generate / Putar PIN Terpilih?')
             ->modalDescription('Membuat PIN 6 digit baru untuk hari ini bagi seluruh akun/pegawai aktif yang dipilih.')
@@ -126,6 +128,7 @@ class EmployeePinSupport
             ->icon(Heroicon::OutlinedShieldCheck)
             ->color('warning')
             ->visible(fn (): bool => AdminPusatAccess::check())
+            ->authorize(fn (): bool => AdminPusatAccess::check())
             ->modalHeading('Generate PIN Absensi Hari Ini')
             ->modalDescription('Membuat PIN 6 digit untuk hari ini bagi seluruh pegawai dan akun outlet aktif. PIN yang dibuat dapat langsung dilihat pada kolom "PIN Hari Ini" dan dicatat di Log Aktivitas.')
             ->schema([

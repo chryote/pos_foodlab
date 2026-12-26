@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Filament\Support\AdminPusatAccess;
 use App\Models\User;
 use App\Services\DocumentService;
 use App\Services\Sdm\UserAdministrationService as Svc;
@@ -78,6 +79,7 @@ class UsersTable
                     ->label(fn (User $record) => $record->is_active ? 'Nonaktifkan' : 'Aktifkan')
                     ->icon(fn (User $record) => $record->is_active ? Heroicon::OutlinedNoSymbol : Heroicon::OutlinedCheckCircle)
                     ->color(fn (User $record) => $record->is_active ? 'danger' : 'success')
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->requiresConfirmation()
                     ->modalHeading(fn (User $record) => ($record->is_active ? 'Nonaktifkan ' : 'Aktifkan ').$record->name.'?')
                     ->modalDescription(fn (User $record) => $record->is_active
@@ -98,6 +100,7 @@ class UsersTable
                     ->label('Reset password')
                     ->icon(Heroicon::OutlinedKey)
                     ->color('warning')
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->requiresConfirmation()
                     ->modalHeading(fn (User $record) => 'Reset password '.$record->name.'?')
                     ->modalDescription('Dibuat password sementara baru. Pengguna wajib menggantinya saat login berikutnya. Password lama tidak berlaku lagi.')
@@ -115,6 +118,7 @@ class UsersTable
                     ->label('Daftar Wajah')
                     ->icon(Heroicon::OutlinedFaceSmile)
                     ->color('gray')
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->url(fn (User $record) => route('pos.dev.enroll-face', ['user_id' => $record->id, 'return' => '/admin/akun-pengguna'])),
             ], position: RecordActionsPosition::BeforeCells)
             ->recordActionsAlignment('start')

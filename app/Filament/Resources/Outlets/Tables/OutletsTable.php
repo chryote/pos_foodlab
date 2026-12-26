@@ -86,6 +86,7 @@ class OutletsTable
                     ->icon(Heroicon::OutlinedShieldCheck)
                     ->color(fn (Outlet $record): string => $record->pin_hash ? 'warning' : 'primary')
                     ->visible(fn (): bool => AdminPusatAccess::check())
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->requiresConfirmation()
                     ->modalHeading(fn (Outlet $record): string => ($record->pin_hash ? 'Putar PIN outlet ' : 'Generate PIN outlet ').$record->name.'?')
                     ->modalDescription(fn (Outlet $record): string => $record->pin_hash
@@ -112,6 +113,7 @@ class OutletsTable
                     ->icon(fn (Outlet $record) => $record->is_active ? Heroicon::OutlinedNoSymbol : Heroicon::OutlinedCheckCircle)
                     ->color(fn (Outlet $record) => $record->is_active ? 'danger' : 'success')
                     ->visible(fn () => AdminPusatAccess::check())
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->requiresConfirmation()
                     ->modalHeading(fn (Outlet $record) => ($record->is_active ? 'Nonaktifkan ' : 'Aktifkan ').$record->name.'?')
                     ->modalDescription(fn (Outlet $record) => $record->is_active
