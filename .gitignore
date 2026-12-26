@@ -36,3 +36,4 @@ Thumbs.db
 /deploy/node_modules
 /deploy/ssh-credentials.json
 /android-pos
+/03-repo-git.bundle
