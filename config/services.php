@@ -35,4 +35,15 @@ return [
         ],
     ],
 
+    'discord' => [
+        'error_webhook_url' => env('DISCORD_ERROR_WEBHOOK_URL'),
+        'error_enabled' => filter_var(env('DISCORD_ERROR_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'error_cooldown_seconds' => (int) env('DISCORD_ERROR_COOLDOWN_SECONDS', 60),
+        'error_timeout_seconds' => (float) env('DISCORD_ERROR_TIMEOUT_SECONDS', 2.0),
+        'error_environments' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('DISCORD_ERROR_ENVIRONMENTS', 'production')),
+        ))),
+    ],
+
 ];
