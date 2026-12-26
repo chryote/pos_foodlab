@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 
 #[Fillable(['outlet_id', 'po_no', 'status', 'source', 'parent_po_id', 'approved_by', 'approved_at', 'decision_note'])]
 class PurchaseOrder extends Model
@@ -69,14 +71,17 @@ class PurchaseOrder extends Model
     public static function generatePoNo(): string
     {
         $date = now()->format('Ymd');
-        $n = static::whereDate('created_at', now()->toDateString())->count();
 
-        do {
-            $n++;
-            $poNo = sprintf('PO-%s-%04d', $date, $n);
-        } while (static::where('po_no', $poNo)->exists());
+        return Cache::lock("po_no_seq_{$date}", 5)->block(3, function () use ($date): string {
+            $n = static::whereDate('created_at', now()->toDateString())->count();
 
-        return $poNo;
+            do {
+                $n++;
+                $poNo = sprintf('PO-%s-%04d', $date, $n);
+            } while (static::where('po_no', $poNo)->exists());
+
+            return $poNo;
+        });
     }
 
     /** PO yang batch sebelumnya dimusnahkan (gagal QC) dan harus diproduksi ulang. */
@@ -86,7 +91,7 @@ class PurchaseOrder extends Model
     }
 
     /** Sejak kapan PO ini menunggu produksi (persetujuan, atau waktu batch terakhir gugur). */
-    public function readySince(): \Illuminate\Support\Carbon
+    public function readySince(): Carbon
     {
         $dropped = $this->productionBatches()->whereIn('status', ['dibatalkan', 'dimusnahkan'])
             ->get()->map(fn ($b) => $b->cancelled_at ?? $b->updated_at)->max();

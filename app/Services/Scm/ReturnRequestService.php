@@ -3,16 +3,21 @@
 namespace App\Services\Scm;
 
 use App\Models\Company;
+use App\Models\DeliveryInvoice;
+use App\Models\DeliveryInvoiceItem;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Outlet;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
+use App\Models\ReturnRequestItem;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\WarehouseStockMovement;
 use App\Services\ActivityLogger;
+use App\Services\Pos\OutletLotService;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -69,7 +74,7 @@ class ReturnRequestService
         }
 
         $invoiceQty = $deliveryInvoiceId
-            ? \App\Models\DeliveryInvoiceItem::where('delivery_invoice_id', $deliveryInvoiceId)->pluck('qty_posted', 'ingredient_id')
+            ? DeliveryInvoiceItem::where('delivery_invoice_id', $deliveryInvoiceId)->pluck('qty_posted', 'ingredient_id')
             : collect();
 
         foreach ($items as $it) {
@@ -87,7 +92,7 @@ class ReturnRequestService
                     }
                     $claimed = (float) ($this->claimedOnInvoice($deliveryInvoiceId)[$ingredient->id] ?? 0);
 
-                    if ($it['qty'] + $claimed > (float) $invoiceQty[$ingredient->id] + 1e-9) {
+                    if ((float) $invoiceQty[$ingredient->id] + 1e-9 < $it['qty'] + $claimed) {
                         throw new RuntimeException("Jumlah {$ingredient->name} melebihi yang diterima di invoice (".$this->fmt($invoiceQty[$ingredient->id]).' '.$ingredient->unit.')'
                             .($claimed > 0 ? ', dan '.$this->fmt($claimed).' '.$ingredient->unit.' sudah diklaim di retur lain.' : '.'));
                     }
@@ -104,11 +109,11 @@ class ReturnRequestService
         $return = DB::transaction(function () use ($outlet, $requestedBy, $type, $deliveryInvoiceId, $note, $items, $photoPaths, $invoiceQty) {
             if ($type === 'barang_rusak' && $deliveryInvoiceId) {
                 // Kunci invoice lalu hitung ulang klaim — dua pengajuan bersamaan tidak boleh sama-sama lolos.
-                \App\Models\DeliveryInvoice::whereKey($deliveryInvoiceId)->lockForUpdate()->first();
+                DeliveryInvoice::whereKey($deliveryInvoiceId)->lockForUpdate()->first();
                 $claimedNow = $this->claimedOnInvoice($deliveryInvoiceId);
 
                 foreach ($items as $it) {
-                    if ($it['qty'] + (float) ($claimedNow[$it['ingredient_id']] ?? 0) > (float) ($invoiceQty[$it['ingredient_id']] ?? 0) + 1e-9) {
+                    if ((float) ($invoiceQty[$it['ingredient_id']] ?? 0) + 1e-9 < $it['qty'] + (float) ($claimedNow[$it['ingredient_id']] ?? 0)) {
                         throw new RuntimeException('Jumlah retur melebihi yang diterima di invoice (sudah diklaim di retur lain).');
                     }
                 }
@@ -144,11 +149,11 @@ class ReturnRequestService
      * Jumlah per bahan yang sudah diklaim retur barang rusak lain atas invoice yang sama
      * (retur yang ditolak tidak dihitung).
      *
-     * @return \Illuminate\Support\Collection<int, float>
+     * @return Collection<int, float>
      */
-    private function claimedOnInvoice(int $deliveryInvoiceId): \Illuminate\Support\Collection
+    private function claimedOnInvoice(int $deliveryInvoiceId): Collection
     {
-        return \App\Models\ReturnRequestItem::query()
+        return ReturnRequestItem::query()
             ->join('return_requests as r', 'r.id', '=', 'return_request_items.return_request_id')
             ->where('r.delivery_invoice_id', $deliveryInvoiceId)
             ->where('r.type', 'barang_rusak')
@@ -162,39 +167,51 @@ class ReturnRequestService
     /** SPV Regional menyetujui. Barang rusak: stok outlet langsung dihapusbukukan. */
     public function approve(ReturnRequest $returnRequest, User $approvedBy): ReturnRequest
     {
-        if ($returnRequest->status !== 'diajukan') {
-            throw new RuntimeException('Retur ini sudah diproses sebelumnya.');
-        }
+        $locked = DB::transaction(function () use ($returnRequest, $approvedBy): ReturnRequest {
+            $locked = ReturnRequest::whereKey($returnRequest->id)->with('items')->lockForUpdate()->firstOrFail();
 
-        DB::transaction(function () use ($returnRequest, $approvedBy) {
-            $returnRequest->update(['status' => 'disetujui_spv', 'approved_by' => $approvedBy->id]);
-
-            if ($returnRequest->type === 'barang_rusak') {
-                $this->takeOutOfOutletStock($returnRequest, 'keluar_retur_rusak');
+            if ($locked->status !== 'diajukan') {
+                throw new RuntimeException('Retur ini sudah diproses sebelumnya.');
             }
+
+            $locked->update(['status' => 'disetujui_spv', 'approved_by' => $approvedBy->id]);
+
+            if ($locked->type === 'barang_rusak') {
+                $this->takeOutOfOutletStock($locked, 'keluar_retur_rusak');
+            }
+
+            return $locked->fresh();
         });
 
-        ActivityLogger::log('return.approved', "Menyetujui retur #{$returnRequest->id}", $returnRequest, [], $approvedBy);
+        ActivityLogger::log('return.approved', "Menyetujui retur #{$locked->id}", $locked, [], $approvedBy);
 
-        return $returnRequest;
+        return $locked;
     }
 
     /** Tolak retur — alasan WAJIB (tersimpan di `decision_note`). */
     public function reject(ReturnRequest $returnRequest, User $approvedBy, ?string $note = null): ReturnRequest
     {
-        if ($returnRequest->status !== 'diajukan') {
-            throw new RuntimeException('Retur ini sudah diproses sebelumnya.');
-        }
-
         if ($note === null || trim($note) === '') {
             throw new RuntimeException('Alasan penolakan wajib diisi.');
         }
 
-        $returnRequest->update(['status' => 'ditolak', 'approved_by' => $approvedBy->id, 'decision_note' => trim($note)]);
+        $cleanNote = trim($note);
 
-        ActivityLogger::log('return.rejected', "Menolak retur #{$returnRequest->id}: ".trim($note), $returnRequest, ['alasan' => trim($note)], $approvedBy);
+        $locked = DB::transaction(function () use ($returnRequest, $approvedBy, $cleanNote): ReturnRequest {
+            $locked = ReturnRequest::whereKey($returnRequest->id)->lockForUpdate()->firstOrFail();
 
-        return $returnRequest;
+            if ($locked->status !== 'diajukan') {
+                throw new RuntimeException('Retur ini sudah diproses sebelumnya.');
+            }
+
+            $locked->update(['status' => 'ditolak', 'approved_by' => $approvedBy->id, 'decision_note' => $cleanNote]);
+
+            return $locked->fresh();
+        });
+
+        ActivityLogger::log('return.rejected', "Menolak retur #{$locked->id}: {$cleanNote}", $locked, ['alasan' => $cleanNote], $approvedBy);
+
+        return $locked;
     }
 
     /** PT Pengiriman mengambil barang kelebihan dari outlet — stok outlet dikurangi saat ini. */
@@ -204,18 +221,26 @@ class ReturnRequestService
             throw new RuntimeException('Hanya retur kelebihan_stok yang melalui tahap pengambilan PT Pengiriman.');
         }
 
-        if ($returnRequest->status !== 'disetujui_spv') {
-            throw new RuntimeException('Retur ini belum disetujui SPV.');
-        }
+        $locked = DB::transaction(function () use ($returnRequest): ReturnRequest {
+            $locked = ReturnRequest::whereKey($returnRequest->id)->with('items')->lockForUpdate()->firstOrFail();
 
-        DB::transaction(function () use ($returnRequest) {
-            $returnRequest->update(['status' => 'diambil_pengiriman']);
-            $this->takeOutOfOutletStock($returnRequest, 'keluar_retur_kelebihan');
+            if ($locked->type !== 'kelebihan_stok') {
+                throw new RuntimeException('Hanya retur kelebihan_stok yang melalui tahap pengambilan PT Pengiriman.');
+            }
+
+            if ($locked->status !== 'disetujui_spv') {
+                throw new RuntimeException('Retur ini belum disetujui SPV.');
+            }
+
+            $locked->update(['status' => 'diambil_pengiriman']);
+            $this->takeOutOfOutletStock($locked, 'keluar_retur_kelebihan');
+
+            return $locked->fresh();
         });
 
-        ActivityLogger::log('return.picked_up', "Retur #{$returnRequest->id} diambil PT Pengiriman", $returnRequest);
+        ActivityLogger::log('return.picked_up', "Retur #{$locked->id} diambil PT Pengiriman", $locked);
 
-        return $returnRequest;
+        return $locked;
     }
 
     /**
@@ -229,10 +254,6 @@ class ReturnRequestService
             throw new RuntimeException('Keputusan ini hanya untuk retur barang rusak.');
         }
 
-        if ($returnRequest->status !== 'disetujui_spv') {
-            throw new RuntimeException('Retur ini belum disetujui SPV Regional atau sudah diputuskan.');
-        }
-
         if (! in_array($disposition, ['ganti_baru', 'kredit', 'tolak_klaim'], true)) {
             throw new RuntimeException('Keputusan tidak valid.');
         }
@@ -243,32 +264,41 @@ class ReturnRequestService
             throw new RuntimeException('Alasan penolakan klaim wajib diisi.');
         }
 
-        $returnRequest->loadMissing('items.ingredient');
-        $total = 0.0;
-        $qtyById = [];
+        $locked = DB::transaction(function () use ($returnRequest, $by, $disposition, $accepted, $note): ReturnRequest {
+            $locked = ReturnRequest::whereKey($returnRequest->id)->with('items.ingredient')->lockForUpdate()->firstOrFail();
 
-        foreach ($returnRequest->items as $item) {
-            $qty = $disposition === 'tolak_klaim' ? 0.0 : (float) ($accepted[$item->id] ?? $item->qty);
-
-            if ($qty < 0 || $qty > (float) $item->qty + 1e-9) {
-                throw new RuntimeException("Jumlah diakui {$item->ingredient->name} harus antara 0 dan ".$this->fmt($item->qty).'.');
+            if ($locked->type !== 'barang_rusak') {
+                throw new RuntimeException('Keputusan ini hanya untuk retur barang rusak.');
             }
 
-            $qtyById[$item->id] = $qty;
-            $total += $qty;
-        }
+            if ($locked->status !== 'disetujui_spv') {
+                throw new RuntimeException('Retur ini belum disetujui SPV Regional atau sudah diputuskan.');
+            }
 
-        if ($disposition !== 'tolak_klaim' && $total <= 0) {
-            throw new RuntimeException('Minimal satu bahan harus diakui. Pilih "Tolak klaim" bila semuanya ditolak.');
-        }
+            $total = 0.0;
+            $qtyById = [];
 
-        DB::transaction(function () use ($returnRequest, $by, $disposition, $qtyById, $note) {
+            foreach ($locked->items as $item) {
+                $qty = $disposition === 'tolak_klaim' ? 0.0 : (float) ($accepted[$item->id] ?? $item->qty);
+
+                if ($qty < 0 || $qty > (float) $item->qty + 1e-9) {
+                    throw new RuntimeException("Jumlah diakui {$item->ingredient->name} harus antara 0 dan ".$this->fmt($item->qty).'.');
+                }
+
+                $qtyById[$item->id] = $qty;
+                $total += $qty;
+            }
+
+            if ($disposition !== 'tolak_klaim' && $total <= 0) {
+                throw new RuntimeException('Minimal satu bahan harus diakui. Pilih "Tolak klaim" bila semuanya ditolak.');
+            }
+
             // Harga kredit dikunci: harga di invoice terkait bila ada, jika tidak harga serah saat ini.
-            $invoicePrices = $returnRequest->delivery_invoice_id
-                ? \App\Models\DeliveryInvoiceItem::where('delivery_invoice_id', $returnRequest->delivery_invoice_id)->pluck('unit_price', 'ingredient_id')
+            $invoicePrices = $locked->delivery_invoice_id
+                ? DeliveryInvoiceItem::where('delivery_invoice_id', $locked->delivery_invoice_id)->pluck('unit_price', 'ingredient_id')
                 : collect();
 
-            foreach ($returnRequest->items as $item) {
+            foreach ($locked->items as $item) {
                 $item->update([
                     'qty_diterima' => $qtyById[$item->id],
                     'unit_price' => $disposition === 'kredit'
@@ -281,7 +311,7 @@ class ReturnRequestService
 
             if ($disposition === 'ganti_baru') {
                 $replacement = PurchaseOrder::create([
-                    'outlet_id' => $returnRequest->outlet_id,
+                    'outlet_id' => $locked->outlet_id,
                     'po_no' => PurchaseOrder::generatePoNo(),
                     'status' => 'disetujui_spv',   // keputusan SPV Produksi = persetujuan; tanpa approval Regional ulang
                     'source' => 'retur',
@@ -289,7 +319,7 @@ class ReturnRequestService
                     'approved_at' => now(),
                 ]);
 
-                foreach ($returnRequest->items as $item) {
+                foreach ($locked->items as $item) {
                     if ($qtyById[$item->id] > 0) {
                         $replacement->items()->create([
                             'ingredient_id' => $item->ingredient_id,
@@ -301,7 +331,7 @@ class ReturnRequestService
                 }
             }
 
-            $returnRequest->update([
+            $locked->update([
                 'status' => $disposition === 'tolak_klaim' ? 'ditolak' : 'selesai',
                 'disposition' => $disposition,
                 'disposition_by' => $by->id,
@@ -309,13 +339,15 @@ class ReturnRequestService
                 'disposition_note' => $note !== '' ? $note : null,
                 'replacement_po_id' => $replacement?->id,
             ]);
+
+            return $locked->fresh('replacementPo');
         });
 
-        ActivityLogger::log('return.decided', "Retur barang rusak #{$returnRequest->id}: ".self::DISPOSITIONS[$disposition].($note !== '' ? " ({$note})" : ''), $returnRequest, [
-            'keputusan' => $disposition, 'po_pengganti' => $returnRequest->fresh()->replacementPo?->po_no,
+        ActivityLogger::log('return.decided', "Retur barang rusak #{$locked->id}: ".self::DISPOSITIONS[$disposition].($note !== '' ? " ({$note})" : ''), $locked, [
+            'keputusan' => $disposition, 'po_pengganti' => $locked->replacementPo?->po_no,
         ], $by);
 
-        return $returnRequest->fresh();
+        return $locked;
     }
 
     /**
@@ -330,52 +362,59 @@ class ReturnRequestService
             throw new RuntimeException('Pemeriksaan ini hanya untuk retur kelebihan stok.');
         }
 
-        if ($returnRequest->status !== 'diambil_pengiriman') {
-            throw new RuntimeException('Retur ini belum diambil PT Pengiriman atau sudah diperiksa.');
-        }
-
         $produksi = Company::where('type', 'produksi')->first();
 
         if (! $produksi) {
             throw new RuntimeException('PT Produksi belum terdaftar di sistem.');
         }
 
-        $returnRequest->loadMissing('items.ingredient');
         $plan = [];
 
-        foreach ($returnRequest->items as $item) {
-            $layak = (float) ($inspection[$item->id]['qty_layak'] ?? 0);
+        $locked = DB::transaction(function () use ($returnRequest, $by, $inspection, $note, $produksi, &$plan): ReturnRequest {
+            $locked = ReturnRequest::whereKey($returnRequest->id)->with('items.ingredient', 'outlet')->lockForUpdate()->firstOrFail();
 
-            if ($layak < 0 || $layak > (float) $item->qty + 1e-9) {
-                throw new RuntimeException("Jumlah layak {$item->ingredient->name} harus antara 0 dan ".$this->fmt($item->qty).'.');
+            if ($locked->type !== 'kelebihan_stok') {
+                throw new RuntimeException('Pemeriksaan ini hanya untuk retur kelebihan stok.');
             }
 
-            $expiry = null;
-
-            if ($layak > 0 && $item->ingredient->track_expiry) {
-                $given = $inspection[$item->id]['expiry_date'] ?? null;
-
-                if (! $given) {
-                    throw new RuntimeException("Tanggal kedaluwarsa {$item->ingredient->name} wajib diisi.");
-                }
-
-                $expiry = Carbon::parse($given)->startOfDay();
-
-                if ($expiry->lt(now()->startOfDay())) {
-                    throw new RuntimeException("{$item->ingredient->name} sudah kedaluwarsa, tidak boleh masuk kembali ke gudang.");
-                }
+            if ($locked->status !== 'diambil_pengiriman') {
+                throw new RuntimeException('Retur ini belum diambil PT Pengiriman atau sudah diperiksa.');
             }
 
-            $plan[$item->id] = [$layak, $expiry];
-        }
+            $plan = [];
 
-        DB::transaction(function () use ($returnRequest, $by, $note, $produksi, $plan) {
-            foreach ($returnRequest->items as $item) {
+            foreach ($locked->items as $item) {
+                $layak = (float) ($inspection[$item->id]['qty_layak'] ?? 0);
+
+                if ($layak < 0 || $layak > (float) $item->qty + 1e-9) {
+                    throw new RuntimeException("Jumlah layak {$item->ingredient->name} harus antara 0 dan ".$this->fmt($item->qty).'.');
+                }
+
+                $expiry = null;
+
+                if ($layak > 0 && $item->ingredient->track_expiry) {
+                    $given = $inspection[$item->id]['expiry_date'] ?? null;
+
+                    if (! $given) {
+                        throw new RuntimeException("Tanggal kedaluwarsa {$item->ingredient->name} wajib diisi.");
+                    }
+
+                    $expiry = Carbon::parse($given)->startOfDay();
+
+                    if ($expiry->lt(now()->startOfDay())) {
+                        throw new RuntimeException("{$item->ingredient->name} sudah kedaluwarsa, tidak boleh masuk kembali ke gudang.");
+                    }
+                }
+
+                $plan[$item->id] = [$layak, $expiry];
+            }
+
+            foreach ($locked->items as $item) {
                 [$layak, $expiry] = $plan[$item->id];
                 $item->update(['qty_diterima' => $layak, 'expiry_date' => $expiry?->toDateString()]);
 
                 if ($layak > 0) {
-                    app(WarehouseLotService::class)->receive($produksi->id, $item->ingredient_id, $layak, 'RETUR-'.$returnRequest->id, 'retur', $expiry, null);
+                    app(WarehouseLotService::class)->receive($produksi->id, $item->ingredient_id, $layak, 'RETUR-'.$locked->id, 'retur', $expiry, null);
 
                     WarehouseStockMovement::create([
                         'company_id' => $produksi->id,
@@ -383,30 +422,32 @@ class ReturnRequestService
                         'type' => 'retur_masuk',
                         'qty' => $layak,
                         'ref_type' => 'return_requests',
-                        'ref_id' => $returnRequest->id,
-                        'note' => 'Retur kelebihan stok '.$returnRequest->outlet->name,
+                        'ref_id' => $locked->id,
+                        'note' => 'Retur kelebihan stok '.$locked->outlet->name,
                         'created_by' => $by->id,
                         'created_at' => now(),
                     ]);
                 }
             }
 
-            $returnRequest->update([
+            $locked->update([
                 'status' => 'selesai',
                 'disposition' => 'diterima_kembali',
                 'disposition_by' => $by->id,
                 'disposition_at' => now(),
                 'disposition_note' => $note ?: null,
             ]);
+
+            return $locked->fresh('items');
         });
 
         $layakTotal = collect($plan)->sum(fn ($p) => $p[0]);
-        $totalQty = (float) $returnRequest->items->sum('qty');
-        ActivityLogger::log('return.inspected', "Memeriksa retur kelebihan stok #{$returnRequest->id}: layak ".$this->fmt($layakTotal).' dari '.$this->fmt($totalQty), $returnRequest, [
+        $totalQty = (float) $locked->items->sum('qty');
+        ActivityLogger::log('return.inspected', "Memeriksa retur kelebihan stok #{$locked->id}: layak ".$this->fmt($layakTotal).' dari '.$this->fmt($totalQty), $locked, [
             'layak' => $layakTotal, 'tidak_layak' => $totalQty - $layakTotal,
         ], $by);
 
-        return $returnRequest->fresh();
+        return $locked;
     }
 
     /** Kurangi stok outlet sebesar qty retur (dibatasi stok yang ada) dan catat gerakannya — sekali saja per retur. */
@@ -426,7 +467,7 @@ class ReturnRequestService
                 continue;
             }
 
-            app(\App\Services\Pos\OutletLotService::class)->decrease($returnRequest->outlet_id, $item->ingredient_id, $take, $item->reason === 'kedaluwarsa');
+            app(OutletLotService::class)->decrease($returnRequest->outlet_id, $item->ingredient_id, $take, $item->reason === 'kedaluwarsa');
 
             StockMovement::create([
                 'outlet_id' => $returnRequest->outlet_id,

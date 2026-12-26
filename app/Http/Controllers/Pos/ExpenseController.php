@@ -4,9 +4,12 @@ namespace App\Http\Controllers\Pos;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
+use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Shift;
 use App\Services\DocumentService;
+use App\Services\IdempotencyConflictException;
+use App\Services\IdempotencyService;
 use App\Services\Kas\ExpenseService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,9 +26,10 @@ class ExpenseController extends Controller
 {
     use ResolvesCurrentOutlet;
 
-    public function store(Request $request, ExpenseService $service, DocumentService $documents)
+    public function store(Request $request, ExpenseService $service, DocumentService $documents, IdempotencyService $idempotency)
     {
         $data = $request->validate([
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
             'category' => ['required', 'string', 'max:30', Rule::notIn(ExpenseCategory::RESERVED_KEYS), Rule::exists('expense_categories', 'key')->where('is_active', true)],
             'nominal' => ['required', 'numeric', 'min:1'],
             'note' => ['nullable', 'string', 'max:255'],
@@ -42,6 +46,27 @@ class ExpenseController extends Controller
             'needs.*.qty.min' => 'Jumlah tiap kebutuhan harus lebih dari 0.',
         ]);
 
+        $outlet = $this->currentOutlet();
+        $idempotencyKey = $idempotency->extractKey($request);
+        $scope = "pos.expenses.store:outlet:{$outlet->id}";
+        $payload = [
+            'category' => $data['category'],
+            'nominal' => (float) $data['nominal'],
+            'note' => $data['note'] ?? null,
+            'needs' => collect($data['needs'] ?? [])->map(fn (array $row): array => [
+                'outlet_need_id' => (int) $row['outlet_need_id'],
+                'qty' => (float) $row['qty'],
+            ])->values()->all(),
+        ];
+
+        try {
+            if ($completed = $idempotency->findCompleted($scope, $idempotencyKey, $payload)) {
+                return back()->with('success', $completed['response']['message'] ?? 'Pengeluaran tercatat.');
+            }
+        } catch (IdempotencyConflictException $e) {
+            return back()->withErrors(['nominal' => $e->getMessage()]);
+        }
+
         $shift = $this->openShift();
 
         if (! $shift) {
@@ -57,20 +82,34 @@ class ExpenseController extends Controller
         );
 
         try {
-            $expense = $service->record($this->currentOutlet(), Auth::user(), $shift, $data['category'], (float) $data['nominal'], $data['note'] ?? null, $document->path, $data['needs'] ?? []);
-            $documents->attachTo([$document], $expense);
-        } catch (RuntimeException $e) {
+            $outcome = $idempotency->run($scope, $idempotencyKey, $payload, function () use ($service, $documents, $outlet, $shift, $data, $document) {
+                $expense = $service->record($outlet, Auth::user(), $shift, $data['category'], (float) $data['nominal'], $data['note'] ?? null, $document->path, $data['needs'] ?? []);
+                $documents->attachTo([$document], $expense);
+
+                return [
+                    'result' => $expense,
+                    'resource_type' => Expense::class,
+                    'resource_id' => $expense->id,
+                    'response' => ['message' => 'Pengeluaran tercatat.'],
+                ];
+            });
+        } catch (IdempotencyConflictException|RuntimeException $e) {
             $documents->delete($document);
 
             return back()->withErrors(['nominal' => $e->getMessage()]);
         }
 
-        return back()->with('success', 'Pengeluaran tercatat.');
+        if ($outcome['replayed']) {
+            $documents->delete($document);
+        }
+
+        return back()->with('success', $outcome['response']['message'] ?? 'Pengeluaran tercatat.');
     }
 
-    public function storePurchase(Request $request, ExpenseService $service, DocumentService $documents)
+    public function storePurchase(Request $request, ExpenseService $service, DocumentService $documents, IdempotencyService $idempotency)
     {
         $data = $request->validate([
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.ingredient_id' => ['required', 'integer', 'exists:ingredients,id'],
             'items.*.qty' => ['required', 'numeric', 'min:0.01'],
@@ -85,6 +124,27 @@ class ExpenseController extends Controller
             'photo_nota.required' => 'Foto nota wajib dilampirkan.',
             'photo_goods.required' => 'Foto barang yang dibeli wajib dilampirkan.',
         ]);
+
+        $outlet = $this->currentOutlet();
+        $idempotencyKey = $idempotency->extractKey($request);
+        $scope = "pos.purchases.store:outlet:{$outlet->id}";
+        $payload = [
+            'items' => collect($data['items'])->map(fn (array $row): array => [
+                'ingredient_id' => (int) $row['ingredient_id'],
+                'qty' => (float) $row['qty'],
+                'expiry_date' => $row['expiry_date'] ?? null,
+            ])->values()->all(),
+            'nominal' => (float) $data['nominal'],
+            'note' => $data['note'] ?? null,
+        ];
+
+        try {
+            if ($completed = $idempotency->findCompleted($scope, $idempotencyKey, $payload)) {
+                return back()->with('success', $completed['response']['message'] ?? 'Belanja bahan tercatat dan stok bertambah.');
+            }
+        } catch (IdempotencyConflictException $e) {
+            return back()->withErrors(['purchase' => $e->getMessage()]);
+        }
 
         $shift = $this->openShift();
 
@@ -102,15 +162,28 @@ class ExpenseController extends Controller
         [$notaDoc, $goodsDoc] = [$uploaded[0], $uploaded[1]];
 
         try {
-            $expense = $service->recordPurchase($this->currentOutlet(), Auth::user(), $shift, (float) $data['nominal'], $data['items'], $data['note'] ?? null, $notaDoc->path, $goodsDoc->path);
-            $documents->attachTo($uploaded, $expense);
-        } catch (RuntimeException $e) {
+            $outcome = $idempotency->run($scope, $idempotencyKey, $payload, function () use ($service, $documents, $uploaded, $outlet, $shift, $data, $notaDoc, $goodsDoc) {
+                $expense = $service->recordPurchase($outlet, Auth::user(), $shift, (float) $data['nominal'], $data['items'], $data['note'] ?? null, $notaDoc->path, $goodsDoc->path);
+                $documents->attachTo($uploaded, $expense);
+
+                return [
+                    'result' => $expense,
+                    'resource_type' => Expense::class,
+                    'resource_id' => $expense->id,
+                    'response' => ['message' => 'Belanja bahan tercatat dan stok bertambah.'],
+                ];
+            });
+        } catch (IdempotencyConflictException|RuntimeException $e) {
             $documents->delete($uploaded);
 
             return back()->withErrors(['purchase' => $e->getMessage()]);
         }
 
-        return back()->with('success', 'Belanja bahan tercatat dan stok bertambah.');
+        if ($outcome['replayed']) {
+            $documents->delete($uploaded);
+        }
+
+        return back()->with('success', $outcome['response']['message'] ?? 'Belanja bahan tercatat dan stok bertambah.');
     }
 
     private function openShift(): ?Shift

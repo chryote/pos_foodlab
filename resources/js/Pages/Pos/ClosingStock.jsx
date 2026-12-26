@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { router, usePage } from '@inertiajs/react';
 import { ArrowLeftIcon, SearchIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -12,6 +12,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { GroupHeading, groupItems } from '@/lib/groups';
+import { makeIdempotencyKey } from '@/lib/idempotency';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
 function fmtQty(n) {
@@ -120,6 +121,11 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
     const [onlyEmpty, setOnlyEmpty] = useState(false);
     const [activeInputId, setActiveInputId] = useState(null);
     const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
+    const idempotencyKeyRef = useRef(makeIdempotencyKey());
+
+    useEffect(() => {
+        idempotencyKeyRef.current = makeIdempotencyKey();
+    }, [values]);
 
     const isFilled = (id) => values[id] !== undefined && values[id] !== '';
     const filledCount = ingredients.filter((i) => isFilled(i.id)).length;
@@ -148,12 +154,18 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
         router.post(
             route('pos.closing-stock.store'),
             {
+                idempotency_key: idempotencyKeyRef.current,
                 items: ingredients.map((i) => ({
                     ingredient_id: i.id,
                     stok_real: Number(values[i.id] || 0),
                 })),
             },
-            { onFinish: () => setProcessing(false) }
+            {
+                onSuccess: () => {
+                    idempotencyKeyRef.current = makeIdempotencyKey();
+                },
+                onFinish: () => setProcessing(false),
+            }
         );
     }
 

@@ -7,6 +7,8 @@ use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\ReturnRequest;
 use App\Models\User;
 use App\Services\DocumentService;
+use App\Services\IdempotencyConflictException;
+use App\Services\IdempotencyService;
 use App\Services\Scm\ReturnRequestService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -18,9 +20,10 @@ class ReturnRequestController extends Controller
     use ResolvesCurrentOutlet;
 
     /** Pengajuan retur per bahan (qty + alasan) dengan foto bukti — foto wajib untuk barang rusak. */
-    public function store(Request $request, ReturnRequestService $service, DocumentService $documents)
+    public function store(Request $request, ReturnRequestService $service, DocumentService $documents, IdempotencyService $idempotency)
     {
         $data = $request->validate([
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
             'type' => ['required', 'in:barang_rusak,kelebihan_stok'],
             'delivery_invoice_id' => ['nullable', 'exists:delivery_invoices,id'],
             'note' => ['nullable', 'string', 'max:500'],
@@ -37,6 +40,28 @@ class ReturnRequestController extends Controller
             'photos.*.image' => 'Foto bukti harus berupa gambar.',
         ]);
 
+        $outlet = $this->currentOutlet();
+        $idempotencyKey = $idempotency->extractKey($request);
+        $scope = "pos.return-requests.store:outlet:{$outlet->id}";
+        $payload = [
+            'type' => $data['type'],
+            'delivery_invoice_id' => isset($data['delivery_invoice_id']) ? (int) $data['delivery_invoice_id'] : null,
+            'note' => $data['note'] ?? null,
+            'items' => collect($data['items'])->map(fn (array $row): array => [
+                'ingredient_id' => (int) $row['ingredient_id'],
+                'qty' => (float) $row['qty'],
+                'reason' => $row['reason'] ?? null,
+            ])->values()->all(),
+        ];
+
+        try {
+            if ($completed = $idempotency->findCompleted($scope, $idempotencyKey, $payload)) {
+                return back()->with('success', $completed['response']['message'] ?? 'Pengajuan retur terkirim ke SPV.');
+            }
+        } catch (IdempotencyConflictException $e) {
+            return back()->withErrors(['retur' => $e->getMessage()]);
+        }
+
         $uploaded = $documents->uploadMany(
             $request->file('photos', []),
             directory: 'returns',
@@ -47,23 +72,36 @@ class ReturnRequestController extends Controller
         $paths = $uploaded->pluck('path')->all();
 
         try {
-            $returnRequest = $service->submit(
-                $this->currentOutlet(),
-                Auth::user(),
-                $data['type'],
-                $data['delivery_invoice_id'] ?? null,
-                $data['note'] ?? null,
-                $data['items'],
-                $paths
-            );
-            $documents->attachTo($uploaded, $returnRequest);
-        } catch (RuntimeException $e) {
+            $outcome = $idempotency->run($scope, $idempotencyKey, $payload, function () use ($service, $documents, $uploaded, $outlet, $data, $paths) {
+                $returnRequest = $service->submit(
+                    $outlet,
+                    Auth::user(),
+                    $data['type'],
+                    $data['delivery_invoice_id'] ?? null,
+                    $data['note'] ?? null,
+                    $data['items'],
+                    $paths
+                );
+                $documents->attachTo($uploaded, $returnRequest);
+
+                return [
+                    'result' => $returnRequest,
+                    'resource_type' => ReturnRequest::class,
+                    'resource_id' => $returnRequest->id,
+                    'response' => ['message' => 'Pengajuan retur terkirim ke SPV.'],
+                ];
+            });
+        } catch (IdempotencyConflictException|RuntimeException $e) {
             $documents->delete($uploaded);   // pengajuan ditolak: jangan sisakan foto yatim
 
             return back()->withErrors(['retur' => $e->getMessage()]);
         }
 
-        return back()->with('success', 'Pengajuan retur terkirim ke SPV.');
+        if ($outcome['replayed']) {
+            $documents->delete($uploaded);
+        }
+
+        return back()->with('success', $outcome['response']['message'] ?? 'Pengajuan retur terkirim ke SPV.');
     }
 
     /**

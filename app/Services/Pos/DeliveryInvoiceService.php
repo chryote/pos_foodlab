@@ -177,6 +177,11 @@ class DeliveryInvoiceService
 
         DB::transaction(function () use ($invoice, $admin, $responsible, $note) {
             $this->lockStatus($invoice, 'menunggu_approval', 'Invoice ini sudah diproses atau berubah status — muat ulang halaman.');
+            $invoice->load('items', 'shipment');
+
+            if ($invoice->hasShortage() && ! array_key_exists((string) $responsible, self::RESPONSIBLE)) {
+                throw new RuntimeException('Pilih penanggung selisih kurang (Packing, Pengiriman, atau Outlet).');
+            }
 
             $invoice->update([
                 'status' => 'disetujui',

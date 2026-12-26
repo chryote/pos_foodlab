@@ -44,6 +44,7 @@ import HeaderClock from '@/components/Pos/HeaderClock';
 import FaceCapture from '@/components/Pos/FaceCapture';
 import PrinterSettings from '@/components/Pos/PrinterSettings';
 import StrukPaper from '@/components/Pos/StrukPaper';
+import { makeIdempotencyKey } from '@/lib/idempotency';
 import { loadPrinterSettings, openCashDrawer, printReceipt, restoreBluetoothPrinter, restoreUsbPrinter } from '@/lib/printer';
 import ChangelogFab, {
     CHANGELOG_FAB_VISIBILITY_KEY,
@@ -984,6 +985,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     const [printerOpen, setPrinterOpen] = useState(false);
     const [attendanceOpen, setAttendanceOpen] = useState(false);
     const [flashId, setFlashId] = useState(null);   // baris keranjang yang baru bertambah (disorot sebentar, pengganti toast)
+    const checkoutKeyRef = useRef(makeIdempotencyKey());
     const serverOffsetMs = serverNow ? serverNow - Date.now() : 0;
     const serverOffsetRef = useRef(serverOffsetMs);
     serverOffsetRef.current = serverOffsetMs;
@@ -1039,6 +1041,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
     // (keranjang hanya hidup di memori halaman ini).
     useEffect(() => {
         window.__posCartCount = cart.length;
+        checkoutKeyRef.current = makeIdempotencyKey();
 
         return () => {
             window.__posCartCount = 0;
@@ -1148,6 +1151,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
         router.post(
             route('pos.orders.store'),
             {
+                idempotency_key: checkoutKeyRef.current,
                 items: cart.map((i) => ({ product_id: i.productId, qty: i.qty })),
                 payment_method: payment.method,
                 ...(payment.method === 'kupon'
@@ -1158,6 +1162,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, weather, c
             },
             {
                 onSuccess: () => {
+                    checkoutKeyRef.current = makeIdempotencyKey();
                     setCart([]);
                     setPaymentOpen(false);
                 },

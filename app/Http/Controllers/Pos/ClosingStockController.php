@@ -11,6 +11,8 @@ use App\Models\IngredientStock;
 use App\Models\Shift;
 use App\Models\StockMovement;
 use App\Services\ActivityLogger;
+use App\Services\IdempotencyConflictException;
+use App\Services\IdempotencyService;
 use App\Services\Pos\OrderCancellationService;
 use App\Services\Pos\OutletLotService;
 use App\Support\IngredientGroups;
@@ -18,8 +20,8 @@ use App\Support\OutletStockScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
+use RuntimeException;
 
 class ClosingStockController extends Controller
 {
@@ -88,9 +90,10 @@ class ClosingStockController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, IdempotencyService $idempotency)
     {
         $data = $request->validate([
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
             'items' => ['required', 'array'],
             'items.*.ingredient_id' => ['required', 'exists:ingredients,id'],
             'items.*.stok_real' => ['required', 'numeric', 'min:0'],
@@ -114,83 +117,120 @@ class ClosingStockController extends Controller
             return back()->withErrors(['items' => 'Shift belum dibuka.']);
         }
 
-        if (ClosingStock::where('shift_id', $shift->id)->exists()) {
-            return back()->withErrors(['items' => 'Closing stock untuk shift ini sudah pernah disimpan.']);
-        }
+        $idempotencyKey = $idempotency->extractKey($request);
+        $scope = "pos.closing-stock.store:outlet:{$outlet->id}:shift:{$shift->id}";
+        $payload = [
+            'shift_id' => $shift->id,
+            'items' => collect($data['items'])->map(fn (array $item): array => [
+                'ingredient_id' => (int) $item['ingredient_id'],
+                'stok_real' => (float) $item['stok_real'],
+            ])->values()->all(),
+        ];
 
-        $stockLevels = IngredientStock::where('outlet_id', $outlet->id)->pluck('current_stock', 'ingredient_id');
-        $breakdown = $this->dailyBreakdown($outlet->id, $ingredientIds, $stockLevels);
         $costs = Ingredient::pluck('cost_per_unit', 'id');
-        $hasKerugian = false;
-        $kerugianNilai = 0.0;
-        $autoApprovedCount = 0;
 
-        DB::transaction(function () use ($data, $outlet, $shift, $stockLevels, $breakdown, $costs, &$hasKerugian, &$kerugianNilai, &$autoApprovedCount) {
-            $closingStock = ClosingStock::create([
-                'outlet_id' => $outlet->id,
-                'shift_id' => $shift->id,
-                'tanggal' => today(),
-                'has_kerugian' => false,
-                'created_at' => now(),
-            ]);
+        try {
+            $outcome = $idempotency->run($scope, $idempotencyKey, $payload, function () use ($data, $outlet, $shift, $ingredientIds, $costs) {
+                $lockedShift = Shift::whereKey($shift->id)
+                    ->where('status', 'berjalan')
+                    ->lockForUpdate()
+                    ->first();
 
-            foreach ($data['items'] as $item) {
-                $ingredientId = (int) $item['ingredient_id'];
-                $stokSistem = (float) ($stockLevels[$ingredientId] ?? 0);
-                $stokReal = (float) $item['stok_real'];
-                $selisih = $stokReal - $stokSistem;
-                $row = $breakdown[$ingredientId] ?? ['stok_awal' => $stokSistem, 'penjualan' => 0.0];
-
-                if ($selisih < 0) {
-                    $hasKerugian = true;
-                    // Nilai kerugian = stok yang kurang x biaya produksi bahan (perkiraan, bukan harga jual).
-                    $kerugianNilai += abs($selisih) * (float) ($costs[$ingredientId] ?? 0);
+                if (! $lockedShift) {
+                    throw new RuntimeException('Shift belum dibuka atau sudah ditutup.');
                 }
 
-                ClosingStockItem::create([
-                    'closing_stock_id' => $closingStock->id,
-                    'ingredient_id' => $ingredientId,
-                    'stok_awal' => $row['stok_awal'],
-                    'penjualan' => $row['penjualan'],
-                    'stok_sistem' => $stokSistem,
-                    'stok_real' => $stokReal,
-                    'selisih' => $selisih,
+                if (ClosingStock::where('shift_id', $lockedShift->id)->lockForUpdate()->exists()) {
+                    throw new RuntimeException('Closing stock untuk shift ini sudah pernah disimpan.');
+                }
+
+                // Baca stok sistem setelah mengunci seluruh baris stok outlet agar tidak ada penjualan paralel di tengah closing.
+                $stockLevels = IngredientStock::where('outlet_id', $outlet->id)
+                    ->lockForUpdate()
+                    ->pluck('current_stock', 'ingredient_id');
+                $breakdown = $this->dailyBreakdown($outlet->id, $ingredientIds, $stockLevels);
+                $hasKerugian = false;
+                $kerugianNilai = 0.0;
+
+                $closingStock = ClosingStock::create([
+                    'outlet_id' => $outlet->id,
+                    'shift_id' => $lockedShift->id,
+                    'tanggal' => today(),
+                    'has_kerugian' => false,
+                    'created_at' => now(),
                 ]);
 
-                if ($selisih != 0) {
-                    // Total stok + lot (item berkedaluwarsa) disamakan dengan hitungan fisik.
-                    app(OutletLotService::class)->setStock($outlet->id, $ingredientId, $stokReal);
+                foreach ($data['items'] as $item) {
+                    $ingredientId = (int) $item['ingredient_id'];
+                    $stokSistem = (float) ($stockLevels[$ingredientId] ?? 0);
+                    $stokReal = (float) $item['stok_real'];
+                    $selisih = $stokReal - $stokSistem;
+                    $row = $breakdown[$ingredientId] ?? ['stok_awal' => $stokSistem, 'penjualan' => 0.0];
 
-                    StockMovement::create([
-                        'outlet_id' => $outlet->id,
+                    if ($selisih < 0) {
+                        $hasKerugian = true;
+                        // Nilai kerugian = stok yang kurang x biaya produksi bahan (perkiraan, bukan harga jual).
+                        $kerugianNilai += abs($selisih) * (float) ($costs[$ingredientId] ?? 0);
+                    }
+
+                    ClosingStockItem::create([
+                        'closing_stock_id' => $closingStock->id,
                         'ingredient_id' => $ingredientId,
-                        'type' => 'penyesuaian_closing',
-                        'qty' => $selisih,
-                        'ref_type' => 'closing_stocks',
-                        'ref_id' => $closingStock->id,
-                        'created_at' => now(),
+                        'stok_awal' => $row['stok_awal'],
+                        'penjualan' => $row['penjualan'],
+                        'stok_sistem' => $stokSistem,
+                        'stok_real' => $stokReal,
+                        'selisih' => $selisih,
                     ]);
+
+                    if ($selisih != 0) {
+                        // Total stok + lot (item berkedaluwarsa) disamakan dengan hitungan fisik.
+                        app(OutletLotService::class)->setStock($outlet->id, $ingredientId, $stokReal);
+
+                        StockMovement::create([
+                            'outlet_id' => $outlet->id,
+                            'ingredient_id' => $ingredientId,
+                            'type' => 'penyesuaian_closing',
+                            'qty' => $selisih,
+                            'ref_type' => 'closing_stocks',
+                            'ref_id' => $closingStock->id,
+                            'created_at' => now(),
+                        ]);
+                    }
                 }
-            }
 
-            $closingStock->update(['has_kerugian' => $hasKerugian, 'kerugian_nilai' => $kerugianNilai]);
+                $closingStock->update(['has_kerugian' => $hasKerugian, 'kerugian_nilai' => $kerugianNilai]);
 
-            $autoApprovedCount = app(OrderCancellationService::class)->autoApprovePendingForShift($shift, Auth::user());
-        });
+                $autoApprovedCount = app(OrderCancellationService::class)->autoApprovePendingForShift($lockedShift, Auth::user());
 
-        if ($hasKerugian) {
+                $message = $hasKerugian
+                    ? 'Closing stock tersimpan. Stok yang kurang (perkiraan Rp'.number_format($kerugianNilai, 0, ',', '.').') tampil sebagai peringatan di Pusat dan SPV Regional.'
+                    : 'Closing stock tersimpan.';
+
+                if ($autoApprovedCount > 0) {
+                    $message .= " {$autoApprovedCount} pengajuan pembatalan pesanan disetujui otomatis.";
+                }
+
+                return [
+                    'result' => [
+                        'hasKerugian' => $hasKerugian,
+                        'kerugianNilai' => $kerugianNilai,
+                    ],
+                    'resource_type' => ClosingStock::class,
+                    'resource_id' => $closingStock->id,
+                    'response' => ['message' => $message],
+                ];
+            });
+        } catch (IdempotencyConflictException|RuntimeException $e) {
+            return back()->withErrors(['items' => $e->getMessage()]);
+        }
+
+        if (! $outcome['replayed'] && ($outcome['result']['hasKerugian'] ?? false)) {
+            $kerugianNilai = (float) $outcome['result']['kerugianNilai'];
             ActivityLogger::log('closing.kerugian', "Closing stock {$outlet->name}: stok kurang senilai Rp".number_format($kerugianNilai, 0, ',', '.'), null, ['nilai' => $kerugianNilai]);
         }
 
-        $message = $hasKerugian
-            ? 'Closing stock tersimpan. Stok yang kurang (perkiraan Rp'.number_format($kerugianNilai, 0, ',', '.').') tampil sebagai peringatan di Pusat dan SPV Regional.'
-            : 'Closing stock tersimpan.';
-
-        if ($autoApprovedCount > 0) {
-            $message .= " {$autoApprovedCount} pengajuan pembatalan pesanan disetujui otomatis.";
-        }
-
-        return back()->with('success', $message);
+        return back()->with('success', $outcome['response']['message']);
     }
 
     /**

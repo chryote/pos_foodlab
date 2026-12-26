@@ -7,6 +7,8 @@ use App\Http\Controllers\Pos\Concerns\ResolvesCurrentOutlet;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\StockMovement;
+use App\Services\IdempotencyConflictException;
+use App\Services\IdempotencyService;
 use App\Services\Pos\OutletLotService;
 use App\Support\IngredientGroups;
 use Illuminate\Http\RedirectResponse;
@@ -71,9 +73,10 @@ class IncomingStockController extends Controller
     /**
      * Simpan stok masuk dari POS dan langsung tambah saldo stok outlet.
      */
-    public function store(Request $request, OutletLotService $lots): RedirectResponse
+    public function store(Request $request, OutletLotService $lots, IdempotencyService $idempotency): RedirectResponse
     {
         $data = $request->validate([
+            'idempotency_key' => ['nullable', 'string', 'max:100'],
             'note' => ['nullable', 'string', 'max:255'],
             'items' => ['required', 'array', 'min:1', 'max:60'],
             'items.*.ingredient_id' => ['required', 'integer', 'exists:ingredients,id'],
@@ -86,17 +89,41 @@ class IncomingStockController extends Controller
             'items.*.expiry_date.date' => 'Tanggal kedaluwarsa tidak valid.',
         ]);
 
+        $outlet = $this->currentOutlet();
+        $idempotencyKey = $idempotency->extractKey($request);
+        $scope = "pos.stok-masuk.store:outlet:{$outlet->id}";
+        $payload = [
+            'note' => $data['note'] ?? null,
+            'items' => collect($data['items'])->map(fn (array $row): array => [
+                'ingredient_id' => (int) $row['ingredient_id'],
+                'qty' => (float) $row['qty'],
+                'expiry_date' => $row['expiry_date'] ?? null,
+                'lot_no' => $row['lot_no'] ?? null,
+            ])->values()->all(),
+        ];
+
         try {
-            $movements = $lots->recordIncoming(
-                $this->currentOutlet(),
-                $data['items'],
-                $data['note'] ?? null,
-                Auth::user(),
-            );
-        } catch (RuntimeException $e) {
+            $outcome = $idempotency->run($scope, $idempotencyKey, $payload, function () use ($lots, $outlet, $data) {
+                $movements = $lots->recordIncoming(
+                    $outlet,
+                    $data['items'],
+                    $data['note'] ?? null,
+                    Auth::user(),
+                );
+
+                return [
+                    'result' => $movements,
+                    'resource_type' => StockMovement::class,
+                    'resource_id' => $movements[0]->id ?? null,
+                    'response' => [
+                        'message' => count($movements).' bahan stok masuk berhasil ditambahkan.',
+                    ],
+                ];
+            });
+        } catch (IdempotencyConflictException|RuntimeException $e) {
             return back()->withErrors(['items' => $e->getMessage()]);
         }
 
-        return back()->with('success', count($movements).' bahan stok masuk berhasil ditambahkan.');
+        return back()->with('success', $outcome['response']['message']);
     }
 }

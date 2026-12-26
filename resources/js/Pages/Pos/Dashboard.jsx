@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { router, useForm, usePage } from '@inertiajs/react';
 import { ArrowLeftIcon, BanknoteIcon, CameraIcon, ClockIcon, ReceiptIcon, TrendingUpIcon, PaperclipIcon, PlusIcon, SearchIcon, ShoppingBasketIcon, TriangleAlertIcon, WrenchIcon, XIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { GroupHeading, groupItems } from '@/lib/groups';
+import { makeIdempotencyKey } from '@/lib/idempotency';
 import ChangelogFab from '@/components/Pos/ChangelogFab';
 
 function fmt(n) {
@@ -79,6 +80,11 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
     const [goodsFile, setGoodsFile] = useState(null);
     const [fileKey, setFileKey] = useState(0);
     const [processing, setProcessing] = useState(false);
+    const idempotencyKeyRef = useRef(makeIdempotencyKey());
+
+    useEffect(() => {
+        idempotencyKeyRef.current = makeIdempotencyKey();
+    }, [rows, nominal, note]);
 
     const byId = useMemo(() => Object.fromEntries(purchasable.map((i) => [String(i.id), i])), [purchasable]);
     const used = rows.map((r) => r.ingredient_id).filter(Boolean);
@@ -100,6 +106,7 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
         router.post(
             route('pos.dashboard.purchases.store'),
             {
+                idempotency_key: idempotencyKeyRef.current,
                 items: rows.map((r) => ({ ingredient_id: r.ingredient_id, qty: r.qty, expiry_date: byId[r.ingredient_id]?.trackExpiry ? r.expiry_date : null })),
                 nominal,
                 note,
@@ -110,6 +117,7 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
                 forceFormData: true,
                 preserveScroll: true,
                 onSuccess: () => {
+                    idempotencyKeyRef.current = makeIdempotencyKey();
                     setRows([emptyRow()]);
                     setNominal('');
                     setNote('');
@@ -212,15 +220,30 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
 }
 
 function OtherExpenseForm({ expenseRules, hasOpenShift, errors }) {
-    const { data, setData, post, processing, reset } = useForm({ category: '', nominal: '', note: '', photo: null });
+    const { data, setData, post, processing, reset, transform } = useForm({
+        category: '',
+        nominal: '',
+        note: '',
+        photo: null,
+    });
     const [fileKey, setFileKey] = useState(0);
+    const idempotencyKeyRef = useRef(makeIdempotencyKey());
+
+    useEffect(() => {
+        idempotencyKeyRef.current = makeIdempotencyKey();
+    }, [data.category, data.nominal, data.note]);
 
     function submit(e) {
         e.preventDefault();
+        transform((formData) => ({
+            ...formData,
+            idempotency_key: idempotencyKeyRef.current,
+        }));
         post(route('pos.dashboard.expenses.store'), {
             forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
+                idempotencyKeyRef.current = makeIdempotencyKey();
                 reset();
                 setFileKey((k) => k + 1);
             },
@@ -270,6 +293,11 @@ function OutletNeedForm({ outletNeeds, expenseRules, hasOpenShift, errors }) {
     const [photoFile, setPhotoFile] = useState(null);
     const [fileKey, setFileKey] = useState(0);
     const [processing, setProcessing] = useState(false);
+    const idempotencyKeyRef = useRef(makeIdempotencyKey());
+
+    useEffect(() => {
+        idempotencyKeyRef.current = makeIdempotencyKey();
+    }, [rows, category, nominal, note]);
 
     const byId = useMemo(() => Object.fromEntries(outletNeeds.map((n) => [String(n.id), n])), [outletNeeds]);
     const used = rows.map((r) => r.outlet_need_id).filter(Boolean);
@@ -294,6 +322,7 @@ function OutletNeedForm({ outletNeeds, expenseRules, hasOpenShift, errors }) {
         router.post(
             route('pos.dashboard.expenses.store'),
             {
+                idempotency_key: idempotencyKeyRef.current,
                 category,
                 needs: rows.map((r) => ({ outlet_need_id: r.outlet_need_id, qty: r.qty })),
                 nominal,
@@ -304,6 +333,7 @@ function OutletNeedForm({ outletNeeds, expenseRules, hasOpenShift, errors }) {
                 forceFormData: true,
                 preserveScroll: true,
                 onSuccess: () => {
+                    idempotencyKeyRef.current = makeIdempotencyKey();
                     setRows([emptyRow()]);
                     setCategory('');
                     setNominal('');

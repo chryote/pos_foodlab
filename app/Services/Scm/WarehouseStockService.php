@@ -9,6 +9,7 @@ use App\Models\WarehouseStock;
 use App\Models\WarehouseStockLot;
 use App\Models\WarehouseStockMovement;
 use App\Services\ActivityLogger;
+use App\Services\IdempotencyService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -40,7 +41,7 @@ class WarehouseStockService
      * @param  bool  $confirmReserved  setujui koreksi yang membuat stok layak kemas lebih kecil dari cadangan batch
      *                                 selesai-belum-dikemas (batch itu jadi tak bisa dikemas sampai dilepas).
      */
-    public function adjust(Ingredient $ingredient, float $countedQty, string $reasonKey, ?string $note, User $by, ?Carbon $expiry = null, bool $confirmReserved = false): WarehouseStockMovement
+    public function adjust(Ingredient $ingredient, float $countedQty, string $reasonKey, ?string $note, User $by, ?Carbon $expiry = null, bool $confirmReserved = false, ?float $expectedCurrentStock = null, ?string $idempotencyKey = null): WarehouseStockMovement
     {
         if ($countedQty < 0) {
             throw new RuntimeException('Stok fisik tidak boleh negatif.');
@@ -63,13 +64,31 @@ class WarehouseStockService
         }
 
         $conflict = null;
+        $scope = "admin.warehouse-stock:company:{$produksi->id}:ingredient:{$ingredient->id}";
+        $payload = [
+            'company_id' => $produksi->id,
+            'ingredient_id' => $ingredient->id,
+            'counted_qty' => $countedQty,
+            'reason' => $reasonKey,
+            'note' => $note,
+            'expiry' => $expiry?->toDateString(),
+            'confirm_reserved' => $confirmReserved,
+        ];
 
-        $movement = DB::transaction(function () use ($ingredient, $countedQty, $reasonKey, $note, $by, $produksi, $expiry, $confirmReserved, &$conflict) {
-            $stock = WarehouseStock::firstOrCreate(
-                ['company_id' => $produksi->id, 'ingredient_id' => $ingredient->id],
-                ['current_stock' => 0]
-            );
-            $stock = WarehouseStock::whereKey($stock->id)->lockForUpdate()->first();
+        $outcome = app(IdempotencyService::class)->run($scope, $idempotencyKey, $payload, function () use ($ingredient, $countedQty, $reasonKey, $note, $by, $produksi, $expiry, $confirmReserved, $expectedCurrentStock, &$conflict) {
+            WarehouseStock::insertOrIgnore([
+                'company_id' => $produksi->id,
+                'ingredient_id' => $ingredient->id,
+                'current_stock' => 0,
+            ]);
+            $stock = WarehouseStock::where('company_id', $produksi->id)
+                ->where('ingredient_id', $ingredient->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($expectedCurrentStock !== null && abs((float) $stock->current_stock - $expectedCurrentStock) > 1e-6) {
+                throw new RuntimeException('Stok gudang sudah berubah sejak form dibuka — muat ulang halaman lalu ulangi koreksi.');
+            }
 
             if (round($countedQty - (float) $stock->current_stock, 4) == 0.0) {
                 throw new RuntimeException('Stok fisik sama dengan stok sistem — tidak ada yang perlu dikoreksi.');
@@ -102,7 +121,7 @@ class WarehouseStockService
             // Lot ikut dikoreksi: selisih lebih = lot koreksi baru, selisih kurang = keluar FEFO.
             $delta = $lots->adjustTo($produksi->id, $ingredient->id, $countedQty, now(), $lotExpiry);
 
-            return WarehouseStockMovement::create([
+            $movement = WarehouseStockMovement::create([
                 'company_id' => $produksi->id,
                 'ingredient_id' => $ingredient->id,
                 'type' => 'penyesuaian',
@@ -113,7 +132,21 @@ class WarehouseStockService
                 'created_by' => $by->id,
                 'created_at' => now(),
             ]);
+
+            return [
+                'result' => $movement,
+                'resource_type' => WarehouseStockMovement::class,
+                'resource_id' => $movement->id,
+                'response' => ['movement_id' => $movement->id],
+            ];
         });
+
+        if ($outcome['replayed']) {
+            return WarehouseStockMovement::findOrFail($outcome['response']['movement_id']);
+        }
+
+        /** @var WarehouseStockMovement $movement */
+        $movement = $outcome['result'];
 
         $delta = (float) $movement->qty;
         ActivityLogger::log(
@@ -151,23 +184,31 @@ class WarehouseStockService
             throw new RuntimeException('Lot ini belum kedaluwarsa — pilih alasan lain.');
         }
 
-        $conflict = $this->discardConflict($lot, $qty);
+        $conflict = null;
 
-        if ($conflict && ! $confirmReserved) {
-            throw new RuntimeException($this->conflictMessage($conflict, 'pembuangan'));
-        }
+        $movement = DB::transaction(function () use ($lot, $qty, $reasonKey, $note, $by, $confirmReserved, &$conflict) {
+            $lockedLot = WarehouseStockLot::whereKey($lot->id)->lockForUpdate()->firstOrFail();
 
-        $movement = DB::transaction(function () use ($lot, $qty, $reasonKey, $note, $by) {
-            app(WarehouseLotService::class)->takeFromLot($lot, $qty);
+            if ($reasonKey === 'kedaluwarsa' && ! ($lockedLot->expiry_date && $lockedLot->expiry_date->lt(now()->startOfDay()))) {
+                throw new RuntimeException('Lot ini belum kedaluwarsa — pilih alasan lain.');
+            }
+
+            $conflict = $this->discardConflict($lockedLot, $qty);
+
+            if ($conflict && ! $confirmReserved) {
+                throw new RuntimeException($this->conflictMessage($conflict, 'pembuangan'));
+            }
+
+            app(WarehouseLotService::class)->takeFromLot($lockedLot, $qty);
 
             return WarehouseStockMovement::create([
-                'company_id' => $lot->company_id,
-                'ingredient_id' => $lot->ingredient_id,
+                'company_id' => $lockedLot->company_id,
+                'ingredient_id' => $lockedLot->ingredient_id,
                 'type' => 'buang',
                 'qty' => -$qty,
                 'ref_type' => 'warehouse_stock_lots',
-                'ref_id' => $lot->id,
-                'note' => 'Dibuang ('.self::DISCARD_REASONS[$reasonKey].") — lot {$lot->lot_no}".($note !== '' ? ": {$note}" : ''),
+                'ref_id' => $lockedLot->id,
+                'note' => 'Dibuang ('.self::DISCARD_REASONS[$reasonKey].") — lot {$lockedLot->lot_no}".($note !== '' ? ": {$note}" : ''),
                 'created_by' => $by->id,
                 'created_at' => now(),
             ]);

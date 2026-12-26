@@ -10,6 +10,7 @@ use App\Models\OutletStockLot;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\IdempotencyService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -150,6 +151,8 @@ class OutletLotService
         User $by,
         ?Carbon $expiry = null,
         ?string $lotNo = null,
+        ?float $expectedCurrentStock = null,
+        ?string $idempotencyKey = null,
     ): StockMovement {
         if (! in_array($mode, ['add', 'set'], true)) {
             throw new RuntimeException('Mode pembaruan stok tidak valid.');
@@ -173,8 +176,25 @@ class OutletLotService
             throw new RuntimeException('Stok fisik tidak boleh negatif.');
         }
 
-        $movement = DB::transaction(function () use ($outlet, $ingredient, $mode, $qty, $reasonKey, $note, $by, $expiry, $lotNo) {
+        $scope = "admin.outlet-stock:outlet:{$outlet->id}:ingredient:{$ingredient->id}";
+        $payload = [
+            'outlet_id' => $outlet->id,
+            'ingredient_id' => $ingredient->id,
+            'mode' => $mode,
+            'qty' => $qty,
+            'reason' => $reasonKey,
+            'note' => $note,
+            'expiry' => $expiry?->toDateString(),
+            'lot_no' => $lotNo,
+        ];
+
+        $outcome = app(IdempotencyService::class)->run($scope, $idempotencyKey, $payload, function () use ($outlet, $ingredient, $mode, $qty, $reasonKey, $note, $by, $expiry, $lotNo, $expectedCurrentStock) {
             $stock = $this->lockedStock($outlet->id, $ingredient->id);
+
+            if ($expectedCurrentStock !== null && abs((float) $stock->current_stock - $expectedCurrentStock) > 1e-6) {
+                throw new RuntimeException('Stok sistem sudah berubah sejak form dibuka — muat ulang halaman lalu ulangi pembaruan.');
+            }
+
             $willIncrease = $mode === 'add' || $qty > (float) $stock->current_stock + 1e-9;
             $lotExpiry = $willIncrease ? $this->resolveIncomingExpiry($ingredient, $expiry) : null;
 
@@ -196,7 +216,7 @@ class OutletLotService
                 $type = 'penyesuaian_admin';
             }
 
-            return StockMovement::create([
+            $movement = StockMovement::create([
                 'outlet_id' => $outlet->id,
                 'ingredient_id' => $ingredient->id,
                 'type' => $type,
@@ -206,7 +226,21 @@ class OutletLotService
                 'note' => self::ADMIN_REASONS[$reasonKey].($note !== '' ? ': '.$note : ''),
                 'created_at' => now(),
             ]);
+
+            return [
+                'result' => $movement,
+                'resource_type' => StockMovement::class,
+                'resource_id' => $movement->id,
+                'response' => ['movement_id' => $movement->id],
+            ];
         });
+
+        if ($outcome['replayed']) {
+            return StockMovement::findOrFail($outcome['response']['movement_id']);
+        }
+
+        /** @var StockMovement $movement */
+        $movement = $outcome['result'];
 
         $delta = (float) $movement->qty;
         $fmtDelta = ($delta > 0 ? '+' : '').rtrim(rtrim(number_format($delta, 4, ',', '.'), '0'), ',');
@@ -562,8 +596,15 @@ class OutletLotService
 
     private function lockedStock(int $outletId, int $ingredientId): IngredientStock
     {
-        $stock = IngredientStock::firstOrCreate(['outlet_id' => $outletId, 'ingredient_id' => $ingredientId], ['current_stock' => 0]);
+        IngredientStock::insertOrIgnore([
+            'outlet_id' => $outletId,
+            'ingredient_id' => $ingredientId,
+            'current_stock' => 0,
+        ]);
 
-        return IngredientStock::whereKey($stock->id)->lockForUpdate()->first();
+        return IngredientStock::where('outlet_id', $outletId)
+            ->where('ingredient_id', $ingredientId)
+            ->lockForUpdate()
+            ->firstOrFail();
     }
 }
