@@ -12,7 +12,7 @@ use App\Filament\Resources\Coupons\CouponResource;
 use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
 use App\Filament\Resources\Expenses\ExpenseResource;
 use App\Filament\Resources\Ingredients\IngredientResource;
-use App\Filament\Resources\PayrollPeriods\Pages\ListPayrollPeriods;
+use App\Filament\Resources\PayrollPeriods\PayrollPeriodResource;
 use App\Filament\Resources\ReceivingClaims\ReceivingClaimResource;
 use App\Filament\Widgets\AdminWorkListWidget;
 use App\Models\CashHandover;
@@ -210,9 +210,10 @@ class AdminPusatAuditTest extends TestCase
         $items = Livewire::test(AdminWorkListWidget::class)->instance()->getItems();
         $byKey = $items->keyBy('key');
 
-        foreach (['invoice_approval', 'handover_confirm', 'claim_open', 'payroll_finalize', 'feedback_baru'] as $key) {
+        foreach (['invoice_approval', 'handover_confirm', 'claim_open', 'feedback_baru'] as $key) {
             $this->assertTrue($byKey->has($key), "$key harus tampil");
         }
+        $this->assertFalse($byKey->has('payroll_finalize'), 'payroll dinonaktifkan di POS');
 
         $this->assertStringContainsString('filters[status][value]=menunggu_approval', $byKey['invoice_approval']['link']);
         $this->assertStringContainsString('filters[perlu_tindakan][isActive]=true', $byKey['handover_confirm']['link']);
@@ -247,21 +248,12 @@ class AdminPusatAuditTest extends TestCase
         }
     }
 
-    public function test_payroll_table_puts_unfinished_periods_first_and_filters_them(): void
+    public function test_payroll_resource_is_hidden_when_deactivated(): void
     {
-        $final = PayrollPeriod::create(['company_id' => $this->penjualan->id, 'period_month' => now()->subMonths(1)->startOfMonth()->toDateString(), 'status' => 'final']);
-        $draft = PayrollPeriod::create(['company_id' => $this->holding->id, 'period_month' => now()->subMonths(3)->startOfMonth()->toDateString(), 'status' => 'draft']);
         $this->actingAs($this->admin);
 
-        $paid = PayrollPeriod::create(['company_id' => $this->holding->id, 'period_month' => now()->subMonths(5)->startOfMonth()->toDateString(), 'status' => 'dibayar']);
-
-        $ordered = Livewire::test(ListPayrollPeriods::class)->instance()->getTableRecords()->pluck('id')->all();
-        $this->assertSame([$draft->id, $final->id, $paid->id], $ordered);
-
-        Livewire::test(ListPayrollPeriods::class)
-            ->filterTable('perlu_tindakan', true)
-            ->assertCanSeeTableRecords([$draft, $final])
-            ->assertCanNotSeeTableRecords([$paid]);
+        $this->assertFalse(PayrollPeriodResource::shouldRegisterNavigation());
+        $this->assertFalse(PayrollPeriodResource::canViewAny());
     }
 
     // ---- Laporan Region untuk manajemen ----

@@ -2,12 +2,9 @@
 
 namespace App\Filament\Resources\Companies;
 
-use App\Filament\Resources\Companies\Pages\CreateCompany;
-use App\Filament\Resources\Companies\Pages\EditCompany;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Filament\Resources\Companies\Schemas\CompanyForm;
 use App\Filament\Resources\Companies\Tables\CompaniesTable;
-use App\Filament\Support\AdminPusatAccess;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\Company;
 use BackedEnum;
@@ -54,12 +51,12 @@ class CompanyResource extends Resource
 
     public static function canCreate(): bool
     {
-        return AdminPusatAccess::check();
+        return false;
     }
 
     public static function canEdit($record): bool
     {
-        return AdminPusatAccess::check();
+        return false;
     }
 
     public static function canDelete($record): bool
@@ -91,8 +88,6 @@ class CompanyResource extends Resource
     {
         return [
             'index' => ListCompanies::route('/'),
-            'create' => CreateCompany::route('/create'),
-            'edit' => EditCompany::route('/{record}/edit'),
         ];
     }
 }

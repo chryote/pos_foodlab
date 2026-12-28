@@ -57,7 +57,7 @@ class WarehouseStockService
             throw new RuntimeException('Keterangan wajib diisi untuk alasan "Lainnya".');
         }
 
-        $produksi = Company::where('type', 'produksi')->first();
+        $produksi = Company::firstForOperationalRole('produksi');
 
         if (! $produksi) {
             throw new RuntimeException('PT Produksi belum terdaftar di sistem.');
@@ -234,7 +234,7 @@ class WarehouseStockService
      */
     public function adjustConflict(Ingredient $ingredient, float $countedQty): ?array
     {
-        $produksi = Company::where('type', 'produksi')->first();
+        $produksi = Company::firstForOperationalRole('produksi');
 
         if (! $produksi) {
             return null;
@@ -273,7 +273,7 @@ class WarehouseStockService
     /** Buang semua sisa lot yang sudah kedaluwarsa untuk satu bahan. Kembali: jumlah lot yang dibuang. */
     public function discardExpired(Ingredient $ingredient, User $by): int
     {
-        $produksi = Company::where('type', 'produksi')->firstOrFail();
+        $produksi = Company::firstForOperationalRole('produksi') ?? throw new RuntimeException('PT Produksi belum terdaftar di sistem.');
         $lots = WarehouseStockLot::where('company_id', $produksi->id)->where('ingredient_id', $ingredient->id)
             ->where('qty_remaining', '>', 0)->whereNotNull('expiry_date')->where('expiry_date', '<', now()->toDateString())->get();
 

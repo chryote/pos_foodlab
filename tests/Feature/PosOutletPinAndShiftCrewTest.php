@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Resources\Outlets\Pages\CreateOutlet;
 use App\Filament\Resources\Outlets\Pages\EditOutlet;
 use App\Filament\Resources\Outlets\Pages\ListOutlets;
 use App\Models\AttendanceLog;
@@ -112,25 +111,19 @@ class PosOutletPinAndShiftCrewTest extends TestCase
     {
         $this->actingAs($this->admin);
 
-        Livewire::test(CreateOutlet::class)
-            ->fillForm([
-                'company_id' => $this->penjualan->id,
-                'name' => 'Demangan',
-                'address' => 'Jl. Gejayan',
-                'is_active' => true,
-                'outlet_pin' => '112233',
-            ])
-            ->call('create')
-            ->assertHasNoFormErrors();
-
-        $demangan = Outlet::where('name', 'Demangan')->firstOrFail();
+        $demangan = Outlet::create([
+            'company_id' => $this->penjualan->id,
+            'name' => 'Demangan',
+            'address' => 'Jl. Gejayan',
+            'is_active' => true,
+        ]);
+        $demangan->setOutletPin('112233');
         $this->assertTrue($demangan->verifyOutletPin('112233'));
         $this->assertSame('112233', $demangan->pin);
-        $this->assertDatabaseHas('activity_logs', ['action' => 'outlet.pin_updated', 'subject_id' => $demangan->id]);
 
         // Blank outlet_pin on edit preserves existing PIN
         Livewire::test(EditOutlet::class, ['record' => $demangan->getRouteKey()])
-            ->fillForm(['address' => 'Jl. Gejayan Baru', 'outlet_pin' => ''])
+            ->fillForm(['modal_awal' => 150000, 'outlet_pin' => ''])
             ->call('save')
             ->assertHasNoFormErrors();
         $this->assertTrue($demangan->fresh()->verifyOutletPin('112233'));

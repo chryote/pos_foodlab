@@ -34,7 +34,7 @@ class UserAdministrationService
         'spv_pengiriman' => 'SPV Pengiriman',
     ];
 
-    /** Peran → jenis PT tempat peran itu sah. */
+    /** Peran → peran operasional PT tempat peran itu sah (diterjemahkan ke CompanyType ERP). */
     public const ROLE_COMPANY_TYPE = [
         'admin_pusat' => 'holding',
         'manajer_holding' => 'holding',
@@ -213,8 +213,10 @@ class UserAdministrationService
                 throw new RuntimeException('PT tidak ditemukan.');
             }
 
-            if ($company->type !== self::ROLE_COMPANY_TYPE[$role]) {
-                throw new RuntimeException(self::COMPANY_ROLES[$role].' hanya bisa ditempatkan di PT berjenis "'.self::ROLE_COMPANY_TYPE[$role].'", bukan "'.$company->name.'".');
+            $operationalRole = self::ROLE_COMPANY_TYPE[$role];
+            if (! $company->matchesOperationalRole($operationalRole)) {
+                $expectedType = Company::operationalTypesFor($operationalRole)[0];
+                throw new RuntimeException(self::COMPANY_ROLES[$role].' hanya bisa ditempatkan di PT berjenis "'.$expectedType.'", bukan "'.$company->name.'".');
             }
 
             $clean[$role.'|'.$company->id] = ['role' => $role, 'company_id' => (int) $company->id];

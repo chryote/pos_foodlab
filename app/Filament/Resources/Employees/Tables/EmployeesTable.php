@@ -5,16 +5,15 @@ namespace App\Filament\Resources\Employees\Tables;
 use App\Filament\Resources\Employees\EmployeeResource;
 use App\Filament\Support\Idr;
 use App\Models\Company;
+use App\Models\Employee;
 use Filament\Actions\Action;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteBulkAction;
-use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\RecordActionsPosition;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class EmployeesTable
 {
@@ -22,10 +21,15 @@ class EmployeesTable
     {
         return $table
             ->columns([
-                TextColumn::make('user.name')
+                TextColumn::make('display_name')
                     ->label('Pegawai')
-                    ->searchable()
-                    ->sortable(),
+                    ->searchable(query: function (Builder $query, string $search): Builder {
+                        return $query->where(function (Builder $q) use ($search): void {
+                            $q->where('employees.name', 'like', "%{$search}%")
+                                ->orWhereHas('user', fn (Builder $uq) => $uq->where('name', 'like', "%{$search}%"));
+                        });
+                    })
+                    ->sortable(['name']),
                 TextColumn::make('company.name')
                     ->label('PT')
                     ->searchable()
@@ -56,25 +60,21 @@ class EmployeesTable
                     ->label('PT')
                     ->options(fn () => Company::orderBy('name')->pluck('name', 'id')),
                 SelectFilter::make('status')
-                    ->options(['aktif' => 'Aktif', 'nonaktif' => 'Nonaktif']),
+                    ->options(['aktif' => 'Aktif', 'nonaktif' => 'Nonaktif'])
+                    ->default('aktif'),
             ])
             ->emptyStateIcon(Heroicon::OutlinedUsers)
             ->emptyStateHeading('Belum ada pegawai')
-            ->emptyStateDescription('Data pegawai yang ditambahkan akan muncul di sini.')
+            ->emptyStateDescription('Data pegawai disinkronkan dari sistem ERP.')
             ->recordActions([
                 ViewAction::make(),
-                EditAction::make(),
                 Action::make('daftarWajah')
                     ->label('Daftar Wajah')
                     ->icon(Heroicon::OutlinedFaceSmile)
                     ->color('gray')
-                    ->url(fn ($record) => route('pos.dev.enroll-face', ['user_id' => $record->user_id, 'return' => parse_url(EmployeeResource::getUrl('index'), PHP_URL_PATH)])),
+                    ->visible(fn (Employee $record): bool => $record->user_id !== null)
+                    ->url(fn (Employee $record) => route('pos.dev.enroll-face', ['user_id' => $record->user_id, 'return' => parse_url(EmployeeResource::getUrl('index'), PHP_URL_PATH)])),
             ], position: RecordActionsPosition::BeforeCells)
-            ->recordActionsAlignment('start')
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
-            ]);
+            ->recordActionsAlignment('start');
     }
 }

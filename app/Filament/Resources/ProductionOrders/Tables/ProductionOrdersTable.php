@@ -2,10 +2,12 @@
 
 namespace App\Filament\Resources\ProductionOrders\Tables;
 
+use App\Filament\Support\Idr;
 use App\Models\Company;
 use App\Models\PurchaseOrder;
-use App\Services\Scm\WarehouseLotService;
+use App\Services\Dsh\TaskInboxService;
 use App\Services\Scm\ProductionBatchService;
+use App\Services\Scm\WarehouseLotService;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Notifications\Notification;
@@ -30,7 +32,7 @@ class ProductionOrdersTable
     /** Stok layak kemas (belum kedaluwarsa) cukup untuk seluruh isi PO. */
     public static function stockEnough(PurchaseOrder $po): bool
     {
-        $companyId = Company::where('type', 'produksi')->value('id');
+        $companyId = Company::idForOperationalRole('produksi');
         $lots = app(WarehouseLotService::class);
 
         return $po->items->isNotEmpty() && $po->items->every(
@@ -78,7 +80,7 @@ class ProductionOrdersTable
                 TextColumn::make('nilai')
                     ->label('Nilai')
                     ->state(fn (PurchaseOrder $record) => $record->estimatedValue())
-                    ->formatStateUsing(fn ($state) => \App\Filament\Support\Idr::format($state))
+                    ->formatStateUsing(fn ($state) => Idr::format($state))
                     ->alignEnd()
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('stok')
@@ -89,7 +91,7 @@ class ProductionOrdersTable
                     ->description(fn (PurchaseOrder $record) => self::stockEnough($record) ? 'Bisa langsung dikemas' : null),
                 TextColumn::make('waiting')
                     ->label('Menunggu')
-                    ->state(fn (PurchaseOrder $record) => \App\Services\Dsh\TaskInboxService::ageLabel($record->readySince()))
+                    ->state(fn (PurchaseOrder $record) => TaskInboxService::ageLabel($record->readySince()))
                     ->badge()
                     ->color(fn (PurchaseOrder $record) => $record->readySince()->diffInHours(now()) >= $slaHours ? 'danger' : 'gray')
                     ->description(fn (PurchaseOrder $record) => $record->readySince()->diffInHours(now()) >= $slaHours ? 'Lewat batas '.$slaHours.' jam' : null),

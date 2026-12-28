@@ -20,7 +20,7 @@ class DemoOutlets
     /** @return Collection<int, Outlet> outlet menurut urutan config */
     public static function ensure(): Collection
     {
-        $penjualan = Company::where('type', 'penjualan')->firstOrFail();
+        $penjualan = Company::firstForOperationalRole('penjualan') ?? throw new \RuntimeException('PT Utama/Penjualan belum terdaftar.');
         $cfg = config('demo_outlets.outlets');
         $original = Outlet::where('company_id', $penjualan->id)->orderBy('id')->limit(3)->get()->values();
 

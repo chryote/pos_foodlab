@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
-    'user_id', 'company_id', 'jenis_kelamin', 'no_hp', 'email',
+    'erp_id', 'user_id', 'company_id', 'name', 'jenis_kelamin', 'no_hp', 'email',
     'employment_type', 'base_salary', 'joined_at', 'ended_at', 'status',
 ])]
 class Employee extends Model
@@ -16,10 +16,16 @@ class Employee extends Model
     protected function casts(): array
     {
         return [
+            'erp_id' => 'integer',
             'base_salary' => 'decimal:2',
             'joined_at' => 'date',
             'ended_at' => 'date',
         ];
+    }
+
+    public function getDisplayNameAttribute(): string
+    {
+        return $this->name ?: ($this->user?->name ?? 'Pegawai #'.$this->id);
     }
 
     public function user()

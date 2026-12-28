@@ -3,8 +3,8 @@
 namespace App\Console\Commands;
 
 use App\Models\Company;
-use App\Models\Outlet;
 use App\Models\User;
+use App\Support\DemoOutlets;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -25,7 +25,7 @@ class CreateReviewTestAccounts extends Command
         }
 
         $active = ! $this->option('deactivate');
-        $penjualan = Company::where('type', 'penjualan')->firstOrFail();
+        $penjualan = Company::firstForOperationalRole('penjualan') ?? throw new \RuntimeException('PT Utama/Penjualan belum terdaftar.');
 
         DB::transaction(function () use ($active, $penjualan) {
             $spv = $this->account('tes.spv', 'Tes SPV Regional (bypass wajah)', $active);
@@ -40,10 +40,10 @@ class CreateReviewTestAccounts extends Command
         // Penempatan per wilayah (Wilayah 2 saja untuk tes.spv dan kasir w2.*) — lihat App\Support\DemoOutlets.
         // Saat dinonaktifkan jangan dijalankan: ensure() mengaktifkan lagi kasir demo w2.*.
         if ($active) {
-            \App\Support\DemoOutlets::ensure();
+            DemoOutlets::ensure();
         }
 
-        \App\Support\DemoOutlets::retireTesKasir();   // akun lama sebelum ada kasir w2.*; tidak dipakai lagi
+        DemoOutlets::retireTesKasir();   // akun lama sebelum ada kasir w2.*; tidak dipakai lagi
 
         $this->info($active ? 'Akun uji siap (password: '.self::PASSWORD.'):' : 'Akun uji dinonaktifkan:');
         $this->line('  kasir w2.* — kasir di outlet Wilayah 2 (login POS lewat kredensial harian outlet, lalu pilih nama kasir)');

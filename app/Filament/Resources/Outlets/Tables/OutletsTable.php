@@ -72,7 +72,8 @@ class OutletsTable
                 TernaryFilter::make('is_active')
                     ->label('Status')
                     ->trueLabel('Aktif')
-                    ->falseLabel('Nonaktif'),
+                    ->falseLabel('Nonaktif')
+                    ->default(true),
             ])
             ->recordActions([
                 EditAction::make(),
@@ -108,33 +109,10 @@ class OutletsTable
                             ->persistent()
                             ->send();
                     }),
-                Action::make('toggleActive')
-                    ->label(fn (Outlet $record) => $record->is_active ? 'Nonaktifkan' : 'Aktifkan')
-                    ->icon(fn (Outlet $record) => $record->is_active ? Heroicon::OutlinedNoSymbol : Heroicon::OutlinedCheckCircle)
-                    ->color(fn (Outlet $record) => $record->is_active ? 'danger' : 'success')
-                    ->visible(fn () => AdminPusatAccess::check())
-                    ->authorize(fn (): bool => AdminPusatAccess::check())
-                    ->requiresConfirmation()
-                    ->modalHeading(fn (Outlet $record) => ($record->is_active ? 'Nonaktifkan ' : 'Aktifkan ').$record->name.'?')
-                    ->modalDescription(fn (Outlet $record) => $record->is_active
-                        ? 'Outlet akan ditandai nonaktif. Data transaksi dan stok sebelumnya tetap tersimpan.'
-                        : 'Outlet akan diaktifkan kembali.')
-                    ->action(function (Outlet $record): void {
-                        $next = ! $record->is_active;
-                        $record->update(['is_active' => $next]);
-
-                        ActivityLogger::log(
-                            $next ? 'outlet.activated' : 'outlet.deactivated',
-                            ($next ? 'Mengaktifkan' : 'Menonaktifkan')." outlet {$record->name}",
-                            $record
-                        );
-
-                        Notification::make()->title('Status outlet diperbarui.')->success()->send();
-                    }),
             ], position: RecordActionsPosition::BeforeCells)
             ->recordActionsAlignment('start')
             ->emptyStateIcon(Heroicon::OutlinedBuildingStorefront)
             ->emptyStateHeading('Belum ada outlet')
-            ->emptyStateDescription('Klik "Tambah Outlet" untuk menambahkan outlet pertama.');
+            ->emptyStateDescription('Data outlet disinkronkan dari sistem ERP.');
     }
 }

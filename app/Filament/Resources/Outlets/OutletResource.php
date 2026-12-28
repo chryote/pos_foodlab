@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\Outlets;
 
-use App\Filament\Resources\Outlets\Pages\CreateOutlet;
 use App\Filament\Resources\Outlets\Pages\EditOutlet;
 use App\Filament\Resources\Outlets\Pages\ListOutlets;
 use App\Filament\Resources\Outlets\Schemas\OutletForm;
@@ -54,7 +53,7 @@ class OutletResource extends Resource
 
     public static function canCreate(): bool
     {
-        return AdminPusatAccess::check();
+        return false;
     }
 
     public static function canEdit($record): bool
@@ -93,7 +92,6 @@ class OutletResource extends Resource
     {
         return [
             'index' => ListOutlets::route('/'),
-            'create' => CreateOutlet::route('/create'),
             'edit' => EditOutlet::route('/{record}/edit'),
         ];
     }

@@ -6,7 +6,6 @@ use App\Filament\Resources\CancellationRequests\CancellationRequestResource;
 use App\Filament\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
 use App\Filament\Resources\Feedbacks\FeedbackResource;
-use App\Filament\Resources\PayrollPeriods\PayrollPeriodResource;
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
 use App\Filament\Resources\ReceivingClaims\ReceivingClaimResource;
 use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
@@ -46,7 +45,6 @@ class AdminWorkListWidget extends Widget
             'invoice_approval' => DeliveryInvoiceResource::getUrl('index').'?filters[status][value]=menunggu_approval',
             'handover_confirm' => CashHandoverResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
             'claim_open' => ReceivingClaimResource::getUrl('index').'?filters[status][value]=ditagihkan',
-            'payroll_finalize', 'payroll_pay' => PayrollPeriodResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
             'feedback_baru' => FeedbackResource::getUrl('index'),
             default => $fallback,
         };
@@ -55,7 +53,7 @@ class AdminWorkListWidget extends Widget
     /** @return Collection<int, array<string, mixed>> */
     public function getItems(): Collection
     {
-        $keys = ['handover_confirm', 'po_approval', 'return_approval', 'cancellation_approval', 'invoice_approval', 'claim_open', 'payroll_finalize', 'payroll_pay', 'feedback_baru'];
+        $keys = ['handover_confirm', 'po_approval', 'return_approval', 'cancellation_approval', 'invoice_approval', 'claim_open', 'feedback_baru'];
 
         return collect(app(TaskInboxService::class)->forUser(Auth::user())['tasks'])
             ->filter(fn ($t) => in_array($t['key'], $keys, true))

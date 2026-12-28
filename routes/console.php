@@ -33,3 +33,12 @@ Schedule::call(function () {
 
 // POS — tutup otomatis periode hujan yang lupa diakhiri kasir pada pukul 22:00 WIB.
 Schedule::command('pos:close-rain-cutoff')->dailyAt('22:00')->withoutOverlapping();
+
+// ERP — rekonsiliasi berkala master data Company, Outlet, dan Employee dari ERP.
+Schedule::command(
+    'erp:sync-master-data',
+    config('erp_sync.deactivate_unlinked') ? ['--deactivate-unlinked' => true] : [],
+)
+    ->everyFifteenMinutes()
+    ->when(fn (): bool => (bool) config('erp_sync.enabled') && filled(config('erp_sync.secret')))
+    ->withoutOverlapping();

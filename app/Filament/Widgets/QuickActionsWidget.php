@@ -10,7 +10,6 @@ use App\Filament\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
 use App\Filament\Resources\Feedbacks\FeedbackResource;
 use App\Filament\Resources\PackingOrders\PackingOrderResource;
-use App\Filament\Resources\PayrollPeriods\PayrollPeriodResource;
 use App\Filament\Resources\ProductionBatches\ProductionBatchResource;
 use App\Filament\Resources\ProductionOrders\ProductionOrderResource;
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
@@ -54,7 +53,6 @@ class QuickActionsWidget extends Widget
                     $add('Order Bahan', 'Setujui atau tolak order outlet', 'clipboard-document-check', PurchaseOrderResource::getUrl('index')),
                     $add('Retur', 'Tinjau pengajuan retur outlet', 'arrow-uturn-left', ReturnRequestResource::getUrl('index')),
                     $add('Invoice Pengiriman', 'Validasi penerimaan yang ada selisih', 'document-text', DeliveryInvoiceResource::getUrl('index')),
-                    $add('Penggajian', 'Buat dan finalkan slip gaji', 'wallet', PayrollPeriodResource::getUrl('index')),
                     $add('Pembatalan Pesanan', 'Setujui atau tolak pembatalan pesanan POS', 'x-circle', CancellationRequestResource::getUrl('index')),
                     $add('Masukan Pengguna', 'Tinjau temuan dan ide dari pengguna', 'chat-bubble-left-ellipsis', FeedbackResource::getUrl('index')),
                 ],

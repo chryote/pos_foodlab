@@ -2,16 +2,25 @@
 
 namespace App\Filament\Resources\PackingOrders\Schemas;
 
+use App\Models\Company;
+use App\Models\WarehouseStockLot;
+use App\Services\Dsh\PoTimelineService;
+use App\Services\Scm\PackingOrderService;
+use App\Support\PackingStatus;
+use App\Support\QcChecklist;
+use App\Support\QcPhotos;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Infolists\Components\ViewEntry;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Carbon;
 
 class PackingOrderInfolist
 {
-    protected const STATUS_LABELS = \App\Support\PackingStatus::LABELS;
+    protected const STATUS_LABELS = PackingStatus::LABELS;
 
-    protected const STATUS_COLORS = \App\Support\PackingStatus::COLORS;
+    protected const STATUS_COLORS = PackingStatus::COLORS;
 
     public static function configure(Schema $schema): Schema
     {
@@ -37,7 +46,7 @@ class PackingOrderInfolist
                 TextEntry::make('qcBy.name')->label('Di-QC Oleh')->placeholder('—'),
                 TextEntry::make('qc_note')->label('Catatan QC')->placeholder('—'),
                 TextEntry::make('qc_fail_reason')->label('Alasan QC gagal')
-                    ->formatStateUsing(fn ($state) => \App\Services\Scm\PackingOrderService::QC_FAIL_REASONS[$state] ?? $state)
+                    ->formatStateUsing(fn ($state) => PackingOrderService::QC_FAIL_REASONS[$state] ?? $state)
                     ->placeholder('—')
                     ->visible(fn ($record) => $record->qc_fail_reason !== null),
                 TextEntry::make('repack_count')->label('Kemas ulang')->suffix('×')
@@ -48,12 +57,12 @@ class PackingOrderInfolist
                 TextEntry::make('disposition_note')->label('Keterangan tindak lanjut')->placeholder('—')
                     ->visible(fn ($record) => $record->disposition !== null),
                 TextEntry::make('shortfall_reason')->label('Kemas kurang dari hasil produksi')
-                    ->formatStateUsing(fn ($state, $record) => (\App\Services\Scm\PackingOrderService::SHORTFALL_REASONS[$state] ?? $state).($record->shortfall_note ? ' — '.$record->shortfall_note : ''))
+                    ->formatStateUsing(fn ($state, $record) => (PackingOrderService::SHORTFALL_REASONS[$state] ?? $state).($record->shortfall_note ? ' — '.$record->shortfall_note : ''))
                     ->placeholder('—')
                     ->visible(fn ($record) => $record->shortfall_reason !== null),
                 RepeatableEntry::make('to_pack')
                     ->label('Isi paket')
-                    ->state(fn ($record) => \App\Filament\Resources\PackingOrders\Schemas\PackingOrderInfolist::toPack($record))
+                    ->state(fn ($record) => PackingOrderInfolist::toPack($record))
                     ->schema([
                         TextEntry::make('name')->label('Bahan'),
                         TextEntry::make('ordered')->label('Dipesan (PO)'),
@@ -67,21 +76,21 @@ class PackingOrderInfolist
                 TextEntry::make('qc_checklist')
                     ->label('Daftar periksa QC')
                     ->state(fn ($record) => $record->qc_checklist
-                        ? collect(\App\Support\QcChecklist::items())->map(fn ($label, $key) => (in_array($key, $record->qc_checklist, true) ? '✓ ' : '✗ ').$label)->values()->all()
+                        ? collect(QcChecklist::items())->map(fn ($label, $key) => (in_array($key, $record->qc_checklist, true) ? '✓ ' : '✗ ').$label)->values()->all()
                         : null)
                     ->listWithLineBreaks()
                     ->columnSpanFull()
                     ->visible(fn ($record) => ! empty($record->qc_checklist)),
                 ImageEntry::make('qc_photo_paths')
                     ->label('Foto bukti QC')
-                    ->disk(\App\Support\QcPhotos::DISK)
+                    ->disk(QcPhotos::DISK)
                     ->visibility('private')
                     ->imageHeight(120)
                     ->columnSpanFull()
                     ->visible(fn ($record) => ! empty($record->qc_photo_paths)),
                 ImageEntry::make('qc_fail_photo_paths')
                     ->label('Foto QC gagal sebelumnya')
-                    ->disk(\App\Support\QcPhotos::DISK)
+                    ->disk(QcPhotos::DISK)
                     ->visibility('private')
                     ->imageHeight(120)
                     ->columnSpanFull()
@@ -91,12 +100,12 @@ class PackingOrderInfolist
                     ->label('Catatan serah terima ke Pengiriman')
                     ->columnSpanFull()
                     ->visible(fn ($record) => $record->handover_note !== null),
-                \Filament\Infolists\Components\ViewEntry::make('qc_history_view')
+                ViewEntry::make('qc_history_view')
                     ->label('')
                     ->view('filament.infolists.qc-history')
                     ->columnSpanFull()
                     ->visible(fn ($record) => ! empty($record->qc_addenda) || ! empty($record->qc_history)),
-                \App\Services\Dsh\PoTimelineService::entry(fn ($record) => $record->productionBatch->purchaseOrder),
+                PoTimelineService::entry(fn ($record) => $record->productionBatch->purchaseOrder),
             ]);
     }
 
@@ -109,9 +118,9 @@ class PackingOrderInfolist
         $packed = $record->items()->with('lots.lot')->get()->keyBy('ingredient_id');
         // Paket belum dikemas: pratinjau lot FEFO yang akan diambil (sama dengan Daftar Ambil).
         $pick = $record->status === 'menunggu'
-            ? collect(app(\App\Services\Scm\PackingOrderService::class)->pickList($record))->keyBy('ingredient_id')
+            ? collect(app(PackingOrderService::class)->pickList($record))->keyBy('ingredient_id')
             : collect();
-        $produksi = \App\Models\Company::where('type', 'produksi')->value('id');
+        $produksi = Company::idForOperationalRole('produksi');
 
         return $batch->items->groupBy('ingredient_id')->map(function ($rows) use ($ordered, $packed, $fmt, $produksi, $pick) {
             $first = $rows->first();
@@ -120,7 +129,7 @@ class PackingOrderInfolist
             $plan = $pick->get($first->ingredient_id);
             $expiry = $item
                 ? $item->earliestExpiry()
-                : ($plan && $plan['lots'] ? collect($plan['lots'])->pluck('expiry')->filter()->min() : null) ?? \App\Models\WarehouseStockLot::where('company_id', $produksi)->where('ingredient_id', $first->ingredient_id)
+                : ($plan && $plan['lots'] ? collect($plan['lots'])->pluck('expiry')->filter()->min() : null) ?? WarehouseStockLot::where('company_id', $produksi)->where('ingredient_id', $first->ingredient_id)
                     ->where('qty_remaining', '>', 0)->whereNotNull('expiry_date')->where('expiry_date', '>=', now()->toDateString())->min('expiry_date');
 
             return [
@@ -128,7 +137,7 @@ class PackingOrderInfolist
                 'ordered' => $ordered && $ordered->has($first->ingredient_id) ? $fmt($ordered[$first->ingredient_id]).' '.$unit : '—',
                 'produced' => $fmt($rows->sum('qty_dihasilkan')).' '.$unit,
                 'packed' => $item ? $fmt($item->qty_dikemas).' '.$unit : '—',
-                'expiry' => $expiry ? \Illuminate\Support\Carbon::parse($expiry)->format('d M Y') : '—',
+                'expiry' => $expiry ? Carbon::parse($expiry)->format('d M Y') : '—',
                 'lots' => $item && $item->lots->isNotEmpty()
                     ? $item->lots->map(fn ($l) => ($l->lot?->lot_no ?? 'lot').' × '.$fmt($l->qty))->implode(', ')
                     : ($plan && $plan['lots']

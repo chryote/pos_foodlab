@@ -4,6 +4,7 @@ namespace App\Services\Keu;
 
 use App\Models\CashHandover;
 use App\Models\Company;
+use App\Models\DeliveryInvoice;
 use App\Models\Expense;
 use App\Models\Order;
 use App\Models\Payslip;
@@ -37,7 +38,7 @@ class KeuReportService
         $operationalExpenses = 0.0;
         $cashConfirmed = 0.0;
 
-        if ($company->type === 'penjualan') {
+        if ($company->matchesOperationalRole('penjualan') && ($company->outlets()->exists() || $company->type === 'penjualan')) {
             $outletIds = $company->outlets()->pluck('id');
 
             $revenue = (float) Order::whereIn('outlet_id', $outletIds)
@@ -55,22 +56,25 @@ class KeuReportService
             $cashConfirmed = (float) CashHandover::whereIn('outlet_id', $outletIds)
                 ->where('status', 'lunas')
                 ->whereBetween('confirmed_at', [$start, $end])
-                ->sum(\Illuminate\Support\Facades\DB::raw('COALESCE(received_amount, total_kas_fisik)'));
+                ->sum(DB::raw('COALESCE(received_amount, total_kas_fisik)'));
         }
 
         // Nilai pengiriman internal PT Produksi → outlet (invoice disetujui pada periode). INFORMASI saja:
         // tidak masuk pendapatan/HPP agar konsolidasi tidak menghitung penjualan antar-PT dua kali.
         $internalValue = 0.0;
 
-        if (in_array($company->type, ['produksi', 'penjualan'], true)) {
-            $invoices = \App\Models\DeliveryInvoice::with('items')->where('status', 'disetujui')->whereBetween('approved_at', [$start, $end])
-                ->when($company->type === 'penjualan', fn ($q) => $q->whereIn('outlet_id', $company->outlets()->pluck('id')))
+        $isPenjualan = $company->matchesOperationalRole('penjualan') && ($company->outlets()->exists() || $company->type === 'penjualan');
+        $isProduksi = $company->matchesOperationalRole('produksi');
+
+        if ($isProduksi || $isPenjualan) {
+            $invoices = DeliveryInvoice::with('items')->where('status', 'disetujui')->whereBetween('approved_at', [$start, $end])
+                ->when($isPenjualan, fn ($q) => $q->whereIn('outlet_id', $company->outlets()->pluck('id')))
                 ->get();
             $internalValue = (float) $invoices->sum(fn ($i) => $i->total());
 
             // PT Produksi: pengiriman ke outlet = penjualan internalnya (harga serah); HPP-nya = jumlah diterima × biaya produksi bahan.
             // Margin ini hilang saat konsolidasi karena PT Penjualan mencatat HPP dengan harga serah yang sama.
-            if ($company->type === 'produksi') {
+            if ($isProduksi) {
                 $revenue = $internalValue;
                 $cogs = (float) $invoices->load('items.ingredient')->flatMap->items
                     ->sum(fn ($item) => (float) $item->qty_real * (float) ($item->ingredient?->cost_per_unit ?? 0));
@@ -128,12 +132,13 @@ class KeuReportService
     public function buildConsolidated(string $periodMonth): array
     {
         // PT Holding ikut: ia tak punya penjualan, tetapi gaji pegawainya adalah beban grup yang nyata.
-        $perCompany = Company::orderByRaw("type = 'holding' desc")->orderBy('id')->get()->map(fn ($c) => $this->buildForCompany($c, $periodMonth));
+        $perCompany = Company::orderByRaw("type in ('Utama', 'holding') desc")->orderBy('id')->get()->map(fn ($c) => $this->buildForCompany($c, $periodMonth));
 
         // Eliminasi penjualan internal: pendapatan PT Produksi dari pengiriman ke outlet = bagian HPP PT Penjualan yang dibeli
         // dari PT Produksi. Keduanya dikeluarkan dari total supaya konsolidasi hanya memuat penjualan ke pelanggan akhir dan
         // biaya riil; laba bersih tidak berubah oleh eliminasi (selisih waktu kirim vs pakai di outlet = asumsi sementara).
-        $elimination = (float) $perCompany->where('companyType', 'produksi')->sum('revenue');
+        $produksiTypes = Company::operationalTypesFor('produksi');
+        $elimination = (float) $perCompany->whereIn('companyType', $produksiTypes)->sum('revenue');
 
         return [
             'periodMonth' => Carbon::parse($periodMonth)->startOfMonth()->toDateString(),

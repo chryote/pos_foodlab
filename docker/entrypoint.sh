@@ -71,4 +71,13 @@ php artisan config:cache --no-interaction
 php artisan route:cache --no-interaction
 php artisan view:cache --no-interaction
 
+if [ "${RUN_ERP_SYNC:-true}" = "true" ] && [ "${ERP_SYNC_ENABLED:-false}" = "true" ] && [ -n "${ERP_SYNC_SECRET:-}" ]; then
+    echo "Running initial ERP master-data sync..."
+    if [ "${ERP_SYNC_DEACTIVATE_UNLINKED:-false}" = "true" ]; then
+        php artisan erp:sync-master-data --deactivate-unlinked --no-interaction || echo "Warning: Initial ERP sync failed; scheduled sync will retry."
+    else
+        php artisan erp:sync-master-data --no-interaction || echo "Warning: Initial ERP sync failed; scheduled sync will retry."
+    fi
+fi
+
 exec "$@"

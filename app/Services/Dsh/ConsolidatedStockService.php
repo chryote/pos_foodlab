@@ -407,7 +407,7 @@ class ConsolidatedStockService
      */
     public function warehouseStocks(array $filters = []): array
     {
-        $produksiId = Company::where('type', 'produksi')->value('id');
+        $produksiId = Company::idForOperationalRole('produksi');
 
         if (! $produksiId) {
             return ['items' => collect(), 'movements' => collect()];

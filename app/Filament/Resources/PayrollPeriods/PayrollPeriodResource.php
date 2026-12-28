@@ -7,7 +7,6 @@ use App\Filament\Resources\PayrollPeriods\Pages\ViewPayrollPeriod;
 use App\Filament\Resources\PayrollPeriods\RelationManagers\PayslipsRelationManager;
 use App\Filament\Resources\PayrollPeriods\Schemas\PayrollPeriodInfolist;
 use App\Filament\Resources\PayrollPeriods\Tables\PayrollPeriodsTable;
-use App\Filament\Support\AdminPusatAccess;
 use App\Models\PayrollPeriod;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -37,7 +36,12 @@ class PayrollPeriodResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return AdminPusatAccess::check();
+        return false;
+    }
+
+    public static function canViewAny(): bool
+    {
+        return false;
     }
 
     public static function infolist(Schema $schema): Schema

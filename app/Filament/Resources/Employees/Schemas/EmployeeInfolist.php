@@ -12,8 +12,8 @@ class EmployeeInfolist
     {
         return $schema
             ->components([
-                TextEntry::make('user.name')->label('Pegawai'),
-                TextEntry::make('user.username')->label('Username Login'),
+                TextEntry::make('display_name')->label('Pegawai'),
+                TextEntry::make('user.username')->label('Username Login')->placeholder('—'),
                 TextEntry::make('company.name')->label('PT'),
                 TextEntry::make('jenis_kelamin')
                     ->label('Jenis Kelamin')
