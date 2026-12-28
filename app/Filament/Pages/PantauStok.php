@@ -387,8 +387,8 @@ class PantauStok extends Page
                     TextInput::make('qty')
                         ->label(fn (Get $get) => $get('mode') === 'set' ? 'Stok fisik hasil hitung' : 'Jumlah yang ditambahkan')
                         ->numeric()
-                        ->minValue(fn (Get $get) => $get('mode') === 'set' ? 0 : 0.0001)
-                        ->step(0.01)
+                        ->integer()
+                        ->minValue(fn (Get $get) => $get('mode') === 'set' ? 0 : 1)
                         ->required()
                         ->live(onBlur: true)
                         ->suffix(fn (Get $get) => Ingredient::whereKey($get('ingredient_id'))->value('unit')),
