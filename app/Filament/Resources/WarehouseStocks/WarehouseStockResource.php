@@ -12,12 +12,15 @@ use App\Filament\Support\CompanyRoleAccess;
 use App\Models\Company;
 use App\Models\ProductionSetting;
 use App\Models\WarehouseStock;
+use App\Models\WarehouseStockLot;
+use App\Models\WarehouseStockMovement;
 use BackedEnum;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * Stok gudang PT Produksi untuk SPV Produksi: daftar stok vs minimum,
@@ -36,17 +39,17 @@ class WarehouseStockResource extends Resource
         return ['ingredient.name'];
     }
 
-    public static function getGlobalSearchResultTitle(\Illuminate\Database\Eloquent\Model $record): string
+    public static function getGlobalSearchResultTitle(Model $record): string
     {
         return 'Stok '.($record->ingredient?->name ?? '#'.$record->id);
     }
 
-    public static function getGlobalSearchResultDetails(\Illuminate\Database\Eloquent\Model $record): array
+    public static function getGlobalSearchResultDetails(Model $record): array
     {
         return ['Stok' => rtrim(rtrim(number_format((float) $record->current_stock, 4, ',', '.'), '0'), ',').' '.($record->ingredient?->unit ?? '')];
     }
 
-    public static function getGlobalSearchEloquentQuery(): \Illuminate\Database\Eloquent\Builder
+    public static function getGlobalSearchEloquentQuery(): Builder
     {
         return static::getEloquentQuery()->with('ingredient');
     }
@@ -94,7 +97,7 @@ class WarehouseStockResource extends Resource
     /** Hanya gudang PT Produksi, plus stok minimum & gerakan terakhir sebagai subselect (tanpa join). */
     public static function getEloquentQuery(): Builder
     {
-        $produksiId = Company::where('type', 'produksi')->value('id');
+        $produksiId = Company::idForOperationalRole('produksi');
 
         return parent::getEloquentQuery()
             ->where('warehouse_stocks.company_id', $produksiId)
@@ -103,17 +106,17 @@ class WarehouseStockResource extends Resource
                 'min_stock_qty' => ProductionSetting::select('min_stock_qty')
                     ->whereColumn('production_settings.ingredient_id', 'warehouse_stocks.ingredient_id')
                     ->limit(1),
-                'expired_qty' => \App\Models\WarehouseStockLot::selectRaw('coalesce(sum(qty_remaining), 0)')
+                'expired_qty' => WarehouseStockLot::selectRaw('coalesce(sum(qty_remaining), 0)')
                     ->whereColumn('warehouse_stock_lots.ingredient_id', 'warehouse_stocks.ingredient_id')
                     ->whereColumn('warehouse_stock_lots.company_id', 'warehouse_stocks.company_id')
                     ->where('qty_remaining', '>', 0)
                     ->whereNotNull('expiry_date')
                     ->where('expiry_date', '<', now()->toDateString()),
-                'nearest_expiry' => \App\Models\WarehouseStockLot::selectRaw('min(expiry_date)')
+                'nearest_expiry' => WarehouseStockLot::selectRaw('min(expiry_date)')
                     ->whereColumn('warehouse_stock_lots.ingredient_id', 'warehouse_stocks.ingredient_id')
                     ->whereColumn('warehouse_stock_lots.company_id', 'warehouse_stocks.company_id')
                     ->where('qty_remaining', '>', 0),
-                'last_movement_at' => \App\Models\WarehouseStockMovement::select('created_at')
+                'last_movement_at' => WarehouseStockMovement::select('created_at')
                     ->whereColumn('warehouse_stock_movements.ingredient_id', 'warehouse_stocks.ingredient_id')
                     ->whereColumn('warehouse_stock_movements.company_id', 'warehouse_stocks.company_id')
                     ->orderByDesc('created_at')

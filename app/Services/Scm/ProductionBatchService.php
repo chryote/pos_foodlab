@@ -5,6 +5,7 @@ namespace App\Services\Scm;
 use App\Models\Company;
 use App\Models\Ingredient;
 use App\Models\ProductionBatch;
+use App\Models\ProductionSetting;
 use App\Models\PurchaseOrder;
 use App\Models\User;
 use App\Models\WarehouseStockMovement;
@@ -45,9 +46,7 @@ class ProductionBatchService
         'lainnya' => 'Lainnya',
     ];
 
-    public function __construct(private WarehouseLotService $lots)
-    {
-    }
+    public function __construct(private WarehouseLotService $lots) {}
 
     public function start(PurchaseOrder $purchaseOrder, User $producedBy): ProductionBatch
     {
@@ -140,7 +139,7 @@ class ProductionBatchService
             throw new RuntimeException('PO ini sudah punya batch produksi.');
         }
 
-        $produksi = Company::where('type', 'produksi')->first();
+        $produksi = Company::firstForOperationalRole('produksi');
 
         if (! $produksi) {
             throw new RuntimeException('PT Produksi belum terdaftar di sistem.');
@@ -188,7 +187,7 @@ class ProductionBatchService
 
     /**
      * @param  array<int, array{ingredient_id: int, qty_dihasilkan: float, expiry_date?: string|null}>  $itemsProduced
-     *        `expiry_date` kosong → default = hari selesai + masa simpan bahan (bila bahan mencatat kedaluwarsa).
+     *                                                                                                                  `expiry_date` kosong → default = hari selesai + masa simpan bahan (bila bahan mencatat kedaluwarsa).
      * @param  ?string  $shortfallReason  wajib bila ada bahan PO yang hasilnya di bawah rencana
      * @param  bool  $createBackorder  buat PO susulan otomatis untuk kekurangannya
      */
@@ -202,7 +201,7 @@ class ProductionBatchService
             throw new RuntimeException('Minimal 1 item hasil produksi harus diisi.');
         }
 
-        $companyProduksi = Company::where('type', 'produksi')->first();
+        $companyProduksi = Company::firstForOperationalRole('produksi');
 
         if (! $companyProduksi) {
             throw new RuntimeException('PT Produksi belum terdaftar di sistem (companies.type=produksi) — jalankan CompanyStructureSeeder dulu.');
@@ -458,7 +457,7 @@ class ProductionBatchService
      */
     public function stockSuggestions(): array
     {
-        $produksi = Company::where('type', 'produksi')->first();
+        $produksi = Company::firstForOperationalRole('produksi');
 
         if (! $produksi) {
             return [];
@@ -466,7 +465,7 @@ class ProductionBatchService
 
         $days = max(1, (int) config('production.stock_days'));
 
-        return \App\Models\ProductionSetting::with('ingredient')
+        return ProductionSetting::with('ingredient')
             ->where('target_daily_qty', '>', 0)
             ->get()
             ->filter(fn ($s) => $s->ingredient->is_active)

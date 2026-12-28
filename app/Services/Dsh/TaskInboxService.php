@@ -7,7 +7,6 @@ use App\Filament\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
 use App\Filament\Resources\Feedbacks\FeedbackResource;
 use App\Filament\Resources\PackingOrders\PackingOrderResource;
-use App\Filament\Resources\PayrollPeriods\PayrollPeriodResource;
 use App\Filament\Resources\ProductionBatches\ProductionBatchResource;
 use App\Filament\Resources\ProductionOrders\ProductionOrderResource;
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
@@ -22,7 +21,6 @@ use App\Models\DeliveryInvoice;
 use App\Models\Feedback;
 use App\Models\OutletStockLot;
 use App\Models\PackingOrder;
-use App\Models\PayrollPeriod;
 use App\Models\ProductionBatch;
 use App\Models\PurchaseOrder;
 use App\Models\ReceivingClaim;
@@ -224,10 +222,6 @@ class TaskInboxService
 
     private function adminTasks(): Collection
     {
-        $draftPast = PayrollPeriod::where('status', 'draft')->where('period_month', '<', now()->startOfMonth()->toDateString());
-
-        $finalUnpaid = PayrollPeriod::where('status', 'final');
-
         return collect([
             $this->fromQuery('po_approval', 'Order bahan menunggu persetujuan', 'clipboard-document-check',
                 PurchaseOrder::where('status', 'menunggu_approval_spv'), 'created_at', PurchaseOrderResource::getUrl('index')),
@@ -243,12 +237,6 @@ class TaskInboxService
                 Feedback::where('status', 'baru'), 'created_at', FeedbackResource::getUrl('index')),
             $this->fromQuery('handover_confirm', 'Setoran menunggu konfirmasi lunas', 'banknotes',
                 CashHandover::where('status', 'disetor'), 'deposited_at', CashHandoverResource::getUrl('index')),
-            $this->make('payroll_finalize', 'Periode gaji belum difinalkan', 'wallet', (clone $draftPast)->count(),
-                ($min = (clone $draftPast)->min('period_month')) ? Carbon::parse($min)->endOfMonth() : null, PayrollPeriodResource::getUrl('index'),
-                (string) (clone $draftPast)->max('id')),
-            $this->make('payroll_pay', 'Gaji final belum ditandai dibayar', 'banknotes', (clone $finalUnpaid)->count(),
-                ($min = (clone $finalUnpaid)->min('updated_at')) ? Carbon::parse($min) : null, PayrollPeriodResource::getUrl('index'),
-                (string) (clone $finalUnpaid)->max('id')),
         ])->filter();
     }
 

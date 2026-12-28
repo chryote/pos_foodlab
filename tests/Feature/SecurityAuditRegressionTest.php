@@ -266,17 +266,11 @@ class SecurityAuditRegressionTest extends TestCase
             Livewire::test(ListOutlets::class)
                 ->assertActionHidden(TestAction::make('rotatePin')->table($this->outlet))
                 ->assertActionHidden(TestAction::make('rotateSharedCredential')->table($this->outlet))
-                ->assertActionHidden(TestAction::make('toggleActive')->table($this->outlet))
                 ->call('mountAction', 'rotatePin', [], ['table' => true, 'recordKey' => (string) $this->outlet->getKey()])
-                ->assertSet('mountedActions', [])
-                ->call('mountAction', 'toggleActive', [], ['table' => true, 'recordKey' => (string) $this->outlet->getKey()])
                 ->assertSet('mountedActions', []);
 
             Livewire::test(ListCompanies::class)
-                ->assertActionHidden(TestAction::make('rotateSharedCredential')->table($this->penjualan))
-                ->assertActionHidden(TestAction::make('toggleActive')->table($this->penjualan))
-                ->call('mountAction', 'toggleActive', [], ['table' => true, 'recordKey' => (string) $this->penjualan->getKey()])
-                ->assertSet('mountedActions', []);
+                ->assertActionHidden(TestAction::make('rotateSharedCredential')->table($this->penjualan));
 
             Livewire::test(ListCancellationRequests::class)
                 ->assertActionHidden(TestAction::make('approve')->table($cancellation))

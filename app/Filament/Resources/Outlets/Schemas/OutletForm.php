@@ -16,24 +16,24 @@ class OutletForm
     public static function configure(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Identitas Outlet')
+            Section::make('Identitas Outlet (Sinkronisasi ERP)')
+                ->description('Identitas dan status aktif outlet dikelola di ERP. Pada POS hanya pengaturan operasional POS di bawah yang dapat diubah.')
                 ->columns(2)
                 ->schema([
                     Select::make('company_id')
                         ->label('Perusahaan (PT)')
-                        ->options(fn () => Company::where('type', 'penjualan')->orderBy('name')->pluck('name', 'id'))
-                        ->default(fn () => Company::where('type', 'penjualan')->value('id'))
-                        ->required()
+                        ->options(fn () => Company::query()->orderBy('name')->pluck('name', 'id'))
+                        ->disabled()
+                        ->dehydrated(false)
                         ->native(false),
                     TextInput::make('name')
                         ->label('Nama Outlet')
-                        ->required()
-                        ->maxLength(255)
-                        ->unique(table: 'outlets', column: 'name', ignoreRecord: true)
-                        ->helperText('Dipakai juga sebagai awalan username kredensial harian kasir.'),
+                        ->disabled()
+                        ->dehydrated(false),
                     TextInput::make('address')
                         ->label('Alamat')
-                        ->maxLength(255)
+                        ->disabled()
+                        ->dehydrated(false)
                         ->columnSpanFull(),
                     TextInput::make('modal_awal')
                         ->label('Modal Awal Outlet')
@@ -44,8 +44,9 @@ class OutletForm
                         ->helperText('Jika diisi, shift kasir langsung memakai nominal ini. Jika dikosongkan, kasir diminta mencatat modal satu kali saat shift pertama, lalu otomatis memakai modal dari tutup shift.'),
                     Toggle::make('is_active')
                         ->label('Aktif')
-                        ->default(true)
-                        ->helperText('Outlet nonaktif tidak menerima transaksi baru, riwayat tetap utuh.'),
+                        ->disabled()
+                        ->dehydrated(false)
+                        ->helperText('Status aktif/nonaktif disinkronkan dari ERP.'),
                 ]),
 
             SharedCredentialSupport::section(

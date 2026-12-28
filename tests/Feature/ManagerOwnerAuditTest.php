@@ -100,8 +100,8 @@ class ManagerOwnerAuditTest extends TestCase
         $this->assertStringContainsString('laporan-region', $handover['url']);
         $this->assertTrue($handover['overdue']);
 
-        $this->assertStringContainsString('laporan-keuangan', $byLabel['Periode gaji belum difinalkan']['url']);
-        $this->assertStringContainsString('laporan-keuangan', $byLabel['Gaji final belum ditandai dibayar']['url']);
+        $this->assertFalse($byLabel->has('Periode gaji belum difinalkan'));
+        $this->assertFalse($byLabel->has('Gaji final belum ditandai dibayar'));
         $this->assertTrue($items->first()['overdue'], 'yang lewat batas ada di atas');
         $this->assertTrue($items->every(fn ($i) => $i['url'] === null || ! str_contains($i['url'], '/cash-handovers')), 'tautan ke laporan, bukan halaman aksi');
         $this->assertNull($items->first(fn ($i) => str_contains($i['label'], 'Outlet belum punya SPV')), 'tidak ada peringatan SPV Regional');

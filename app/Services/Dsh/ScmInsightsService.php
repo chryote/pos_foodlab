@@ -85,7 +85,7 @@ class ScmInsightsService
      */
     public function warehouseStock(): array
     {
-        $produksiId = Company::where('type', 'produksi')->value('id');
+        $produksiId = Company::idForOperationalRole('produksi');
         $stocks = WarehouseStock::where('company_id', $produksiId)->pluck('current_stock', 'ingredient_id');
         $expired = WarehouseStockLot::where('company_id', $produksiId)->where('qty_remaining', '>', 0)
             ->whereNotNull('expiry_date')->where('expiry_date', '<', now()->toDateString())

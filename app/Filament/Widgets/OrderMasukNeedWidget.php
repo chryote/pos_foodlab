@@ -28,7 +28,7 @@ class OrderMasukNeedWidget extends Widget
     /** @return list<array{name:string, unit:string, need:float, stock:float, orders:int}> */
     public function getRows(): array
     {
-        $produksiId = Company::where('type', 'produksi')->value('id');
+        $produksiId = Company::idForOperationalRole('produksi');
         $stocks = WarehouseStock::where('company_id', $produksiId)->pluck('current_stock', 'ingredient_id');
 
         $rows = [];

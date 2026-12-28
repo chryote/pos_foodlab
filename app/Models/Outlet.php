@@ -10,7 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 
-#[Fillable(['company_id', 'name', 'address', 'modal_awal', 'shared_username', 'shared_password', 'is_active'])]
+#[Fillable(['erp_id', 'company_id', 'code', 'name', 'address', 'modal_awal', 'shared_username', 'shared_password', 'is_active'])]
 #[Hidden(['shared_password', 'shared_password_encrypted', 'pin_hash', 'pin_encrypted'])]
 class Outlet extends Model
 {
@@ -19,6 +19,7 @@ class Outlet extends Model
     protected function casts(): array
     {
         return [
+            'erp_id' => 'integer',
             'modal_awal' => 'decimal:2',
             'is_active' => 'boolean',
             'pin_encrypted' => 'encrypted',

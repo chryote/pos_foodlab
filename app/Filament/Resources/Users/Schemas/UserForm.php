@@ -49,10 +49,10 @@ class UserForm
                             Select::make('company_id')
                                 ->label('PT')
                                 ->options(function (Get $get) {
-                                    $type = Svc::ROLE_COMPANY_TYPE[$get('role')] ?? null;
+                                    $role = Svc::ROLE_COMPANY_TYPE[$get('role')] ?? null;
 
-                                    return $type
-                                        ? Company::where('type', $type)->orderBy('name')->pluck('name', 'id')
+                                    return $role
+                                        ? Company::query()->forOperationalRole($role)->orderBy('name')->pluck('name', 'id')
                                         : [];
                                 })
                                 ->required()

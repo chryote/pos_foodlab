@@ -362,7 +362,7 @@ class ReturnRequestService
             throw new RuntimeException('Pemeriksaan ini hanya untuk retur kelebihan stok.');
         }
 
-        $produksi = Company::where('type', 'produksi')->first();
+        $produksi = Company::firstForOperationalRole('produksi');
 
         if (! $produksi) {
             throw new RuntimeException('PT Produksi belum terdaftar di sistem.');

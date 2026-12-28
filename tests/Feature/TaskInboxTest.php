@@ -151,7 +151,7 @@ class TaskInboxTest extends TestCase
         $this->assertTrue($byKey['invoice_approval']['overdue']);            // 30 jam > SLA 24 jam
         $this->assertSame(1, $byKey['handover_confirm']['count']);
         $this->assertTrue($byKey['handover_confirm']['overdue']);            // 2 hari > SLA 48 jam
-        $this->assertSame(1, $byKey['payroll_finalize']['count']);           // hanya periode yang sudah lewat
+        $this->assertFalse($byKey->has('payroll_finalize'));                 // penggajian POS dinonaktifkan
     }
 
     // ---- Tandai sudah dibaca -------------------------------------------------

@@ -476,7 +476,7 @@ class DeliveryInvoiceService
 
         $company = $invoice->responsible === 'outlet'
             ? $invoice->outlet?->company_id
-            : Company::where('type', $invoice->responsible)->value('id');
+            : Company::idForOperationalRole((string) $invoice->responsible);
 
         ReceivingClaim::create([
             'delivery_invoice_id' => $invoice->id,

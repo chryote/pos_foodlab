@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\Feedbacks\FeedbackResource;
 use App\Filament\Resources\Feedbacks\Pages\ListFeedbacks;
-use App\Filament\Resources\PayrollPeriods\Pages\ListPayrollPeriods;
 use App\Filament\Resources\PayrollPeriods\Pages\ViewPayrollPeriod;
 use App\Filament\Resources\PayrollPeriods\RelationManagers\PayslipsRelationManager;
 use App\Filament\Widgets\AdminWorkListWidget;
@@ -287,21 +286,12 @@ class AdminLanjutanTest extends TestCase
         $try(fn () => $svc->generate($this->penjualan, now()->subMonth()->format('Y-m')), 'tidak bisa digenerate ulang');
     }
 
-    public function test_payroll_table_action_marks_paid_and_inbox_lists_final_unpaid_periods(): void
+    public function test_payroll_is_deactivated_and_inbox_does_not_list_payroll_tasks(): void
     {
-        $final = $this->period($this->penjualan, 'final', 1);
+        $this->period($this->penjualan, 'final', 1);
         $this->actingAs($this->admin);
 
-        $item = Livewire::test(AdminWorkListWidget::class)->instance()->getItems()->firstWhere('key', 'payroll_pay');
-        $this->assertSame(1, $item['count']);
-
-        Livewire::test(ListPayrollPeriods::class)
-            ->assertTableActionVisible('markPaid', $final)
-            ->callAction(TestAction::make('markPaid')->table($final), ['paid_on' => now()->toDateString(), 'payment_note' => 'Transfer'])
-            ->assertHasNoActionErrors();
-
-        $this->assertSame('dibayar', $final->fresh()->status);
-        Livewire::test(ListPayrollPeriods::class)->assertTableActionHidden('markPaid', $final);
         $this->assertNull(Livewire::test(AdminWorkListWidget::class)->instance()->getItems()->firstWhere('key', 'payroll_pay'));
+        $this->assertNull(Livewire::test(AdminWorkListWidget::class)->instance()->getItems()->firstWhere('key', 'payroll_finalize'));
     }
 }

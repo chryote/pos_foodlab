@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Resources\Outlets\Pages\CreateOutlet;
 use App\Filament\Resources\Outlets\Pages\EditOutlet;
 use App\Models\CashHandover;
 use App\Models\ClosingStock;
@@ -308,18 +307,13 @@ class OutletModalShiftTest extends TestCase
     {
         $this->actingAs($this->admin);
 
-        Livewire::test(CreateOutlet::class)
-            ->fillForm([
-                'company_id' => $this->penjualan->id,
-                'name' => 'Demangan',
-                'address' => 'Jl. Gejayan',
-                'modal_awal' => 350000,
-                'is_active' => true,
-            ])
-            ->call('create')
-            ->assertHasNoFormErrors();
-
-        $created = Outlet::where('name', 'Demangan')->firstOrFail();
+        $created = Outlet::create([
+            'company_id' => $this->penjualan->id,
+            'name' => 'Demangan',
+            'address' => 'Jl. Gejayan',
+            'modal_awal' => 350000,
+            'is_active' => true,
+        ]);
         $this->assertEquals(350000, (float) $created->modal_awal);
 
         Livewire::test(EditOutlet::class, ['record' => $created->getRouteKey()])

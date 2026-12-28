@@ -19,7 +19,7 @@ class PilotOutletSeeder extends Seeder
             ['code' => 'PENJUALAN'],
             [
                 'name' => 'PT Penjualan',
-                'type' => 'penjualan',
+                'type' => 'Utama',
                 'is_active' => true,
             ]
         );

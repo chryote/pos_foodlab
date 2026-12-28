@@ -20,11 +20,11 @@ class CompanyStructureSeeder extends Seeder
     public function run(): void
     {
         $companies = [
-            ['name' => 'PT Penjualan', 'code' => 'PENJUALAN', 'type' => 'penjualan', 'shared_username' => 'penjualan.staff'],
-            ['name' => 'PT Holding', 'code' => 'HOLDING', 'type' => 'holding', 'shared_username' => 'holding.staff'],
-            ['name' => 'PT Produksi', 'code' => 'PRODUKSI', 'type' => 'produksi', 'shared_username' => 'produksi.staff'],
-            ['name' => 'PT Packing', 'code' => 'PACKING', 'type' => 'packing', 'shared_username' => 'packing.staff'],
-            ['name' => 'PT Pengiriman', 'code' => 'PENGIRIMAN', 'type' => 'pengiriman', 'shared_username' => 'pengiriman.staff'],
+            ['name' => 'PT Penjualan', 'code' => 'PENJUALAN', 'type' => 'Utama', 'shared_username' => 'penjualan.staff'],
+            ['name' => 'PT Holding', 'code' => 'HOLDING', 'type' => 'Utama', 'shared_username' => 'holding.staff'],
+            ['name' => 'PT Produksi', 'code' => 'PRODUKSI', 'type' => 'Bahan', 'shared_username' => 'produksi.staff'],
+            ['name' => 'PT Packing', 'code' => 'PACKING', 'type' => 'Packing', 'shared_username' => 'packing.staff'],
+            ['name' => 'PT Pengiriman', 'code' => 'PENGIRIMAN', 'type' => 'Kelengkapan', 'shared_username' => 'pengiriman.staff'],
         ];
 
         $usersPerCompany = [

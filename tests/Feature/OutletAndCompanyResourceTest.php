@@ -3,11 +3,8 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\Companies\CompanyResource;
-use App\Filament\Resources\Companies\Pages\CreateCompany;
-use App\Filament\Resources\Companies\Pages\EditCompany;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Filament\Resources\Outlets\OutletResource;
-use App\Filament\Resources\Outlets\Pages\CreateOutlet;
 use App\Filament\Resources\Outlets\Pages\EditOutlet;
 use App\Filament\Resources\Outlets\Pages\ListOutlets;
 use App\Models\Company;
@@ -37,8 +34,8 @@ class OutletAndCompanyResourceTest extends TestCase
         $this->assertStringEndsWith('_test', config('database.connections.mysql.database'));
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        $this->holding = Company::create(['name' => 'PT Holding', 'code' => 'HOLDING', 'type' => 'holding']);
-        $this->penjualan = Company::create(['name' => 'PT Penjualan', 'code' => 'PENJUALAN', 'type' => 'penjualan']);
+        $this->holding = Company::create(['name' => 'PT Holding', 'code' => 'HOLDING', 'type' => 'Utama']);
+        $this->penjualan = Company::create(['name' => 'PT Penjualan', 'code' => 'PENJUALAN', 'type' => 'Utama']);
         $this->admin = $this->makeUser('admin', 'admin_pusat', $this->holding);
     }
 
@@ -64,9 +61,11 @@ class OutletAndCompanyResourceTest extends TestCase
 
         $this->actingAs($this->admin);
         $this->assertTrue(OutletResource::canViewAny());
-        $this->assertTrue(OutletResource::canCreate());
+        $this->assertFalse(OutletResource::canCreate());
+        $this->assertTrue(OutletResource::canEdit(new Outlet));
         $this->assertTrue(CompanyResource::canViewAny());
-        $this->assertTrue(CompanyResource::canCreate());
+        $this->assertFalse(CompanyResource::canCreate());
+        $this->assertFalse(CompanyResource::canEdit(new Company));
 
         $manager = $this->makeUser('manajer', 'manajer_holding', $this->holding);
         $this->actingAs($manager);
@@ -83,119 +82,47 @@ class OutletAndCompanyResourceTest extends TestCase
         $this->assertFalse(CompanyResource::canViewAny());
     }
 
-    public function test_admin_can_create_edit_and_toggle_outlet(): void
+    public function test_admin_can_edit_pos_only_outlet_settings_without_mutating_erp_fields(): void
     {
         $this->actingAs($this->admin);
 
-        Livewire::test(CreateOutlet::class)
-            ->fillForm([
-                'company_id' => $this->penjualan->id,
-                'name' => 'Gejayan',
-                'address' => 'Jl. Affandi No. 10',
-                'is_active' => true,
-            ])
-            ->call('create')
-            ->assertHasNoFormErrors();
-
-        $outlet = Outlet::where('name', 'Gejayan')->firstOrFail();
-        $this->assertSame('Jl. Affandi No. 10', $outlet->address);
-        $this->assertTrue($outlet->is_active);
-        $this->assertDatabaseHas('activity_logs', ['action' => 'outlet.created', 'subject_id' => $outlet->id]);
-
-        Livewire::test(CreateOutlet::class)
-            ->fillForm([
-                'company_id' => $this->penjualan->id,
-                'name' => 'Gejayan',
-                'address' => 'Duplikat',
-                'is_active' => true,
-            ])
-            ->call('create')
-            ->assertHasFormErrors(['name' => 'unique']);
+        $outlet = Outlet::create([
+            'company_id' => $this->penjualan->id,
+            'name' => 'Gejayan',
+            'address' => 'Jl. Affandi No. 10',
+            'is_active' => true,
+        ]);
 
         Livewire::test(EditOutlet::class, ['record' => $outlet->getRouteKey()])
-            ->fillForm(['name' => 'Gejayan Baru', 'address' => 'Jl. Affandi No. 12'])
+            ->fillForm([
+                'name' => 'Gejayan Baru',
+                'address' => 'Jl. Affandi No. 12',
+                'modal_awal' => 350000,
+                'is_active' => false,
+            ])
             ->call('save')
             ->assertHasNoFormErrors();
 
-        $this->assertSame('Gejayan Baru', $outlet->fresh()->name);
+        $fresh = $outlet->fresh();
+        $this->assertSame('Gejayan', $fresh->name);
+        $this->assertSame('Jl. Affandi No. 10', $fresh->address);
+        $this->assertTrue($fresh->is_active);
+        $this->assertEquals(350000, (float) $fresh->modal_awal);
         $this->assertDatabaseHas('activity_logs', ['action' => 'outlet.updated', 'subject_id' => $outlet->id]);
-
-        Livewire::test(ListOutlets::class)
-            ->assertCanSeeTableRecords([$outlet->fresh()])
-            ->callTableAction('toggleActive', $outlet->fresh())
-            ->assertHasNoTableActionErrors();
-
-        $this->assertFalse($outlet->fresh()->is_active);
-        $this->assertDatabaseHas('activity_logs', ['action' => 'outlet.deactivated', 'subject_id' => $outlet->id]);
-    }
-
-    public function test_admin_can_create_edit_and_toggle_company(): void
-    {
-        $this->actingAs($this->admin);
-
-        Livewire::test(CreateCompany::class)
-            ->fillForm([
-                'code' => 'produksi_2',
-                'name' => 'PT Produksi Barat',
-                'type' => 'produksi',
-                'is_active' => true,
-            ])
-            ->call('create')
-            ->assertHasNoFormErrors();
-
-        $company = Company::where('code', 'PRODUKSI_2')->firstOrFail();
-        $this->assertSame('PT Produksi Barat', $company->name);
-        $this->assertSame('produksi', $company->type);
-        $this->assertDatabaseHas('activity_logs', ['action' => 'company.created', 'subject_id' => $company->id]);
-
-        Livewire::test(CreateCompany::class)
-            ->fillForm([
-                'code' => 'HOLDING',
-                'name' => 'Duplikat',
-                'type' => 'holding',
-                'is_active' => true,
-            ])
-            ->call('create')
-            ->assertHasFormErrors(['code' => 'unique']);
-
-        Livewire::test(EditCompany::class, ['record' => $company->getRouteKey()])
-            ->fillForm(['name' => 'PT Produksi Barat Jaya'])
-            ->call('save')
-            ->assertHasNoFormErrors();
-
-        $this->assertSame('PT Produksi Barat Jaya', $company->fresh()->name);
-        $this->assertDatabaseHas('activity_logs', ['action' => 'company.updated', 'subject_id' => $company->id]);
-
-        Livewire::test(ListCompanies::class)
-            ->assertCanSeeTableRecords([$company->fresh()])
-            ->callTableAction('toggleActive', $company->fresh())
-            ->assertHasNoTableActionErrors();
-
-        $this->assertFalse($company->fresh()->is_active);
-        $this->assertDatabaseHas('activity_logs', ['action' => 'company.deactivated', 'subject_id' => $company->id]);
     }
 
     public function test_admin_can_set_keep_clear_and_rotate_shared_credentials_for_outlets_and_companies(): void
     {
         $this->actingAs($this->admin);
 
-        // Outlet: create with shared credentials
-        Livewire::test(CreateOutlet::class)
-            ->fillForm([
-                'company_id' => $this->penjualan->id,
-                'name' => 'Seturan',
-                'address' => 'Jl. Seturan',
-                'is_active' => true,
-                'shared_username' => 'seturan.pos',
-                'shared_password' => 'Kasir#2026',
-            ])
-            ->call('create')
-            ->assertHasNoFormErrors();
-
-        $outlet = Outlet::where('name', 'Seturan')->firstOrFail();
-        $this->assertSame('seturan.pos', $outlet->shared_username);
-        $this->assertTrue(Hash::check('Kasir#2026', $outlet->shared_password));
-        $this->assertSame('Kasir#2026', $outlet->shared_password_plain);
+        $outlet = Outlet::create([
+            'company_id' => $this->penjualan->id,
+            'name' => 'Seturan',
+            'address' => 'Jl. Seturan',
+            'is_active' => true,
+            'shared_username' => 'seturan.pos',
+            'shared_password' => 'Kasir#2026',
+        ]);
 
         Livewire::test(ListOutlets::class)
             ->assertCanSeeTableRecords([$outlet])
@@ -204,7 +131,7 @@ class OutletAndCompanyResourceTest extends TestCase
 
         // Edit without changing password keeps existing hash & encrypted password
         Livewire::test(EditOutlet::class, ['record' => $outlet->getRouteKey()])
-            ->fillForm(['address' => 'Jl. Seturan Raya', 'shared_password' => ''])
+            ->fillForm(['modal_awal' => 200000, 'shared_password' => ''])
             ->call('save')
             ->assertHasNoFormErrors();
 
@@ -231,20 +158,12 @@ class OutletAndCompanyResourceTest extends TestCase
         $this->assertNull($outlet->fresh()->shared_password);
         $this->assertNull($outlet->fresh()->shared_password_plain);
 
-        // Company: set shared credentials & rotate via table action
-        Livewire::test(EditCompany::class, ['record' => $this->penjualan->getRouteKey()])
-            ->fillForm(['shared_username' => 'penjualan.staff', 'shared_password' => 'Staff#2026'])
-            ->call('save')
-            ->assertHasNoFormErrors();
-
-        $this->assertSame('penjualan.staff', $this->penjualan->fresh()->shared_username);
-        $this->assertTrue(Hash::check('Staff#2026', $this->penjualan->fresh()->shared_password));
-
+        // Company: rotate shared credentials via table action on read-only CompaniesTable
         Livewire::test(ListCompanies::class)
             ->callTableAction('rotateSharedCredential', $this->penjualan->fresh())
             ->assertHasNoTableActionErrors();
 
-        $this->assertFalse(Hash::check('Staff#2026', $this->penjualan->fresh()->shared_password));
+        $this->assertNotNull($this->penjualan->fresh()->shared_password);
         $this->assertDatabaseHas('activity_logs', ['action' => 'company.shared_credential_rotated', 'subject_id' => $this->penjualan->id]);
     }
 }

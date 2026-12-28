@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Companies\Schemas;
 
 use App\Filament\Support\SharedCredentialSupport;
+use App\Models\Company;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -12,13 +13,7 @@ use Illuminate\Support\Str;
 
 class CompanyForm
 {
-    public const TYPES = [
-        'holding' => 'Holding',
-        'produksi' => 'Produksi',
-        'packing' => 'Packing',
-        'pengiriman' => 'Pengiriman',
-        'penjualan' => 'Penjualan',
-    ];
+    public const TYPES = Company::TYPES;
 
     public static function configure(Schema $schema): Schema
     {

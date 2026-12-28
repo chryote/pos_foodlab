@@ -9,6 +9,7 @@ use App\Models\PurchaseOrder;
 use App\Models\User;
 use App\Models\WarehouseStockMovement;
 use App\Services\ActivityLogger;
+use App\Support\QcChecklist;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -44,9 +45,7 @@ class PackingOrderService
     /** Kemas ulang paling banyak 2x - setelah itu wajib dimusnahkan dan diproduksi ulang. */
     public const MAX_REPACK = 2;
 
-    public function __construct(private WarehouseLotService $lots)
-    {
-    }
+    public function __construct(private WarehouseLotService $lots) {}
 
     /**
      * Paket menunggu dikemas dibuat OTOMATIS begitu batch pesanan / dari-stok selesai (dipanggil `ProductionBatchService`),
@@ -93,7 +92,7 @@ class PackingOrderService
     public function pickList(PackingOrder $packing): array
     {
         $batch = $packing->productionBatch->loadMissing('items.ingredient', 'purchaseOrder.items');
-        $produksi = Company::where('type', 'produksi')->first();
+        $produksi = Company::firstForOperationalRole('produksi');
         $ordered = $batch->purchaseOrder?->items->mapWithKeys(fn ($i) => [$i->ingredient_id => (float) ($i->qty_disetujui ?? $i->qty_diminta)]);
 
         return $batch->items->groupBy('ingredient_id')->map(function ($rows) use ($ordered, $produksi) {
@@ -151,7 +150,7 @@ class PackingOrderService
             throw new RuntimeException('Minimal 1 item hasil kemas harus diisi.');
         }
 
-        $companyProduksi = Company::where('type', 'produksi')->first();
+        $companyProduksi = Company::firstForOperationalRole('produksi');
 
         if (! $companyProduksi) {
             throw new RuntimeException('PT Produksi belum terdaftar di sistem (companies.type=produksi).');
@@ -344,7 +343,7 @@ class PackingOrderService
             throw new RuntimeException('Foto bukti QC maksimal '.config('qc.max_photos').' lembar.');
         }
 
-        if ($passed && \App\Support\QcChecklist::missing($checklist) !== []) {
+        if ($passed && QcChecklist::missing($checklist) !== []) {
             throw new RuntimeException('Semua poin daftar periksa QC harus dicentang sebelum paket dinyatakan lolos.');
         }
 
