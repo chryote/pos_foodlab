@@ -14,6 +14,7 @@ use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\DocumentService;
+use App\Services\Keu\LedgerPostingService;
 use App\Services\Scm\ShipmentService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -195,6 +196,7 @@ class DeliveryInvoiceService
             $this->settleStock($invoice);
             $this->poOf($invoice)?->update(['status' => 'diterima']);
             $this->createClaim($invoice, $admin);
+            app(LedgerPostingService::class)->postDeliveryInvoice($invoice->fresh(['items.ingredient', 'outlet.company']));
         });
 
         ActivityLogger::log('invoice.approved', "Menyetujui penerimaan {$invoice->invoice_no} (stok outlet bertambah)".($invoice->responsible ? ' — penanggung selisih: '.self::RESPONSIBLE[$invoice->responsible] : ''), $invoice, [

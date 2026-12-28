@@ -13,6 +13,7 @@ use App\Models\StockMovement;
 use App\Services\ActivityLogger;
 use App\Services\IdempotencyConflictException;
 use App\Services\IdempotencyService;
+use App\Services\Keu\LedgerPostingService;
 use App\Services\Pos\OrderCancellationService;
 use App\Services\Pos\OutletLotService;
 use App\Support\IngredientGroups;
@@ -200,6 +201,7 @@ class ClosingStockController extends Controller
                 }
 
                 $closingStock->update(['has_kerugian' => $hasKerugian, 'kerugian_nilai' => $kerugianNilai]);
+                app(LedgerPostingService::class)->postClosingStock($closingStock->fresh(['items.ingredient', 'outlet']));
 
                 $autoApprovedCount = app(OrderCancellationService::class)->autoApprovePendingForShift($lockedShift, Auth::user());
 

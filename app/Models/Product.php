@@ -51,6 +51,28 @@ class Product extends Model
         });
     }
 
+    public function ledgerRecipeCostSnapshot(): ?float
+    {
+        $this->loadMissing('ingredients.ingredient');
+
+        if ($this->ingredients->isEmpty()) {
+            return null;
+        }
+
+        foreach ($this->ingredients as $line) {
+            $ingredient = $line->ingredient;
+            $unitCost = (float) $ingredient?->transfer_price > 0
+                ? (float) $ingredient->transfer_price
+                : (float) $ingredient?->cost_per_unit;
+
+            if (! $ingredient || $unitCost <= 0) {
+                return null;
+            }
+        }
+
+        return round($this->recipeCost(), 4);
+    }
+
     /** Margin (persen) terhadap harga jual; null bila harga 0. */
     public function marginPercent(): ?float
     {

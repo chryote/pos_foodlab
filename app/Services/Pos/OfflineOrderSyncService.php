@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\IdempotencyConflictException;
 use App\Services\IdempotencyService;
+use App\Services\Keu\LedgerPostingService;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -31,6 +32,7 @@ class OfflineOrderSyncService
         private readonly CouponService $coupons,
         private readonly IdempotencyService $idempotency,
         private readonly ShiftService $shiftService,
+        private readonly LedgerPostingService $ledger,
     ) {}
 
     /**
@@ -103,6 +105,7 @@ class OfflineOrderSyncService
         $clientInvoiceNo = ($rawClientInvoice !== '' && preg_match('/^[A-Za-z0-9_-]{1,60}$/', $rawClientInvoice) === 1)
             ? $rawClientInvoice
             : null;
+        $ledger = $this->ledger;
 
         try {
             $outcome = $this->idempotency->run($scope, $idempotencyKey, $payload, function () use (
@@ -112,7 +115,8 @@ class OfflineOrderSyncService
                 $items,
                 $orderCreatedAt,
                 $clientInvoiceNo,
-                $idempotencyKey
+                $idempotencyKey,
+                $ledger,
             ) {
                 $warnings = [];
 
@@ -191,6 +195,7 @@ class OfflineOrderSyncService
                         'product_id' => $product->id,
                         'qty' => $item['qty'],
                         'price' => $product->price,
+                        'hpp_per_unit' => $ledger->snapshotHppPerUnit($product),
                     ]);
                 }
 
@@ -232,6 +237,7 @@ class OfflineOrderSyncService
                 }
 
                 $this->stockDeduction->deductForOrder($order->load('items'), $orderCreatedAt);
+                $ledger->postOrder($order->load('items'));
                 $order->load('items.product', 'coupon', 'payment');
 
                 $receipt = [

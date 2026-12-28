@@ -7,6 +7,7 @@ use App\Models\Outlet;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\Keu\LedgerPostingService;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -69,6 +70,7 @@ class CashHandoverService
             ]);
 
             $handover->shifts()->attach($shifts->pluck('id'));
+            app(LedgerPostingService::class)->postCashHandoverTake($handover->load('outlet'));
 
             return $handover;
         });
@@ -138,6 +140,7 @@ class CashHandoverService
                 'status' => 'lunas', 'confirmed_by' => $admin->id, 'confirmed_at' => now(),
                 'received_amount' => $actualReceived, 'variance_note' => $note, 'proof_path' => $proofPath,
             ]);
+            app(LedgerPostingService::class)->postCashHandoverConfirmation($locked->fresh(['outlet']));
 
             return $locked->fresh();
         });

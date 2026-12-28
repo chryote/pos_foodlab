@@ -20,6 +20,7 @@ use App\Models\UserOutletRole;
 use App\Services\ActivityLogger;
 use App\Services\IdempotencyConflictException;
 use App\Services\IdempotencyService;
+use App\Services\Keu\LedgerPostingService;
 use App\Services\Pos\AttendanceService;
 use App\Services\Pos\CouponService;
 use App\Services\Pos\InsufficientStockException;
@@ -172,7 +173,7 @@ class OrderController extends Controller
         ]);
     }
 
-    public function store(Request $request, StockDeductionService $stockDeduction, CouponService $coupons, IdempotencyService $idempotency)
+    public function store(Request $request, StockDeductionService $stockDeduction, CouponService $coupons, IdempotencyService $idempotency, LedgerPostingService $ledger)
     {
         $data = $request->validate([
             'idempotency_key' => ['nullable', 'string', 'max:100'],
@@ -258,7 +259,7 @@ class OrderController extends Controller
         $kasirName = Auth::user()->name;
 
         try {
-            $outcome = $idempotency->run($scope, $idempotencyKey, $payload, function () use ($data, $products, $total, $totalItemQty, $outlet, $shift, $isTunai, $isKupon, $isQris, $coupons, $stockDeduction, $kasirName) {
+            $outcome = $idempotency->run($scope, $idempotencyKey, $payload, function () use ($data, $products, $total, $totalItemQty, $outlet, $shift, $isTunai, $isKupon, $isQris, $coupons, $stockDeduction, $kasirName, $ledger) {
                 // Kunci outlet agar queue_no & invoice_no berurutan tanpa tabrakan antar-checkout bersamaan.
                 Outlet::whereKey($outlet->id)->lockForUpdate()->firstOrFail();
 
@@ -296,6 +297,7 @@ class OrderController extends Controller
                         'product_id' => $product->id,
                         'qty' => $item['qty'],
                         'price' => $product->price,
+                        'hpp_per_unit' => $ledger->snapshotHppPerUnit($product),
                     ]);
                 }
 
@@ -319,6 +321,7 @@ class OrderController extends Controller
                 // Cek stok + kurangi stok dalam transaksi yang sama (baris stok dikunci): pesanan yang kekurangan bahan batal seluruhnya.
                 $stockDeduction->assertAvailable($outlet->id, $data['items']);
                 $stockDeduction->deductForOrder($order->load('items'));
+                $ledger->postOrder($order->load('items'));
 
                 $order->load('items.product', 'coupon', 'payment');
 

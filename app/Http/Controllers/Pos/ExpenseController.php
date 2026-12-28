@@ -113,6 +113,7 @@ class ExpenseController extends Controller
             'items' => ['required', 'array', 'min:1'],
             'items.*.ingredient_id' => ['required', 'integer', 'exists:ingredients,id'],
             'items.*.qty' => ['required', 'numeric', 'min:0.01'],
+            'items.*.unit_cost' => ['required', 'numeric', 'min:0.01'],
             'items.*.expiry_date' => ['nullable', 'date'],
             'nominal' => ['required', 'numeric', 'min:1'],
             'note' => ['nullable', 'string', 'max:255'],
@@ -132,6 +133,7 @@ class ExpenseController extends Controller
             'items' => collect($data['items'])->map(fn (array $row): array => [
                 'ingredient_id' => (int) $row['ingredient_id'],
                 'qty' => (float) $row['qty'],
+                'unit_cost' => (float) $row['unit_cost'],
                 'expiry_date' => $row['expiry_date'] ?? null,
             ])->values()->all(),
             'nominal' => (float) $data['nominal'],

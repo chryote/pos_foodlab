@@ -72,7 +72,7 @@ function FileField({ id, label, hint, file, onChange }) {
 
 /** Belanja bahan: satu nota, satu nominal total, beberapa bahan; stok outlet bertambah dan pengeluaran tercatat sekaligus. */
 function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
-    const emptyRow = () => ({ ingredient_id: '', qty: '', expiry_date: '' });
+    const emptyRow = () => ({ ingredient_id: '', qty: '', unit_cost: '', expiry_date: '' });
     const [rows, setRows] = useState([emptyRow()]);
     const [nominal, setNominal] = useState('');
     const [note, setNote] = useState('');
@@ -88,8 +88,10 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
 
     const byId = useMemo(() => Object.fromEntries(purchasable.map((i) => [String(i.id), i])), [purchasable]);
     const used = rows.map((r) => r.ingredient_id).filter(Boolean);
-    const rowValid = (r) => r.ingredient_id && Number(r.qty) > 0 && (!byId[r.ingredient_id]?.trackExpiry || r.expiry_date);
-    const valid = rows.every(rowValid) && Number(nominal) > 0 && notaFile && goodsFile;
+    const rowValid = (r) => r.ingredient_id && Number(r.qty) > 0 && Number(r.unit_cost) > 0 && (!byId[r.ingredient_id]?.trackExpiry || r.expiry_date);
+    const itemTotal = rows.reduce((sum, row) => sum + Number(row.qty || 0) * Number(row.unit_cost || 0), 0);
+    const matchesNominal = Math.abs(Math.round(itemTotal * 100) - Math.round(Number(nominal || 0) * 100)) <= 1;
+    const valid = rows.every(rowValid) && Number(nominal) > 0 && matchesNominal && notaFile && goodsFile;
 
     function setRow(idx, patch) {
         setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
@@ -107,7 +109,7 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
             route('pos.dashboard.purchases.store'),
             {
                 idempotency_key: idempotencyKeyRef.current,
-                items: rows.map((r) => ({ ingredient_id: r.ingredient_id, qty: r.qty, expiry_date: byId[r.ingredient_id]?.trackExpiry ? r.expiry_date : null })),
+                items: rows.map((r) => ({ ingredient_id: r.ingredient_id, qty: r.qty, unit_cost: r.unit_cost, expiry_date: byId[r.ingredient_id]?.trackExpiry ? r.expiry_date : null })),
                 nominal,
                 note,
                 photo_nota: notaFile,
@@ -174,6 +176,17 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
                                         onChange={(e) => setRow(idx, { qty: e.target.value.replace(/[^0-9.]/g, '') })}
                                     />
                                 </div>
+                                <div className="flex flex-col gap-1">
+                                    <Label htmlFor={`purchase-unit-cost-${idx}`}>Harga per unit (Rp) <RequiredMark /></Label>
+                                    <Input
+                                        id={`purchase-unit-cost-${idx}`}
+                                        className="w-44"
+                                        inputMode="decimal"
+                                        placeholder="Harga sesuai nota"
+                                        value={r.unit_cost}
+                                        onChange={(e) => setRow(idx, { unit_cost: e.target.value.replace(/[^0-9.]/g, '') })}
+                                    />
+                                </div>
                                 {ing?.trackExpiry && (
                                     <div className="flex flex-col gap-1">
                                         <Label htmlFor={`purchase-expiry-${idx}`}>
@@ -197,6 +210,9 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
             <div className="flex flex-col gap-1">
                 <Label htmlFor="nominal-beli">Total nota (Rp) <RequiredMark /></Label>
                 <Input id="nominal-beli" inputMode="numeric" value={nominal} onChange={(e) => setNominal(e.target.value.replace(/\D/g, ''))} />
+                <p className="text-[13px] text-muted-foreground">
+                    Total rincian: {fmt(itemTotal)}. Harga tiap bahan harus mencakup persis total nota.
+                </p>
             </div>
             <div className="flex flex-col gap-1">
                 <Label htmlFor="note-beli">Keterangan (opsional)</Label>

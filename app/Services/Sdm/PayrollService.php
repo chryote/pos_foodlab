@@ -10,6 +10,7 @@ use App\Models\Payslip;
 use App\Models\PayslipComponent;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\Keu\LedgerPostingService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -24,6 +25,8 @@ use RuntimeException;
  */
 class PayrollService
 {
+    public function __construct(private readonly LedgerPostingService $ledger) {}
+
     public function generate(Company $company, string $periodMonth): PayrollPeriod
     {
         $period = PayrollPeriod::firstOrCreate(
@@ -64,19 +67,25 @@ class PayrollService
 
     public function finalize(PayrollPeriod $period): PayrollPeriod
     {
-        if ($period->isLocked()) {
-            throw new RuntimeException('Periode ini sudah final.');
-        }
+        return DB::transaction(function () use ($period): PayrollPeriod {
+            $period = PayrollPeriod::whereKey($period->id)->lockForUpdate()->firstOrFail();
 
-        if ($period->payslips()->count() === 0) {
-            throw new RuntimeException('Belum ada slip gaji di-generate untuk periode ini.');
-        }
+            if ($period->isLocked()) {
+                throw new RuntimeException('Periode ini sudah final.');
+            }
 
-        $period->update(['status' => 'final']);
+            if ($period->payslips()->count() === 0) {
+                throw new RuntimeException('Belum ada slip gaji di-generate untuk periode ini.');
+            }
 
-        ActivityLogger::log('payroll.finalized', 'Memfinalkan periode gaji '.Carbon::parse($period->period_month)->translatedFormat('F Y'), $period);
+            $period->update(['status' => 'final']);
+            $period = $period->fresh();
+            $this->ledger->postPayrollAccrual($period);
 
-        return $period;
+            ActivityLogger::log('payroll.finalized', 'Memfinalkan periode gaji '.Carbon::parse($period->period_month)->translatedFormat('F Y'), $period);
+
+            return $period;
+        });
     }
 
     /**
@@ -149,6 +158,7 @@ class PayrollService
             }
 
             $period->update(['status' => 'dibayar', 'paid_on' => $date->toDateString(), 'paid_by' => $admin->id, 'payment_note' => filled($note) ? trim($note) : null]);
+            $this->ledger->postPayrollPayment($period->fresh());
 
             ActivityLogger::log('payroll.paid', 'Menandai gaji '.Carbon::parse($period->period_month)->translatedFormat('F Y').' sudah dibayar ('.$date->format('d/m/Y').')', $period, [], $admin);
 

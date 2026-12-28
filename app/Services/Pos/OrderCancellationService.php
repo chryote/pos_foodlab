@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\Keu\LedgerPostingService;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -27,7 +28,10 @@ class OrderCancellationService
 
     public const AUTO_APPROVE_NOTE = 'Disetujui otomatis oleh sistem karena outlet sudah melakukan Closing Stock.';
 
-    public function __construct(private readonly CouponService $coupons) {}
+    public function __construct(
+        private readonly CouponService $coupons,
+        private readonly LedgerPostingService $ledger,
+    ) {}
 
     public function request(Order $order, User $kasir, ?string $note = null): CancellationRequest
     {
@@ -244,6 +248,7 @@ class OrderCancellationService
         ]);
 
         $order->update(['status' => 'dibatalkan']);
+        $this->ledger->reverseOrder($order);
         $this->coupons->restoreForCancelledOrder($order);
 
         $description = match (true) {

@@ -10,6 +10,7 @@ use App\Models\Shift;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\Keu\LedgerPostingService;
 use App\Services\Pos\OutletLotService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -26,6 +27,8 @@ use RuntimeException;
  */
 class ExpenseService
 {
+    public function __construct(private readonly LedgerPostingService $ledger) {}
+
     /**
      * @param  array<int, array{outlet_need_id:int|string, qty:int|float|string}>  $outletNeeds
      */
@@ -54,6 +57,7 @@ class ExpenseService
                 : [];
 
             ActivityLogger::log('expense.recorded', 'Pengeluaran Rp'.number_format($nominal, 0, ',', '.')." ({$category}) di {$outlet->name}", $expense, $context, $user);
+            $this->ledger->postExpense($expense);
 
             return $expense;
         });
@@ -93,7 +97,7 @@ class ExpenseService
     }
 
     /**
-     * @param  array<int, array{ingredient_id:int|string, qty:int|float|string, expiry_date?:?string}>  $items
+     * @param  array<int, array{ingredient_id:int|string, qty:int|float|string, unit_cost:int|float|string, expiry_date?:?string}>  $items
      */
     public function recordPurchase(Outlet $outlet, User $user, Shift $shift, float $nominal, array $items, ?string $note, string $photoPath, string $goodsPhotoPath): Expense
     {
@@ -120,6 +124,10 @@ class ExpenseService
                 throw new RuntimeException("Jumlah {$ingredient->name} harus lebih dari 0.");
             }
 
+            if ((float) ($row['unit_cost'] ?? 0) <= 0) {
+                throw new RuntimeException("Harga per unit {$ingredient->name} wajib lebih dari 0.");
+            }
+
             if ($ingredient->track_expiry) {
                 if (empty($row['expiry_date'])) {
                     throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} wajib diisi.");
@@ -129,6 +137,11 @@ class ExpenseService
                     throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} tidak boleh di masa lalu.");
                 }
             }
+        }
+
+        $itemTotal = round(collect($items)->sum(fn (array $row): float => (float) $row['qty'] * (float) $row['unit_cost']), 2);
+        if (abs($itemTotal - $nominal) > 0.01) {
+            throw new RuntimeException('Jumlah harga bahan harus sama dengan total nota (selisih maksimal Rp0,01).');
         }
 
         return DB::transaction(function () use ($outlet, $user, $shift, $nominal, $items, $note, $photoPath, $goodsPhotoPath, $ingredients) {
@@ -148,7 +161,12 @@ class ExpenseService
                 $qty = (float) $row['qty'];
                 $expiry = $ingredient->track_expiry ? Carbon::parse($row['expiry_date'])->startOfDay() : null;
 
-                $expense->items()->create(['ingredient_id' => $ingredient->id, 'qty' => $qty, 'expiry_date' => $expiry?->toDateString()]);
+                $expense->items()->create([
+                    'ingredient_id' => $ingredient->id,
+                    'qty' => $qty,
+                    'unit_cost' => (float) $row['unit_cost'],
+                    'expiry_date' => $expiry?->toDateString(),
+                ]);
 
                 $lots->increase($outlet->id, $ingredient->id, $qty, 'BELI-'.now()->format('Ymd'), 'manual', $expiry);
 
@@ -162,6 +180,7 @@ class ExpenseService
                 'bahan' => collect($items)->map(fn ($r) => ($ingredients[$r['ingredient_id']]->name).' x'.$r['qty'])->all(),
                 'perlu_ditinjau' => $expense->review_flag,
             ], $user);
+            $this->ledger->postExpense($expense->load('items.ingredient'));
 
             return $expense;
         });
@@ -209,7 +228,7 @@ class ExpenseService
         $row = $items[0];
         $ingredient = $ingredients[$row['ingredient_id']];
         $benchmark = (float) $ingredient->transfer_price > 0 ? (float) $ingredient->transfer_price : (float) $ingredient->cost_per_unit;
-        $unit = $nominal / (float) $row['qty'];
+        $unit = (float) $row['unit_cost'];
         $ratio = (float) config('kas.purchase_price_flag_ratio');
 
         if ($benchmark > 0 && $unit > $benchmark * $ratio) {

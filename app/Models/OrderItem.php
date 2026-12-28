@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['order_id', 'product_id', 'qty', 'price'])]
+#[Fillable(['order_id', 'product_id', 'qty', 'price', 'hpp_per_unit'])]
 class OrderItem extends Model
 {
     public $timestamps = false;
@@ -14,6 +14,7 @@ class OrderItem extends Model
     {
         return [
             'price' => 'decimal:2',
+            'hpp_per_unit' => 'decimal:4',
         ];
     }
 
