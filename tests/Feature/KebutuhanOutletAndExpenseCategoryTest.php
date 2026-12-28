@@ -109,7 +109,8 @@ class KebutuhanOutletAndExpenseCategoryTest extends TestCase
                 'is_active' => true,
             ])
             ->call('create')
-            ->assertHasNoFormErrors();
+            ->assertHasNoFormErrors()
+            ->assertRedirect(ExpenseCategoryResource::getUrl('index'));
 
         $created = ExpenseCategory::where('key', 'peralatan_outlet')->firstOrFail();
         $this->assertSame('Peralatan Outlet', $created->name);
@@ -179,7 +180,8 @@ class KebutuhanOutletAndExpenseCategoryTest extends TestCase
                 'is_active' => true,
             ])
             ->call('create')
-            ->assertHasNoFormErrors();
+            ->assertHasNoFormErrors()
+            ->assertRedirect(OutletNeedResource::getUrl('index'));
 
         $gunting = OutletNeed::where('name', 'Gunting')->firstOrFail();
         $this->assertSame('pcs', $gunting->unit);

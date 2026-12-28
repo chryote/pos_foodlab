@@ -15,4 +15,9 @@ class CreateIngredient extends CreateRecord
         $item = $this->getRecord();
         ActivityLogger::log('settings.item_created', "Menambah item {$item->code} {$item->name}", $item);
     }
+
+    protected function getRedirectUrl(): string
+    {
+        return $this->getResource()::getUrl('index');
+    }
 }

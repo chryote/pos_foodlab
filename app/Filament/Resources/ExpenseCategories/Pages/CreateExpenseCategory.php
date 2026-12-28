@@ -15,4 +15,9 @@ class CreateExpenseCategory extends CreateRecord
         $category = $this->getRecord();
         ActivityLogger::log('settings.expense_category_created', "Menambah kategori pengeluaran {$category->name} ({$category->key})", $category);
     }
+
+    protected function getRedirectUrl(): string
+    {
+        return $this->getResource()::getUrl('index');
+    }
 }

@@ -198,7 +198,8 @@ class ItemMasterTest extends TestCase
                 'is_active' => true,
             ])
             ->call('create')
-            ->assertHasNoFormErrors();
+            ->assertHasNoFormErrors()
+            ->assertRedirect(IngredientResource::getUrl('index'));
 
         $created = Ingredient::where('code', 'OP-ELC-001')->firstOrFail();
         $this->assertSame('unit', $created->unit);
