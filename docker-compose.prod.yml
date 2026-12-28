@@ -53,6 +53,13 @@ services:
       POS_PRINTER_DEFAULT: "${POS_PRINTER_DEFAULT:-preview}"
       POS_OUT_OF_STOCK_MODE: "${POS_OUT_OF_STOCK_MODE:-block}"
       PANEL_IDLE_MINUTES: "${PANEL_IDLE_MINUTES:-60}"
+      ERP_SYNC_ENABLED: "${ERP_SYNC_ENABLED:-false}"
+      ERP_SYNC_URL: "${ERP_SYNC_URL:-https://foodlab-snf.com}"
+      ERP_SYNC_SECRET: "${ERP_SYNC_SECRET:-}"
+      ERP_SYNC_TIMEOUT: "${ERP_SYNC_TIMEOUT:-10}"
+      ERP_SYNC_VERIFY_SSL: "${ERP_SYNC_VERIFY_SSL:-true}"
+      ERP_SYNC_DEACTIVATE_UNLINKED: "${ERP_SYNC_DEACTIVATE_UNLINKED:-false}"
+      RUN_ERP_SYNC: "${RUN_ERP_SYNC:-true}"
     networks:
       - pos_foodlab_net
     logging:

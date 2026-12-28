@@ -22,6 +22,7 @@ use App\Models\UserOutletRole;
 use Database\Seeders\CompanyStructureSeeder;
 use Database\Seeders\PilotOutletSeeder;
 use Filament\Facades\Filament;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -501,5 +502,10 @@ class ErpMasterSyncTest extends TestCase
         $this->assertSame([100], Employee::where('status', 'aktif')->orderBy('erp_id')->pluck('erp_id')->all());
         $this->assertSame(0, Company::whereNull('erp_id')->where('is_active', true)->count());
         $this->assertSame(0, Outlet::whereNull('erp_id')->where('is_active', true)->count());
+
+        $scheduled = collect(app(Schedule::class)->events())
+            ->first(fn ($event) => str_contains((string) $event->command, 'erp:sync-master-data'));
+
+        $this->assertNotNull($scheduled);
     }
 }
