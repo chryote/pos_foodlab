@@ -50,6 +50,12 @@ class UserAdministrationService
         'barista' => 'Barista',
     ];
 
+    /** Shift di outlet (user_outlet_roles) → label. */
+    public const OUTLET_SHIFTS = [
+        1 => 'Shift 1',
+        2 => 'Shift 2',
+    ];
+
     /**
      * @param  array{name:string, username:string, email?:?string, company_roles?:array, outlet_roles?:array}  $data
      * @return array{0: User, 1: string} [akun, password sementara — hanya tersedia sekali]
@@ -113,7 +119,7 @@ class UserAdministrationService
 
         $before = $this->describeRoles(
             $user->companyRoles()->where('is_active', true)->get()->map(fn ($r) => ['role' => $r->role, 'company_id' => $r->company_id])->all(),
-            $user->outletRoles()->where('is_active', true)->get()->map(fn ($r) => ['role' => $r->role, 'outlet_id' => $r->outlet_id])->all(),
+            $user->outletRoles()->where('is_active', true)->get()->map(fn ($r) => ['role' => $r->role, 'outlet_id' => $r->outlet_id, 'shift' => $r->shift])->all(),
         );
 
         DB::transaction(function () use ($user, $data, $username, $companyRoles, $outletRoles) {
@@ -225,7 +231,7 @@ class UserAdministrationService
         return array_values($clean);
     }
 
-    /** @param  array<int, array{role?:string, outlet_id?:int|string}>  $rows */
+    /** @param  array<int, array{role?:string, outlet_id?:int|string, shift?:int|string|null}>  $rows */
     private function cleanOutletRoles(array $rows): array
     {
         $clean = [];
@@ -233,6 +239,8 @@ class UserAdministrationService
         foreach ($rows as $row) {
             $role = $row['role'] ?? null;
             $outletId = $row['outlet_id'] ?? null;
+            $rawShift = $row['shift'] ?? null;
+            $shift = $rawShift !== null && $rawShift !== '' ? (int) $rawShift : null;
 
             if (! $role || ! $outletId) {
                 continue;
@@ -242,11 +250,19 @@ class UserAdministrationService
                 throw new RuntimeException("Peran outlet \"{$role}\" tidak valid.");
             }
 
+            if ($shift !== null && ! isset(self::OUTLET_SHIFTS[$shift])) {
+                throw new RuntimeException("Shift outlet \"{$shift}\" tidak valid.");
+            }
+
             if (! Outlet::whereKey($outletId)->exists()) {
                 throw new RuntimeException('Outlet tidak ditemukan.');
             }
 
-            $clean[$role.'|'.$outletId] = ['role' => $role, 'outlet_id' => (int) $outletId];
+            $clean[$role.'|'.$outletId] = [
+                'role' => $role,
+                'outlet_id' => (int) $outletId,
+                'shift' => $shift,
+            ];
         }
 
         return array_values($clean);
@@ -261,7 +277,13 @@ class UserAdministrationService
 
         UserOutletRole::where('user_id', $user->id)->delete();
         foreach ($outletRoles as $r) {
-            UserOutletRole::create(['user_id' => $user->id, 'outlet_id' => $r['outlet_id'], 'role' => $r['role'], 'is_active' => true]);
+            UserOutletRole::create([
+                'user_id' => $user->id,
+                'outlet_id' => $r['outlet_id'],
+                'role' => $r['role'],
+                'shift' => $r['shift'] ?? null,
+                'is_active' => true,
+            ]);
         }
     }
 
@@ -284,7 +306,11 @@ class UserAdministrationService
 
         return array_merge(
             array_map(fn ($r) => (self::COMPANY_ROLES[$r['role']] ?? $r['role']).' — '.($companies[$r['company_id']] ?? '?'), $companyRoles),
-            array_map(fn ($r) => (self::OUTLET_ROLES[$r['role']] ?? $r['role']).' — '.($outlets[$r['outlet_id']] ?? '?'), $outletRoles),
+            array_map(function ($r) use ($outlets): string {
+                $shiftLabel = ! empty($r['shift']) ? ' ('.(self::OUTLET_SHIFTS[(int) $r['shift']] ?? 'Shift '.$r['shift']).')' : '';
+
+                return (self::OUTLET_ROLES[$r['role']] ?? $r['role']).' — '.($outlets[$r['outlet_id']] ?? '?').$shiftLabel;
+            }, $outletRoles),
         );
     }
 }

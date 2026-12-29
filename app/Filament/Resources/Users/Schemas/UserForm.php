@@ -74,8 +74,9 @@ class UserForm
                         ->schema([
                             Select::make('role')->label('Peran')->options(Svc::OUTLET_ROLES)->required()->native(false),
                             Select::make('outlet_id')->label('Outlet')->options(fn () => Outlet::orderBy('name')->pluck('name', 'id'))->required()->native(false),
+                            Select::make('shift')->label('Shift')->options(Svc::OUTLET_SHIFTS)->required()->native(false),
                         ])
-                        ->columns(2)
+                        ->columns(3)
                         ->addActionLabel('Tambah peran outlet')
                         ->defaultItems(0)
                         ->reorderable(false),

@@ -881,13 +881,20 @@ function OtherKasirAttendanceDialog({
                                             {employee.name}
                                             {employee.isSelf ? ' (Anda)' : ''}
                                         </span>
-                                        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                            isKasir
-                                                ? 'bg-primary text-primary-foreground'
-                                                : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
-                                        }`}>
-                                            {isKasir ? 'Kasir' : 'Barista'}
-                                        </span>
+                                        <div className="flex flex-wrap items-center justify-center gap-1">
+                                            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                                isKasir
+                                                    ? 'bg-primary text-primary-foreground'
+                                                    : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
+                                            }`}>
+                                                {isKasir ? 'Kasir' : 'Barista'}
+                                            </span>
+                                            {employee.shiftLabel && (
+                                                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900 dark:bg-sky-900/50 dark:text-sky-100">
+                                                    {employee.shiftLabel}
+                                                </span>
+                                            )}
+                                        </div>
                                         {isDone ? (
                                             <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white">
                                                 Pulang {fmtClock(employee.checkedOutAt)}
@@ -954,6 +961,11 @@ function OtherKasirAttendanceDialog({
                                         <span className="line-clamp-2 text-sm font-medium leading-snug">
                                             {employee.name}
                                         </span>
+                                        {employee.shiftLabel && (
+                                            <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900 dark:bg-sky-900/50 dark:text-sky-100">
+                                                {employee.shiftLabel}
+                                            </span>
+                                        )}
                                         <span className="text-[11px] text-muted-foreground">
                                             {employee.checkedIn
                                                 ? `Hadir ${fmtClock(employee.checkedInAt)}`
@@ -1202,7 +1214,7 @@ function OfflineOrdersDialog({
     );
 }
 
-export default function Transaksi({ outlet, kasir, shift, categories, recipes = {}, ingredientStocks = {}, maxQueueNoToday = 0, weather, cancelBadge, queueCount = 0, shiftCrew = [], availableStaff = [], attendanceKasirs = [], selfAttendance = null, serverNow, stockMode = 'block', printerDefault = 'preview', receiptFormat = null }) {
+export default function Transaksi({ outlet, kasir, kasirShift = null, requiresClosingStock = true, shift, categories, recipes = {}, ingredientStocks = {}, maxQueueNoToday = 0, weather, cancelBadge, queueCount = 0, shiftCrew = [], availableStaff = [], attendanceKasirs = [], selfAttendance = null, serverNow, stockMode = 'block', printerDefault = 'preview', receiptFormat = null }) {
     const { props } = usePage();
     const [offlineSnapshot, setOfflineSnapshot] = useState(null);
     const [isOnline, setIsOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
@@ -1798,6 +1810,7 @@ export default function Transaksi({ outlet, kasir, shift, categories, recipes = 
                         <span className="hidden items-center gap-1.5 rounded-full bg-sky-100 px-2.5 py-0.5 text-sm font-medium leading-5 text-sky-900 dark:bg-sky-900 dark:text-sky-100 lg:inline-flex">
                             <UserIcon className="size-3.5" />
                             {kasir.name}
+                            {kasirShift ? ` · Shift ${kasirShift}` : ''}
                         </span>
                     </div>
                     <AttendanceButton onClick={() => setAttendanceOpen(true)} />

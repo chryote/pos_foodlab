@@ -115,7 +115,7 @@ function ClosingStockTable({ rows, editable, values, onChangeReal, onFocusReal, 
     );
 }
 
-export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, result }) {
+export default function ClosingStock({ outlet, kasirShift = null, requiresClosingStock = true, hasOpenShift, ingredients, done, result }) {
     const { props } = usePage();
     const [values, setValues] = useState({});
     const [processing, setProcessing] = useState(false);
@@ -221,7 +221,9 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
             <header className="flex items-center justify-between border-b border-border bg-card px-6 py-4">
                 <div>
                     <div className="font-semibold">{outlet.name}</div>
-                    <div className="text-sm text-muted-foreground">Closing Stock Harian</div>
+                    <div className="text-sm text-muted-foreground">
+                        Closing Stock Harian{kasirShift ? ` · Shift ${kasirShift}` : ''}
+                    </div>
                 </div>
                 <div className="flex items-center gap-3">
                     <span
@@ -286,6 +288,16 @@ export default function ClosingStock({ outlet, hasOpenShift, ingredients, done, 
                                 <Button size="sm" disabled={syncingOffline} onClick={handleSyncOffline}>
                                     <RefreshCwIcon className={`size-4 ${syncingOffline ? 'animate-spin' : ''}`} />
                                     {syncingOffline ? 'Menyinkronkan…' : 'Sinkronkan Sekarang'}
+                                </Button>
+                            </div>
+                        )}
+                        {!requiresClosingStock && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 p-4">
+                                <span className="text-sm font-medium text-sky-900 dark:text-sky-100">
+                                    Anda bertugas di Shift 1 — Closing Stock tidak wajib dilakukan. Langsung ke Tutup Shift jika ingin mengakhiri shift dan berganti ke Shift 2.
+                                </span>
+                                <Button size="sm" variant="outline" onClick={() => router.visit(route('pos.tutup-shift'))}>
+                                    Ke Tutup Shift
                                 </Button>
                             </div>
                         )}

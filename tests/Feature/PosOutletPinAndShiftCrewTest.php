@@ -839,4 +839,111 @@ class PosOutletPinAndShiftCrewTest extends TestCase
         $this->post(route('pos.attendance.checkout'), ['kasir_id' => $this->staff2->id, 'shift_id' => $shift2->id, 'photo' => UploadedFile::fake()->image('s2-out2.png')])->assertSessionHasNoErrors();
         $this->assertSame(0, AttendanceLog::where('outlet_id', $this->outlet->id)->whereNull('checked_out_at')->count());
     }
+
+    public function test_shift_1_can_close_and_checkout_without_closing_stock_while_shift_2_must_submit_closing_stock_first(): void
+    {
+        UserOutletRole::where('user_id', $this->staff1->id)
+            ->where('outlet_id', $this->outlet->id)
+            ->update(['shift' => 1]);
+        UserOutletRole::where('user_id', $this->staff2->id)
+            ->where('outlet_id', $this->outlet->id)
+            ->update(['shift' => 2]);
+
+        // Shift 1 user logs in
+        $this->post('/pos/login/credential', ['username' => 'kotabaru.pos', 'password' => 'Booth#123']);
+        $this->withSession(session()->all())->post('/pos/login/pin', ['pin' => '654321']);
+        $this->withSession(session()->all())->post('/pos/login/face', ['user_id' => $this->staff1->id, 'photo' => UploadedFile::fake()->image('s1.png')]);
+        $this->withSession(session()->all())->post('/pos/login/attendance-done');
+        $this->withSession(session()->all())->post('/pos/login/kasir', ['kasir_id' => $this->staff1->id]);
+        $this->withSession(session()->all())->post(route('pos.login.checklist'), ['items' => PosChecklistItem::activeKeys()])->assertRedirect(route('pos.home'));
+
+        $shift1 = Shift::latest('id')->firstOrFail();
+
+        $this->get(route('pos.home'))
+            ->assertInertia(fn (Assert $p) => $p
+                ->where('kasirShift', 1)
+                ->where('requiresClosingStock', false)
+                ->where('shiftCrew.0.shift', 1)
+                ->where('shiftCrew.0.shiftLabel', 'Shift 1'));
+
+        $this->get(route('pos.tutup-shift'))
+            ->assertInertia(fn (Assert $p) => $p
+                ->where('kasirShift', 1)
+                ->where('requiresClosingStock', false)
+                ->where('closingStockDone', false));
+
+        // Shift 1 closes shift WITHOUT Closing Stock, then checks out attendance
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.tutup-shift.store'), ['kas_fisik' => 300000])
+            ->assertRedirect(route('pos.tutup-shift'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('ditutup', $shift1->fresh()->status);
+        $this->assertDatabaseMissing('closing_stocks', ['shift_id' => $shift1->id]);
+
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.attendance.checkout'), [
+                'kasir_id' => $this->staff1->id,
+                'shift_id' => $shift1->id,
+                'photo' => UploadedFile::fake()->image('s1-out.png'),
+            ])
+            ->assertRedirect(route('pos.tutup-shift'))
+            ->assertSessionHasNoErrors();
+
+        // Switch to Shift 2 user
+        $this->post(route('pos.switch-kasir'))->assertRedirect(route('pos.login'));
+        $this->withSession(session()->all())->post('/pos/login/pin', ['pin' => '654321']);
+        $this->withSession(session()->all())->post('/pos/login/face', ['user_id' => $this->staff2->id, 'photo' => UploadedFile::fake()->image('s2.png')]);
+        $this->withSession(session()->all())->post('/pos/login/attendance-done');
+        $this->withSession(session()->all())->post('/pos/login/kasir', ['kasir_id' => $this->staff2->id]);
+        $this->withSession(session()->all())->post(route('pos.login.checklist'), ['items' => PosChecklistItem::activeKeys()])->assertRedirect(route('pos.home'));
+
+        $shift2 = Shift::where('id', '!=', $shift1->id)->firstOrFail();
+
+        $this->get(route('pos.tutup-shift'))
+            ->assertInertia(fn (Assert $p) => $p
+                ->where('kasirShift', 2)
+                ->where('requiresClosingStock', true)
+                ->where('closingStockDone', false));
+
+        // Shift 2 CANNOT close shift or check out attendance without Closing Stock
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.tutup-shift.store'), ['kas_fisik' => 300000])
+            ->assertSessionHasErrors('kas_fisik');
+
+        $this->assertSame('berjalan', $shift2->fresh()->status);
+
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.attendance.checkout'), [
+                'kasir_id' => $this->staff2->id,
+                'shift_id' => $shift2->id,
+                'photo' => UploadedFile::fake()->image('s2-early-out.png'),
+            ])
+            ->assertSessionHasErrors('kasir_id');
+
+        // After Shift 2 completes Closing Stock, Shift 2 can close shift and check out attendance
+        ClosingStock::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift2->id,
+            'tanggal' => today(),
+            'has_kerugian' => false,
+            'created_at' => now(),
+        ]);
+
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.tutup-shift.store'), ['kas_fisik' => 300000])
+            ->assertRedirect(route('pos.tutup-shift'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('ditutup', $shift2->fresh()->status);
+
+        $this->from(route('pos.tutup-shift'))
+            ->post(route('pos.attendance.checkout'), [
+                'kasir_id' => $this->staff2->id,
+                'shift_id' => $shift2->id,
+                'photo' => UploadedFile::fake()->image('s2-out.png'),
+            ])
+            ->assertRedirect(route('pos.tutup-shift'))
+            ->assertSessionHasNoErrors();
+    }
 }

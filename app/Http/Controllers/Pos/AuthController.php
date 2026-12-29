@@ -69,6 +69,8 @@ class AuthController extends Controller
                     'name' => $r->user->name,
                     'outletRole' => $r->role,
                     'outletRoleLabel' => UserAdministrationService::OUTLET_ROLES[$r->role] ?? $r->role,
+                    'shift' => $r->shift,
+                    'shiftLabel' => $r->shift ? (UserAdministrationService::OUTLET_SHIFTS[$r->shift] ?? "Shift {$r->shift}") : null,
                     'checkedIn' => isset($checkedInMap[$r->user->id]),
                     'checkedInAt' => $checkedInMap[$r->user->id]['checked_in_at'] ?? null,
                     'canBypassFace' => ReviewBypass::allows($r->user),

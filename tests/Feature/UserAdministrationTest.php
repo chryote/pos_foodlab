@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\Users\Pages\CreateUser;
+use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\ActivityLog;
@@ -271,5 +272,63 @@ class UserAdministrationTest extends TestCase
             ->assertCanSeeTableRecords(User::all())
             ->assertSee('SPV Produksi')
             ->assertSee($user->username);
+    }
+
+    public function test_admin_can_assign_and_update_outlet_shift_1_and_2_on_akun_pengguna(): void
+    {
+        $this->actingAs($this->admin);
+        $outlet = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'Gejayan']);
+
+        Livewire::test(CreateUser::class)
+            ->fillForm([
+                'name' => 'Kasir Pagi',
+                'username' => 'kasir.shift1',
+                'outlet_roles' => [
+                    ['role' => 'kasir', 'outlet_id' => $outlet->id, 'shift' => 1],
+                ],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $created = User::where('username', 'kasir.shift1')->firstOrFail();
+        $this->assertDatabaseHas('user_outlet_roles', [
+            'user_id' => $created->id,
+            'outlet_id' => $outlet->id,
+            'role' => 'kasir',
+            'shift' => 1,
+        ]);
+
+        Livewire::test(ListUsers::class)
+            ->assertCanSeeTableRecords([$created])
+            ->assertSee('Kasir · Gejayan · Shift 1');
+
+        Livewire::test(EditUser::class, ['record' => $created->getRouteKey()])
+            ->fillForm([
+                'outlet_roles' => [
+                    ['role' => 'barista', 'outlet_id' => $outlet->id, 'shift' => 2],
+                ],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertDatabaseHas('user_outlet_roles', [
+            'user_id' => $created->id,
+            'outlet_id' => $outlet->id,
+            'role' => 'barista',
+            'shift' => 2,
+        ]);
+
+        Livewire::test(ListUsers::class)
+            ->assertCanSeeTableRecords([$created])
+            ->assertSee('Barista · Gejayan · Shift 2');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('tidak valid');
+
+        $this->svc->create($this->newUserData([
+            'username' => 'kasir.badshift',
+            'company_roles' => [],
+            'outlet_roles' => [['role' => 'kasir', 'outlet_id' => $outlet->id, 'shift' => 3]],
+        ]), $this->admin);
     }
 }
