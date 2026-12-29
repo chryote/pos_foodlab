@@ -307,6 +307,7 @@ class PantauStok extends Page
                         'ingredient_id' => $ingredientId,
                         'mode' => $mode,
                         'qty' => $mode === 'set' ? $current : null,
+                        'total_price' => null,
                         'expected_current_stock' => $current,
                         'idempotency_key' => (string) Str::uuid(),
                         'expiry_date' => ($ing?->track_expiry && $ing->shelf_life_days)
@@ -392,6 +393,14 @@ class PantauStok extends Page
                         ->required()
                         ->live(onBlur: true)
                         ->suffix(fn (Get $get) => Ingredient::whereKey($get('ingredient_id'))->value('unit')),
+                    TextInput::make('total_price')
+                        ->label('Harga total (Rp)')
+                        ->numeric()
+                        ->minValue(0)
+                        ->maxValue(999999999999.99)
+                        ->required(fn (Get $get): bool => $get('mode') === 'add')
+                        ->helperText('HPP per unit dihitung dari harga total dibagi jumlah stok yang ditambahkan.')
+                        ->visible(fn (Get $get): bool => $get('mode') === 'add'),
                     TextInput::make('lot_no')
                         ->label('Nomor Lot (opsional)')
                         ->maxLength(50)
@@ -439,6 +448,9 @@ class PantauStok extends Page
                                 ? (float) $data['expected_current_stock']
                                 : null,
                             $data['idempotency_key'] ?? null,
+                            isset($data['total_price']) && is_numeric($data['total_price'])
+                                ? (float) $data['total_price']
+                                : null,
                         );
                     } catch (RuntimeException $e) {
                         Notification::make()->title($e->getMessage())->danger()->send();

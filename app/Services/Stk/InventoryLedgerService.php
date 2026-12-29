@@ -58,7 +58,7 @@ class InventoryLedgerService
             ->where('ref_id', $order->id)
             ->where('type', 'keluar_penjualan')
             ->where('qty', '<', 0)
-            ->selectRaw('ingredient_id, SUM(ABS(qty)) as qty')
+            ->selectRaw('ingredient_id, SUM(ABS(qty)) as qty, SUM(total_cost) as total_cost, SUM(ABS(qty) * unit_cost) as weighted_unit_cost, COUNT(*) as movement_count, COUNT(total_cost) as costed_movement_count, COUNT(unit_cost) as costed_unit_movement_count')
             ->groupBy('ingredient_id')
             ->get();
 
@@ -68,6 +68,15 @@ class InventoryLedgerService
             if ($quantity <= 0) {
                 continue;
             }
+
+            $hasCompleteCost = (int) $deductedIngredient->costed_movement_count === (int) $deductedIngredient->movement_count
+                && (int) $deductedIngredient->costed_unit_movement_count === (int) $deductedIngredient->movement_count;
+            $refundTotalCost = $hasCompleteCost
+                ? (float) $deductedIngredient->total_cost
+                : null;
+            $refundUnitCost = $hasCompleteCost
+                ? round((float) $deductedIngredient->weighted_unit_cost / $quantity, 4)
+                : null;
 
             app(OutletLotService::class)->increase(
                 (int) $order->outlet_id,
@@ -83,6 +92,8 @@ class InventoryLedgerService
                 'ingredient_id' => (int) $deductedIngredient->ingredient_id,
                 'type' => 'masuk_manual',
                 'qty' => $quantity,
+                'unit_cost' => $refundUnitCost,
+                'total_cost' => $refundTotalCost,
                 'ref_type' => 'cancellation_requests',
                 'ref_id' => (int) $cancellation->id,
                 'note' => 'Refund disetujui untuk '.$order->invoice_no,
@@ -164,13 +175,13 @@ class InventoryLedgerService
 
                     if ($quantity > 0) {
                         if ($movementTotalCost !== null) {
-                            $inventoryValue = ($inventoryValue ?? 0.0) + $movementTotalCost;
+                            $inventoryValue = round(($inventoryValue ?? 0.0) + $movementTotalCost, 2);
                         }
 
                         $balanceQuantity += $quantity;
                     } elseif ($quantity < 0) {
                         if ($movementTotalCost !== null && $inventoryValue !== null) {
-                            $inventoryValue -= $movementTotalCost;
+                            $inventoryValue = round($inventoryValue - $movementTotalCost, 2);
                         }
 
                         $balanceQuantity += $quantity;
@@ -246,18 +257,22 @@ class InventoryLedgerService
 
         foreach ($movements as $movement) {
             $quantity = (float) $movement->qty;
-            $unitCost = $this->movementUnitCost($movement, $inventoryValue, $balanceQuantity, $invoicePrices);
-            $totalCost = $unitCost === null ? null : round(abs($quantity) * $unitCost, 2);
+            $unitCost = $movement->unit_cost !== null
+                ? (float) $movement->unit_cost
+                : $this->movementUnitCost($movement, $inventoryValue, $balanceQuantity, $invoicePrices);
+            $totalCost = $movement->total_cost !== null
+                ? (float) $movement->total_cost
+                : ($unitCost === null ? null : round(abs($quantity) * $unitCost, 2));
 
             if ($quantity > 0) {
                 if ($totalCost !== null) {
-                    $inventoryValue = ($inventoryValue ?? 0.0) + $totalCost;
+                    $inventoryValue = round(($inventoryValue ?? 0.0) + $totalCost, 2);
                 }
 
                 $balanceQuantity += $quantity;
             } elseif ($quantity < 0) {
                 if ($totalCost !== null && $inventoryValue !== null) {
-                    $inventoryValue -= $totalCost;
+                    $inventoryValue = round($inventoryValue - $totalCost, 2);
                 }
 
                 $balanceQuantity += $quantity;

@@ -13,6 +13,10 @@ function fmtQty(n) {
     return Number(n).toLocaleString('id-ID', { maximumFractionDigits: 4 });
 }
 
+function fmtPrice(n) {
+    return `Rp${Number(n).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
 function localDateStr(daysOffset = 0) {
     const d = new Date();
     d.setDate(d.getDate() + daysOffset);
@@ -46,6 +50,12 @@ export default function StokMasuk({ outlet, ingredients, recentEntries = [] }) {
 
     function hasPositiveQty(id) {
         return Number(getQty(id)) > 0;
+    }
+
+    function hasTotalPrice(id) {
+        const totalPrice = entries[id]?.total_price;
+
+        return totalPrice !== undefined && totalPrice !== '' && Number.isFinite(Number(totalPrice)) && Number(totalPrice) >= 0;
     }
 
     function updateQty(ingredient, raw) {
@@ -89,9 +99,10 @@ export default function StokMasuk({ outlet, ingredients, recentEntries = [] }) {
     }
 
     const filledIngredients = ingredients.filter((i) => hasPositiveQty(i.id));
+    const missingPrice = filledIngredients.some((i) => !hasTotalPrice(i.id));
     const missingExpiry = filledIngredients.some((i) => i.trackExpiry && !entries[i.id]?.expiry_date);
     const invalidExpiry = filledIngredients.some((i) => i.trackExpiry && entries[i.id]?.expiry_date && entries[i.id].expiry_date < today);
-    const canSubmit = filledIngredients.length > 0 && !missingExpiry && !invalidExpiry && !processing;
+    const canSubmit = filledIngredients.length > 0 && !missingPrice && !missingExpiry && !invalidExpiry && !processing;
 
     const visible = (i) => (!q || i.name.toLowerCase().includes(q)) && (!onlyFilled || hasPositiveQty(i.id));
 
@@ -107,6 +118,7 @@ export default function StokMasuk({ outlet, ingredients, recentEntries = [] }) {
                 items: filledIngredients.map((i) => ({
                     ingredient_id: i.id,
                     qty: Number(entries[i.id].qty),
+                    total_price: Number(entries[i.id].total_price),
                     expiry_date: i.trackExpiry ? entries[i.id].expiry_date : null,
                     lot_no: i.trackExpiry && entries[i.id].lot_no?.trim() ? entries[i.id].lot_no.trim() : null,
                 })),
@@ -254,6 +266,33 @@ export default function StokMasuk({ outlet, ingredients, recentEntries = [] }) {
                                                     </div>
                                                 </div>
 
+                                                {active && (
+                                                    <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-2.5">
+                                                        <div className="flex items-center gap-2">
+                                                            <Label htmlFor={`total-price-${i.id}`} className="text-[13px] text-muted-foreground">
+                                                                Harga total (Rp)
+                                                            </Label>
+                                                            <Input
+                                                                id={`total-price-${i.id}`}
+                                                                type="number"
+                                                                min="0"
+                                                                step="0.01"
+                                                                className="w-44"
+                                                                inputMode="decimal"
+                                                                placeholder="0"
+                                                                aria-label={`Harga total ${i.name}`}
+                                                                value={entry?.total_price ?? ''}
+                                                                onChange={(e) => updateField(i.id, 'total_price', e.target.value)}
+                                                            />
+                                                        </div>
+                                                        {hasTotalPrice(i.id) && (
+                                                            <span className="text-[13px] text-muted-foreground">
+                                                                HPP/unit: {fmtPrice(Number(entry.total_price) / Number(qtyVal))}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                )}
+
                                                 {active && i.trackExpiry && (
                                                     <div className="flex flex-wrap items-center gap-3 border-t border-border/60 pt-2.5">
                                                         <div className="flex items-center gap-2">
@@ -315,6 +354,11 @@ export default function StokMasuk({ outlet, ingredients, recentEntries = [] }) {
                                         +{fmtQty(r.qty)} {r.unit}
                                     </span>
                                 </div>
+                                {r.totalPrice !== null && r.totalPrice !== undefined && (
+                                    <div className="mt-1 text-[13px] text-muted-foreground">
+                                        Harga total {fmtPrice(r.totalPrice)} · HPP/unit {fmtPrice(r.unitPrice)}
+                                    </div>
+                                )}
                                 {r.note && <div className="mt-0.5 text-[13px] text-muted-foreground">{r.note}</div>}
                                 {r.createdAt && (
                                     <div className="mt-1 text-xs text-muted-foreground">
@@ -336,13 +380,16 @@ export default function StokMasuk({ outlet, ingredients, recentEntries = [] }) {
                 <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-6 py-3">
                     <div className="text-sm text-muted-foreground">
                         {filledIngredients.length === 0 && 'Isi jumlah pada bahan yang masuk ke outlet.'}
-                        {filledIngredients.length > 0 && missingExpiry && (
+                        {filledIngredients.length > 0 && missingPrice && (
+                            <span className="font-medium text-destructive">Isi harga total untuk setiap bahan yang dipilih.</span>
+                        )}
+                        {filledIngredients.length > 0 && !missingPrice && missingExpiry && (
                             <span className="font-medium text-destructive">Lengkapi tanggal kedaluwarsa untuk bahan yang dipilih.</span>
                         )}
-                        {filledIngredients.length > 0 && !missingExpiry && invalidExpiry && (
+                        {filledIngredients.length > 0 && !missingPrice && !missingExpiry && invalidExpiry && (
                             <span className="font-medium text-destructive">Tanggal kedaluwarsa tidak boleh di masa lalu.</span>
                         )}
-                        {filledIngredients.length > 0 && !missingExpiry && !invalidExpiry && (
+                        {filledIngredients.length > 0 && !missingPrice && !missingExpiry && !invalidExpiry && (
                             <span className="font-medium text-foreground">{filledIngredients.length} bahan siap ditambahkan ke stok outlet.</span>
                         )}
                     </div>

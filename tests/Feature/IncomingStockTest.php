@@ -12,6 +12,7 @@ use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\Dsh\ConsolidatedStockService;
+use App\Services\Stk\InventoryLedgerService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -129,12 +130,14 @@ class IncomingStockTest extends TestCase
                 [
                     'ingredient_id' => $this->milk->id,
                     'qty' => 2000,
+                    'total_price' => 40000,
                     'expiry_date' => $expiry,
                     'lot_no' => 'LOT-SUSU-01',
                 ],
                 [
                     'ingredient_id' => $this->cup->id,
                     'qty' => 100,
+                    'total_price' => 2500,
                 ],
             ],
         ]);
@@ -159,6 +162,8 @@ class IncomingStockTest extends TestCase
             'ingredient_id' => $this->milk->id,
             'type' => 'masuk_manual',
             'qty' => 2000,
+            'unit_cost' => 20,
+            'total_cost' => 40000,
             'ref_type' => 'pos_incoming',
             'ref_id' => $this->kasir->id,
             'note' => 'Kiriman pagi dari gudang',
@@ -172,6 +177,16 @@ class IncomingStockTest extends TestCase
         $svc = app(ConsolidatedStockService::class);
         $movements = $svc->outletMovements(['outlet_id' => $this->outlet->id]);
         $this->assertSame('Stok Masuk · Kasir: Azar', $movements->first()['reference']);
+        $this->assertEquals(20, (float) StockMovement::where('ref_type', 'pos_incoming')
+            ->where('ingredient_id', $this->milk->id)->value('unit_cost'));
+        $this->assertEquals(2500, (float) StockMovement::where('ref_type', 'pos_incoming')
+            ->where('ingredient_id', $this->cup->id)->value('total_cost'));
+        $ledgerRow = app(InventoryLedgerService::class)->rows([
+            'outlet_id' => $this->outlet->id,
+            'ingredient_id' => $this->milk->id,
+        ])->first();
+        $this->assertEquals(20, $ledgerRow['incoming_price']);
+        $this->assertEquals(40000, $ledgerRow['incoming_total']);
 
         $lots = $svc->outletLots(['outlet_id' => $this->outlet->id]);
         $this->assertSame('Stok Masuk POS', $lots->first()['source']);
@@ -179,32 +194,38 @@ class IncomingStockTest extends TestCase
 
     public function test_incoming_stock_validates_expiry_duplicates_and_positive_qty(): void
     {
+        $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
+            'items' => [
+                ['ingredient_id' => $this->cup->id, 'qty' => 10],
+            ],
+        ])->assertSessionHasErrors('items.0.total_price');
+
         // Tracked item without shelf_life_days requires expiry_date
         $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
             'items' => [
-                ['ingredient_id' => $this->syrup->id, 'qty' => 500],
+                ['ingredient_id' => $this->syrup->id, 'qty' => 500, 'total_price' => 10000],
             ],
         ])->assertSessionHasErrors('items');
 
         // Past expiry_date is rejected
         $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
             'items' => [
-                ['ingredient_id' => $this->milk->id, 'qty' => 500, 'expiry_date' => now()->subDay()->toDateString()],
+                ['ingredient_id' => $this->milk->id, 'qty' => 500, 'total_price' => 10000, 'expiry_date' => now()->subDay()->toDateString()],
             ],
         ])->assertSessionHasErrors('items');
 
         // Duplicate ingredient is rejected
         $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
             'items' => [
-                ['ingredient_id' => $this->cup->id, 'qty' => 10],
-                ['ingredient_id' => $this->cup->id, 'qty' => 20],
+                ['ingredient_id' => $this->cup->id, 'qty' => 10, 'total_price' => 100],
+                ['ingredient_id' => $this->cup->id, 'qty' => 20, 'total_price' => 200],
             ],
         ])->assertSessionHasErrors('items');
 
         // Zero qty is rejected
         $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
             'items' => [
-                ['ingredient_id' => $this->cup->id, 'qty' => 0],
+                ['ingredient_id' => $this->cup->id, 'qty' => 0, 'total_price' => 0],
             ],
         ])->assertSessionHasErrors('items.0.qty');
 
@@ -213,7 +234,7 @@ class IncomingStockTest extends TestCase
         // Tracked item WITH shelf_life_days uses default expiry when expiry_date is omitted
         $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
             'items' => [
-                ['ingredient_id' => $this->milk->id, 'qty' => 1000],
+                ['ingredient_id' => $this->milk->id, 'qty' => 1000, 'total_price' => 30000],
             ],
         ])->assertSessionHasNoErrors();
 

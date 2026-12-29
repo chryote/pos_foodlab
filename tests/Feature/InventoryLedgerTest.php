@@ -72,6 +72,7 @@ class InventoryLedgerTest extends TestCase
         $this->assertEquals(8, $lastRow['balance_unit']);
         $this->assertEquals(13.75, $lastRow['balance_price']);
         $this->assertEquals(110, $lastRow['balance_total']);
+        $this->assertEquals(60, $lastRow['incoming_total']);
     }
 
     public function test_unpriced_movements_keep_price_and_value_empty_until_a_costed_receipt(): void
@@ -85,6 +86,66 @@ class InventoryLedgerTest extends TestCase
         $this->assertNull($row['balance_price']);
         $this->assertNull($row['balance_total']);
         $this->assertEquals(3, $row['balance_unit']);
+    }
+
+    public function test_new_price_establishes_cost_baseline_for_sales_refunds_returns_and_losses(): void
+    {
+        $this->receiveInvoice(10, 1000);
+        $newPriceReceipt = $this->recordMovement('masuk_manual', 1, 'admin_adjustment', 91, 5000, 5000);
+        $cashier = User::create(['name' => 'Kasir Rebaseline', 'username' => 'kasir-rebaseline', 'password' => 'secret', 'is_active' => true]);
+        $shift = Shift::create([
+            'outlet_id' => $this->outlet->id,
+            'kasir_id' => $cashier->id,
+            'modal_awal' => 100000,
+            'opened_at' => now(),
+            'status' => 'ditutup',
+        ]);
+        $order = Order::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift->id,
+            'kasir_id' => $cashier->id,
+            'invoice_no' => 'INV-REBASELINE-01',
+            'queue_no' => 1,
+            'total' => 10000,
+            'payment_method' => 'tunai',
+            'status' => 'diproses',
+            'created_at' => now(),
+        ]);
+        $sale = $this->recordMovement('keluar_penjualan', -1, 'orders', $order->id);
+        $cancellation = CancellationRequest::create([
+            'order_id' => $order->id,
+            'requested_by' => $cashier->id,
+            'status' => 'menunggu',
+            'requested_at' => now(),
+        ]);
+        $admin = $this->user('admin_pusat', $this->holding);
+
+        app(OrderCancellationService::class)->approve($cancellation, $admin, 'Refund disetujui');
+
+        $return = $this->recordMovement('keluar_retur_kelebihan', -1, 'return_requests', 904);
+        $loss = $this->recordMovement('buang', -1, 'outlet_stock_lots', 905);
+        $rows = app(InventoryLedgerService::class)->rows(['ingredient_id' => $this->ingredient->id]);
+        $receiptRow = $rows->firstWhere('id', $newPriceReceipt->id);
+        $saleRow = $rows->firstWhere('id', $sale->id);
+        $refundRow = $rows->firstWhere('description', 'Refund');
+        $returnRow = $rows->firstWhere('id', $return->id);
+        $lossRow = $rows->firstWhere('id', $loss->id);
+
+        $this->assertEquals(5000, $receiptRow['incoming_total']);
+        $this->assertEquals(11, $receiptRow['balance_unit']);
+        $this->assertEquals(15000, $receiptRow['balance_total']);
+        $this->assertEquals(1363.6364, $receiptRow['balance_price']);
+        $this->assertSame('Rp1.363,64', BukuBesarPersediaan::formatPrice($receiptRow['balance_price']));
+        $this->assertEquals(1363.6364, $saleRow['outgoing_price']);
+        $this->assertEquals(1363.64, $saleRow['outgoing_total']);
+        $this->assertEquals(1363.6364, $refundRow['incoming_price']);
+        $this->assertEquals(1363.64, $refundRow['incoming_total']);
+        $this->assertEquals(1363.6364, $returnRow['outgoing_price']);
+        $this->assertEquals(1363.64, $returnRow['outgoing_total']);
+        $this->assertEquals(1363.636, $lossRow['outgoing_price']);
+        $this->assertEquals(1363.64, $lossRow['outgoing_total']);
+        $this->assertEquals(9, $lossRow['balance_unit']);
+        $this->assertEquals(12272.72, $lossRow['balance_total']);
     }
 
     public function test_movement_references_cover_closing_admin_excess_and_refund_without_double_counting(): void
@@ -147,9 +208,61 @@ class InventoryLedgerTest extends TestCase
             ->value('current_stock'));
     }
 
+    public function test_approved_refund_restores_cost_after_sale_depletes_stock_to_zero(): void
+    {
+        $this->receiveInvoice(2, 100);
+
+        $cashier = User::create(['name' => 'Kasir Refund HPP', 'username' => 'kasir-refund-hpp', 'password' => 'secret', 'is_active' => true]);
+        $shift = Shift::create([
+            'outlet_id' => $this->outlet->id,
+            'kasir_id' => $cashier->id,
+            'modal_awal' => 100000,
+            'opened_at' => now(),
+            'status' => 'ditutup',
+        ]);
+        $order = Order::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift->id,
+            'kasir_id' => $cashier->id,
+            'invoice_no' => 'INV-REFUND-HPP-01',
+            'queue_no' => 1,
+            'total' => 10000,
+            'payment_method' => 'tunai',
+            'status' => 'diproses',
+            'created_at' => now(),
+        ]);
+        $originalSale = $this->recordMovement('keluar_penjualan', -2, 'orders', $order->id);
+        $cancellation = CancellationRequest::create([
+            'order_id' => $order->id,
+            'requested_by' => $cashier->id,
+            'status' => 'menunggu',
+            'requested_at' => now(),
+        ]);
+        $admin = $this->user('admin_pusat', $this->holding);
+
+        app(OrderCancellationService::class)->approve($cancellation, $admin, 'Refund disetujui');
+
+        $laterSale = $this->recordMovement('keluar_penjualan', -1, 'orders', 903);
+        $rows = app(InventoryLedgerService::class)->rows(['ingredient_id' => $this->ingredient->id]);
+        $refundRow = $rows->firstWhere('description', 'Refund');
+        $laterSaleRow = $rows->firstWhere('id', $laterSale->id);
+
+        $this->assertEquals(100, $refundRow['incoming_price']);
+        $this->assertEquals(200, $refundRow['incoming_total']);
+        $this->assertEquals(100, $laterSaleRow['outgoing_price']);
+        $this->assertEquals(100, $laterSaleRow['outgoing_total']);
+        $this->assertEquals(1, $laterSaleRow['balance_unit']);
+        $this->assertEquals(100, $laterSaleRow['balance_total']);
+        $this->assertEquals(1, (float) IngredientStock::query()
+            ->where('outlet_id', $this->outlet->id)
+            ->where('ingredient_id', $this->ingredient->id)
+            ->value('current_stock'));
+        $this->assertEquals(100, (float) $originalSale->fresh()->unit_cost);
+    }
+
     public function test_dedicated_page_is_restricted_to_management_and_displays_grouped_columns(): void
     {
-        $this->receiveInvoice(2, 15);
+        $this->receiveInvoice(2, 15.5);
         $admin = $this->user('admin_pusat', $this->holding);
 
         $this->assertSame('Master Data', BukuBesarPersediaan::getNavigationGroup());
@@ -174,12 +287,21 @@ class InventoryLedgerTest extends TestCase
             ->assertSee('Sisa')
             ->assertSee('Harga')
             ->assertSee('Total')
+            ->assertSee('Rp15,5')
+            ->assertSee('Rp31')
+            ->assertDontSee(',00')
             ->set('search', 'RM-LEDGER-001')
             ->assertSee('Biji Kopi');
     }
 
-    private function recordMovement(string $type, float $quantity, string $refType, int $refId): StockMovement
-    {
+    private function recordMovement(
+        string $type,
+        float $quantity,
+        string $refType,
+        int $refId,
+        ?float $unitCost = null,
+        ?float $totalCost = null,
+    ): StockMovement {
         $stock = IngredientStock::firstOrCreate([
             'outlet_id' => $this->outlet->id,
             'ingredient_id' => $this->ingredient->id,
@@ -191,6 +313,8 @@ class InventoryLedgerTest extends TestCase
             'ingredient_id' => $this->ingredient->id,
             'type' => $type,
             'qty' => $quantity,
+            'unit_cost' => $unitCost,
+            'total_cost' => $totalCost,
             'ref_type' => $refType,
             'ref_id' => $refId,
             'created_at' => now(),

@@ -199,7 +199,7 @@ class IdempotencyAndConcurrencyTest extends TestCase
         $incomingPayload = [
             'idempotency_key' => $inKey,
             'note' => 'Masuk pagi',
-            'items' => [['ingredient_id' => $this->ice->id, 'qty' => 50]],
+            'items' => [['ingredient_id' => $this->ice->id, 'qty' => 50, 'total_price' => 5000]],
         ];
 
         $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), $incomingPayload)->assertSessionHas('success');
@@ -338,8 +338,8 @@ class IdempotencyAndConcurrencyTest extends TestCase
         $outletLots = app(OutletLotService::class);
         $key = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 
-        $m1 = $outletLots->adminUpdateStock($this->outlet, $this->ice, 'add', 40, 'tambahan_pusat', null, $this->admin, null, null, 0.0, $key);
-        $m2 = $outletLots->adminUpdateStock($this->outlet, $this->ice, 'add', 40, 'tambahan_pusat', null, $this->admin, null, null, 0.0, $key);
+        $m1 = $outletLots->adminUpdateStock($this->outlet, $this->ice, 'add', 40, 'tambahan_pusat', null, $this->admin, null, null, 0.0, $key, 4000);
+        $m2 = $outletLots->adminUpdateStock($this->outlet, $this->ice, 'add', 40, 'tambahan_pusat', null, $this->admin, null, null, 0.0, $key, 4000);
         $this->assertSame($m1->id, $m2->id);
         $this->assertEquals(40.0, (float) IngredientStock::where('outlet_id', $this->outlet->id)->where('ingredient_id', $this->ice->id)->value('current_stock'));
 

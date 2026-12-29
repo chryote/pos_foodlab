@@ -147,7 +147,13 @@ class BukuBesarPersediaan extends Page
 
     public static function formatPrice(float|int|null $price): string
     {
-        return $price === null ? '—' : 'Rp'.number_format((float) $price, 2, ',', '.');
+        if ($price === null) {
+            return '—';
+        }
+
+        $formatted = rtrim(rtrim(number_format((float) $price, 2, ',', '.'), '0'), ',');
+
+        return 'Rp'.$formatted;
     }
 
     /** @return array{0:string,1:string} */

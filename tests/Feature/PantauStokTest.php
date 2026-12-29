@@ -17,6 +17,7 @@ use App\Models\StockMovement;
 use App\Models\StockThreshold;
 use App\Models\User;
 use App\Models\WarehouseStock;
+use App\Services\Stk\InventoryLedgerService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -222,6 +223,7 @@ class PantauStokTest extends TestCase
                 'ingredient_id' => $syrup->id,
                 'mode' => 'add',
                 'qty' => 1500,
+                'total_price' => 45000,
                 'lot_no' => 'AWAL-01',
                 'expiry_date' => $expiry,
                 'reason' => 'stok_awal',
@@ -236,8 +238,14 @@ class PantauStokTest extends TestCase
         ]);
         $this->assertDatabaseHas('stock_movements', [
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
-            'type' => 'masuk_manual', 'qty' => 1500, 'ref_type' => 'admin_adjustment',
+            'type' => 'masuk_manual', 'qty' => 1500, 'unit_cost' => 30, 'total_cost' => 45000, 'ref_type' => 'admin_adjustment',
         ]);
+        $ledgerRow = app(InventoryLedgerService::class)->rows([
+            'outlet_id' => $this->outletA->id,
+            'ingredient_id' => $syrup->id,
+        ])->firstWhere('incoming_unit', 1500);
+        $this->assertEquals(30, $ledgerRow['incoming_price']);
+        $this->assertEquals(45000, $ledgerRow['incoming_total']);
         $this->assertDatabaseHas('activity_logs', ['action' => 'outlet.stock_adjusted', 'user_id' => $admin->id]);
 
         // 2. Koreksi stok turun via openAdjust (mode = set)
@@ -284,12 +292,20 @@ class PantauStokTest extends TestCase
                 'reason' => $case['reason'],
             ];
 
+            $invalidQty = $baseData + ['qty' => 100.5];
+            $validData = $baseData + ['qty' => 100];
+
+            if ($case['mode'] === 'add') {
+                $invalidQty['total_price'] = 2500;
+                $validData['total_price'] = 2500;
+            }
+
             Livewire::test(PantauStok::class)
-                ->callAction('inputStok', data: $baseData + ['qty' => 100.5])
+                ->callAction('inputStok', data: $invalidQty)
                 ->assertHasActionErrors(['qty']);
 
             Livewire::test(PantauStok::class)
-                ->callAction('inputStok', data: $baseData + ['qty' => 100])
+                ->callAction('inputStok', data: $validData)
                 ->assertHasNoActionErrors();
         }
     }
@@ -306,6 +322,17 @@ class PantauStokTest extends TestCase
 
         $this->actingAs($admin);
 
+        Livewire::test(PantauStok::class)
+            ->callAction('inputStok', data: [
+                'outlet_id' => $this->outletA->id,
+                'ingredient_id' => $milk->id,
+                'mode' => 'add',
+                'qty' => 500,
+                'expiry_date' => now()->addDays(7)->toDateString(),
+                'reason' => 'stok_awal',
+            ])
+            ->assertHasActionErrors(['total_price']);
+
         // Wajib tanggal kedaluwarsa saat menambah bahan track_expiry tanpa shelf_life_days
         Livewire::test(PantauStok::class)
             ->callAction('inputStok', data: [
@@ -313,6 +340,7 @@ class PantauStokTest extends TestCase
                 'ingredient_id' => $milk->id,
                 'mode' => 'add',
                 'qty' => 500,
+                'total_price' => 10000,
                 'expiry_date' => null,
                 'reason' => 'stok_awal',
             ])
@@ -325,6 +353,7 @@ class PantauStokTest extends TestCase
                 'ingredient_id' => $milk->id,
                 'mode' => 'add',
                 'qty' => 500,
+                'total_price' => 10000,
                 'expiry_date' => now()->addDays(7)->toDateString(),
                 'reason' => 'lainnya',
                 'note' => '',
