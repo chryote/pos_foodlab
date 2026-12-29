@@ -31,7 +31,7 @@ function fmtClock(iso) {
         : '';
 }
 
-export default function TutupShift({ outlet, cashierName, closingStockDone, shift, shiftCrew = [], selfAttendance = null, printerDefault = 'preview', receiptFormat = null }) {
+export default function TutupShift({ outlet, cashierName, kasirShift = null, requiresClosingStock = true, closingStockDone, shift, shiftCrew = [], selfAttendance = null, printerDefault = 'preview', receiptFormat = null }) {
     const { props } = usePage();
     const [fisik, setFisik] = useState('');
     const [processing, setProcessing] = useState(false);
@@ -187,7 +187,9 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
             <header className="flex items-center justify-between border-b border-border bg-card px-6 py-4">
                 <div>
                     <div className="font-semibold">{outlet.name}</div>
-                    <div className="text-sm text-muted-foreground">Tutup Shift</div>
+                    <div className="text-sm text-muted-foreground">
+                        Tutup Shift{kasirShift ? ` · Shift ${kasirShift}` : ''}
+                    </div>
                 </div>
                 <div className="flex items-center gap-2">
                     {alreadyClosed && (
@@ -260,13 +262,20 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                                             className="flex flex-col items-center gap-1.5 rounded-xl border border-border bg-muted/20 p-3 text-center"
                                         >
                                             <div className="text-sm font-medium">{member.name}</div>
-                                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                                                member.shiftRole === 'kasir'
-                                                    ? 'bg-primary text-primary-foreground'
-                                                    : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
-                                            }`}>
-                                                {member.shiftRole === 'kasir' ? 'Kasir' : 'Barista'}
-                                            </span>
+                                            <div className="flex flex-wrap items-center justify-center gap-1">
+                                                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                                    member.shiftRole === 'kasir'
+                                                        ? 'bg-primary text-primary-foreground'
+                                                        : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
+                                                }`}>
+                                                    {member.shiftRole === 'kasir' ? 'Kasir' : 'Barista'}
+                                                </span>
+                                                {member.shiftLabel && (
+                                                    <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900 dark:bg-sky-900/50 dark:text-sky-100">
+                                                        {member.shiftLabel}
+                                                    </span>
+                                                )}
+                                            </div>
                                             {member.checkedOut && member.hasCheckoutPhoto ? (
                                                 <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
                                                     Pulang {fmtClock(member.checkedOutAt)}
@@ -282,6 +291,11 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                                         </div>
                                     ))}
                                 </div>
+                            )}
+                            {canSelfCheckout && (
+                                <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                                    Silakan lakukan Absen Pulang (foto check-out) sebelum memulai shift berikutnya atau keluar.
+                                </p>
                             )}
                             <div className="flex flex-wrap items-center justify-center gap-2">
                                 <Button onClick={handleLogout}>
@@ -308,7 +322,7 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                                 </Button>
                             </div>
                         )}
-                        {!closingStockDone && (
+                        {requiresClosingStock && !closingStockDone && (
                             <div className="flex items-center justify-between rounded-xl bg-amber-500/10 p-4">
                                 <span className="flex items-center gap-2 text-sm font-semibold text-amber-700">
                                     <TriangleAlertIcon className="size-4" />
@@ -320,6 +334,13 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                                 >
                                     Ke Closing Stock
                                 </Button>
+                            </div>
+                        )}
+                        {!requiresClosingStock && !closingStockDone && (
+                            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/40 bg-sky-500/10 p-4">
+                                <span className="text-sm font-medium text-sky-900 dark:text-sky-100">
+                                    Anda bertugas di Shift 1 — Closing Stock tidak wajib dilakukan. Tutup shift untuk mencatat kas, lalu lakukan Absen Pulang dan pilih Mulai Shift Baru untuk pergantian ke Shift 2.
+                                </span>
                             </div>
                         )}
 
@@ -456,7 +477,7 @@ export default function TutupShift({ outlet, cashierName, closingStockDone, shif
                                         </p>
                                         {props.errors?.kas_fisik && <p className="text-sm text-destructive">{props.errors.kas_fisik}</p>}
                                         <Button
-                                            disabled={fisikNum === null || !closingStockDone || pendingOfflineCount > 0 || processing}
+                                            disabled={fisikNum === null || (requiresClosingStock && !closingStockDone) || pendingOfflineCount > 0 || processing}
                                             onClick={() => setConfirmCloseOpen(true)}
                                         >
                                             <DoorClosedIcon className="size-4" />

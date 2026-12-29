@@ -22,7 +22,7 @@ class EditUser extends EditRecord
         $data['company_roles'] = $user->companyRoles()->where('is_active', true)->get()
             ->map(fn ($r) => ['role' => $r->role, 'company_id' => $r->company_id])->all();
         $data['outlet_roles'] = $user->outletRoles()->where('is_active', true)->get()
-            ->map(fn ($r) => ['role' => $r->role, 'outlet_id' => $r->outlet_id])->all();
+            ->map(fn ($r) => ['role' => $r->role, 'outlet_id' => $r->outlet_id, 'shift' => $r->shift])->all();
 
         return $data;
     }

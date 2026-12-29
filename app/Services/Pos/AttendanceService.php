@@ -7,6 +7,7 @@ use App\Models\Outlet;
 use App\Models\Shift;
 use App\Models\ShiftStaff;
 use App\Models\User;
+use App\Models\UserOutletRole;
 use App\Services\DocumentService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
@@ -125,13 +126,15 @@ class AttendanceService
     }
 
     /**
-     * @return array{id:int,name:string,shiftRole?:string,checkedIn:bool,checkedOut:bool,hasCheckoutPhoto?:bool,checkedInAt:?string,checkedOutAt:?string,isSelf?:bool}
+     * @return array{id:int,name:string,shiftRole?:string,shift?:?int,shiftLabel?:?string,checkedIn:bool,checkedOut:bool,hasCheckoutPhoto?:bool,checkedInAt:?string,checkedOutAt:?string,isSelf?:bool}
      */
-    public function formatAttendanceStatus(User $user, ?AttendanceLog $log, ?string $shiftRole = null): array
+    public function formatAttendanceStatus(User $user, ?AttendanceLog $log, ?string $shiftRole = null, ?int $shiftNumber = null): array
     {
         $payload = [
             'id' => $user->id,
             'name' => $user->name,
+            'shift' => $shiftNumber,
+            'shiftLabel' => $shiftNumber ? "Shift {$shiftNumber}" : null,
             'checkedIn' => $log !== null,
             'checkedOut' => $log?->checked_out_at !== null,
             'hasCheckoutPhoto' => filled($log?->checkout_photo_path),
@@ -164,9 +167,14 @@ class AttendanceService
                 ->get();
 
             if ($staffRows->isNotEmpty()) {
+                $shiftMap = UserOutletRole::shiftMapForOutlet(
+                    $outlet->id,
+                    $staffRows->pluck('user_id')->map(fn ($id): int => (int) $id)->all(),
+                );
+
                 return $staffRows
                     ->filter(fn (ShiftStaff $row) => $row->user !== null)
-                    ->map(function (ShiftStaff $row) use ($outlet, $shift) {
+                    ->map(function (ShiftStaff $row) use ($outlet, $shift, $shiftMap) {
                         $log = $row->attendanceLog ?? AttendanceLog::query()
                             ->where('user_id', $row->user_id)
                             ->where('outlet_id', $outlet->id)
@@ -174,7 +182,7 @@ class AttendanceService
                             ->latest('id')
                             ->first();
 
-                        return $this->formatAttendanceStatus($row->user, $log, $row->role);
+                        return $this->formatAttendanceStatus($row->user, $log, $row->role, $shiftMap[(int) $row->user_id] ?? null);
                     })
                     ->values()
                     ->all();
@@ -183,24 +191,26 @@ class AttendanceService
             $kasir = $shift->kasir ?? Auth::user();
 
             return $kasir
-                ? [$this->formatAttendanceStatus($kasir, $this->todayLog($kasir, $outlet, $shift), 'kasir')]
+                ? [$this->formatAttendanceStatus($kasir, $this->todayLog($kasir, $outlet, $shift), 'kasir', UserOutletRole::shiftForOutletUser($kasir->id, $outlet->id))]
                 : [];
         }
 
         if ($pendingCrew !== []) {
-            $users = User::whereIn('id', collect($pendingCrew)->pluck('user_id')->all())->get()->keyBy('id');
+            $userIds = collect($pendingCrew)->pluck('user_id')->map(fn ($id): int => (int) $id)->all();
+            $users = User::whereIn('id', $userIds)->get()->keyBy('id');
             $logs = AttendanceLog::whereIn('id', collect($pendingCrew)->pluck('attendance_log_id')->filter()->all())->get()->keyBy('id');
+            $shiftMap = UserOutletRole::shiftMapForOutlet($outlet->id, $userIds);
 
             return collect($pendingCrew)
                 ->sortBy(fn (array $item) => $item['role'] === 'kasir' ? 0 : 1)
-                ->map(function (array $item) use ($users, $logs, $outlet) {
+                ->map(function (array $item) use ($users, $logs, $outlet, $shiftMap) {
                     $user = $users->get($item['user_id']);
                     if (! $user) {
                         return null;
                     }
                     $log = $item['attendance_log_id'] ? $logs->get($item['attendance_log_id']) : $this->openLog($user, $outlet);
 
-                    return $this->formatAttendanceStatus($user, $log, $item['role']);
+                    return $this->formatAttendanceStatus($user, $log, $item['role'], $shiftMap[$user->id] ?? null);
                 })
                 ->filter()
                 ->values()
@@ -210,7 +220,7 @@ class AttendanceService
         $self = Auth::user();
 
         return $self
-            ? [$this->formatAttendanceStatus($self, $this->todayLog($self, $outlet), 'kasir')]
+            ? [$this->formatAttendanceStatus($self, $this->todayLog($self, $outlet), 'kasir', UserOutletRole::shiftForOutletUser($self->id, $outlet->id))]
             : [];
     }
 

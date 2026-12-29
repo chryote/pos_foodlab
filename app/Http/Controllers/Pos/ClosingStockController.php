@@ -10,6 +10,7 @@ use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Shift;
 use App\Models\StockMovement;
+use App\Models\UserOutletRole;
 use App\Services\ActivityLogger;
 use App\Services\IdempotencyConflictException;
 use App\Services\IdempotencyService;
@@ -68,8 +69,12 @@ class ClosingStockController extends Controller
             ];
         })->sortBy(fn ($r) => [$r['group']['order'], $r['name']])->values();
 
+        $kasirShift = UserOutletRole::shiftForOutletUser((int) Auth::id(), $outlet->id);
+
         return Inertia::render('Pos/ClosingStock', [
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name],
+            'kasirShift' => $kasirShift,
+            'requiresClosingStock' => $kasirShift !== 1,
             'hasOpenShift' => (bool) $shift,
             'ingredients' => $ingredients,
             'done' => (bool) $existing,

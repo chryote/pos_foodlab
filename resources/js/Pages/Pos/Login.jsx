@@ -227,9 +227,16 @@ function FaceAttendanceStep({ staff, checkedInStaff, errors }) {
                             <div className="line-clamp-2 text-balance text-center text-sm font-medium leading-snug">
                                 {person.name}
                             </div>
-                            <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                                {person.outletRoleLabel}
-                            </span>
+                            <div className="flex flex-wrap items-center justify-center gap-1">
+                                <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                                    {person.outletRoleLabel}
+                                </span>
+                                {person.shiftLabel && (
+                                    <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-[11px] font-semibold text-sky-900 dark:bg-sky-900/50 dark:text-sky-100">
+                                        {person.shiftLabel}
+                                    </span>
+                                )}
+                            </div>
                             {person.checkedIn && (
                                 <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-semibold text-white">
                                     Hadir {fmtClock(person.checkedInAt)}
@@ -358,15 +365,22 @@ function AssignKasirStep({ checkedInStaff, resumeShiftStaff = [], resumeShiftKas
                             <div className="line-clamp-2 text-balance text-center text-sm font-medium leading-snug">
                                 {person.name}
                             </div>
-                            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                isKasir
-                                    ? 'bg-primary text-primary-foreground'
-                                    : person.checkedOut || !person.checkedIn
-                                      ? 'bg-muted text-muted-foreground'
-                                      : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
-                            }`}>
-                                {statusLabel}
-                            </span>
+                            <div className="flex flex-wrap items-center justify-center gap-1">
+                                <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                                    isKasir
+                                        ? 'bg-primary text-primary-foreground'
+                                        : person.checkedOut || !person.checkedIn
+                                          ? 'bg-muted text-muted-foreground'
+                                          : 'bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100'
+                                }`}>
+                                    {statusLabel}
+                                </span>
+                                {person.shiftLabel && (
+                                    <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-900 dark:bg-sky-900/50 dark:text-sky-100">
+                                        {person.shiftLabel}
+                                    </span>
+                                )}
+                            </div>
                         </button>
                     );
                 })}

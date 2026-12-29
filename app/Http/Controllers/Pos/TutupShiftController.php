@@ -10,6 +10,7 @@ use App\Models\ClosingStock;
 use App\Models\Outlet;
 use App\Models\ReceiptFormat;
 use App\Models\Shift;
+use App\Models\UserOutletRole;
 use App\Services\ActivityLogger;
 use App\Services\Pos\AttendanceService;
 use App\Services\Pos\OrderCancellationService;
@@ -42,6 +43,8 @@ class TutupShiftController extends Controller
         }
 
         $closingStockDone = ClosingStock::where('shift_id', $shift->id)->exists();
+        $kasirShift = UserOutletRole::shiftForOutletUser((int) $shift->kasir_id, $outlet->id);
+        $requiresClosingStock = $kasirShift !== 1;
 
         return Inertia::render('Pos/TutupShift', [
             'outlet' => [
@@ -51,6 +54,8 @@ class TutupShiftController extends Controller
                 'modalAwal' => $outlet->modal_awal !== null ? (float) $outlet->modal_awal : null,
             ],
             'cashierName' => Auth::user()->name,
+            'kasirShift' => $kasirShift,
+            'requiresClosingStock' => $requiresClosingStock,
             'closingStockDone' => $closingStockDone,
             'shift' => $this->shiftSummary($shift),
             'shiftCrew' => $attendanceService->formatShiftCrew($outlet, $shift),
@@ -58,6 +63,7 @@ class TutupShiftController extends Controller
                 Auth::user(),
                 $attendanceService->todayLog(Auth::user(), $outlet, $shift),
                 'kasir',
+                $kasirShift,
             ),
             'printerDefault' => in_array(config('pos.printer_default'), ['preview', 'bluetooth', 'usb', 'browser'], true) ? config('pos.printer_default') : 'preview',
             'receiptFormat' => ReceiptFormat::forOutlet($outlet->id),
@@ -84,7 +90,10 @@ class TutupShiftController extends Controller
                 return 'missing';
             }
 
-            if (! ClosingStock::where('shift_id', $shift->id)->exists()) {
+            $kasirShift = UserOutletRole::shiftForOutletUser((int) $shift->kasir_id, $outlet->id);
+            $requiresClosingStock = $kasirShift !== 1;
+
+            if ($requiresClosingStock && ! ClosingStock::where('shift_id', $shift->id)->exists()) {
                 return 'no_closing_stock';
             }
 

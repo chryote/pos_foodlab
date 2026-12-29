@@ -117,6 +117,8 @@ class OrderController extends Controller
                     'id' => $role->user->id,
                     'name' => $role->user->name,
                     'outletRole' => $role->role,
+                    'shift' => $role->shift,
+                    'shiftLabel' => $role->shift ? "Shift {$role->shift}" : null,
                     'checkedIn' => $openLog !== null,
                     'checkedOut' => false,
                     'checkedInAt' => $openLog?->verified_at?->toIso8601String(),
@@ -141,9 +143,13 @@ class OrderController extends Controller
             ))
             ->values();
 
+        $kasirShift = UserOutletRole::shiftForOutletUser((int) Auth::id(), $outlet->id);
+
         return Inertia::render('Pos/Transaksi', [
             'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'address' => $outlet->address, 'initials' => OutletInitials::for($outlet->name)],
             'kasir' => Auth::user()->only(['id', 'name']),
+            'kasirShift' => $kasirShift,
+            'requiresClosingStock' => $kasirShift !== 1,
             'shiftCrew' => $shiftCrew,
             'availableStaff' => $availableStaff,
             'attendanceKasirs' => $attendanceKasirs,
@@ -151,6 +157,7 @@ class OrderController extends Controller
                 Auth::user(),
                 $todayLogs->get(Auth::id()),
                 'kasir',
+                $kasirShift,
             ),
             'shift' => $shift ? [
                 'id' => $shift->id,

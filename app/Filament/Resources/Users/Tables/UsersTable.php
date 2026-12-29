@@ -38,7 +38,7 @@ class UsersTable
                             ->map(fn ($r) => (Svc::COMPANY_ROLES[$r->role] ?? $r->role).' · '.$r->company->name)
                             ->values()->all();
                         $outlet = $record->outletRoles->where('is_active', true)
-                            ->map(fn ($r) => (Svc::OUTLET_ROLES[$r->role] ?? $r->role).' · '.$r->outlet->name)
+                            ->map(fn ($r) => (Svc::OUTLET_ROLES[$r->role] ?? $r->role).' · '.$r->outlet->name.($r->shift ? ' · '.(Svc::OUTLET_SHIFTS[$r->shift] ?? 'Shift '.$r->shift) : ''))
                             ->values()->all();
 
                         return array_merge($company, $outlet);
