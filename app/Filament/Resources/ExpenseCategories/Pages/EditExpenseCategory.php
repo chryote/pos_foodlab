@@ -15,4 +15,9 @@ class EditExpenseCategory extends EditRecord
         $category = $this->getRecord();
         ActivityLogger::log('settings.expense_category_updated', "Mengubah kategori pengeluaran {$category->name} ({$category->key})", $category, $category->getChanges());
     }
+
+    protected function getRedirectUrl(): string
+    {
+        return $this->getResource()::getUrl('index');
+    }
 }

@@ -15,4 +15,9 @@ class CreateOutletNeed extends CreateRecord
         $need = $this->getRecord();
         ActivityLogger::log('settings.outlet_need_created', "Menambah kebutuhan outlet {$need->name}", $need);
     }
+
+    protected function getRedirectUrl(): string
+    {
+        return $this->getResource()::getUrl('index');
+    }
 }

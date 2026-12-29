@@ -263,6 +263,37 @@ class PantauStokTest extends TestCase
             ->assertSee('Admin: admin_pusat');
     }
 
+    public function test_admin_stock_quantity_accepts_integers_and_rejects_decimals_in_both_modes(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $ingredient = Ingredient::create([
+            'code' => 'RM-INT-001', 'name' => 'Bubuk Cokelat', 'category' => 'Bahan baku',
+            'unit' => 'unit', 'cost_per_unit' => 30, 'track_expiry' => false, 'is_active' => true,
+        ]);
+
+        $this->actingAs($admin);
+
+        foreach ([
+            ['mode' => 'add', 'reason' => 'stok_awal'],
+            ['mode' => 'set', 'reason' => 'stock_opname'],
+        ] as $case) {
+            $baseData = [
+                'outlet_id' => $this->outletA->id,
+                'ingredient_id' => $ingredient->id,
+                'mode' => $case['mode'],
+                'reason' => $case['reason'],
+            ];
+
+            Livewire::test(PantauStok::class)
+                ->callAction('inputStok', data: $baseData + ['qty' => 100.5])
+                ->assertHasActionErrors(['qty']);
+
+            Livewire::test(PantauStok::class)
+                ->callAction('inputStok', data: $baseData + ['qty' => 100])
+                ->assertHasNoActionErrors();
+        }
+    }
+
     public function test_admin_stock_input_validates_expiry_note_and_restricts_read_only_management(): void
     {
         $admin = $this->user('admin_pusat', $this->holding);
