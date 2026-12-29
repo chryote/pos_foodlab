@@ -11,6 +11,7 @@ use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\IdempotencyService;
+use App\Services\Stk\InventoryLedgerService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -216,7 +217,7 @@ class OutletLotService
                 $type = 'penyesuaian_admin';
             }
 
-            $movement = StockMovement::create([
+            $movement = app(InventoryLedgerService::class)->recordMovement([
                 'outlet_id' => $outlet->id,
                 'ingredient_id' => $ingredient->id,
                 'type' => $type,
@@ -322,7 +323,7 @@ class OutletLotService
                     $entry['expiry'],
                 );
 
-                $created[] = StockMovement::create([
+                $created[] = app(InventoryLedgerService::class)->recordMovement([
                     'outlet_id' => $outlet->id,
                     'ingredient_id' => $ingredient->id,
                     'type' => 'masuk_manual',
@@ -404,7 +405,7 @@ class OutletLotService
             $fresh->decrement('qty_remaining', $qty);
             $stock->decrement('current_stock', $qty);
 
-            return StockMovement::create([
+            return app(InventoryLedgerService::class)->recordMovement([
                 'outlet_id' => $fresh->outlet_id,
                 'ingredient_id' => $fresh->ingredient_id,
                 'type' => 'buang',

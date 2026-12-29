@@ -10,11 +10,11 @@ use App\Models\Outlet;
 use App\Models\PurchaseOrder;
 use App\Models\ReceivingClaim;
 use App\Models\Shipment;
-use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\DocumentService;
 use App\Services\Scm\ShipmentService;
+use App\Services\Stk\InventoryLedgerService;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -444,7 +444,7 @@ class DeliveryInvoiceService
                 $lots->decrease($invoice->outlet_id, $item->ingredient_id, -$delta);
             }
 
-            StockMovement::create([
+            app(InventoryLedgerService::class)->recordMovement([
                 'outlet_id' => $invoice->outlet_id,
                 'ingredient_id' => $item->ingredient_id,
                 'type' => $delta > 0 ? 'masuk_invoice' : 'koreksi_invoice',

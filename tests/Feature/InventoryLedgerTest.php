@@ -1,0 +1,253 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Pages\BukuBesarPersediaan;
+use App\Models\CancellationRequest;
+use App\Models\Company;
+use App\Models\DeliveryInvoice;
+use App\Models\DeliveryInvoiceItem;
+use App\Models\Ingredient;
+use App\Models\IngredientStock;
+use App\Models\Order;
+use App\Models\Outlet;
+use App\Models\Shift;
+use App\Models\StockMovement;
+use App\Models\User;
+use App\Services\Pos\OrderCancellationService;
+use App\Services\Stk\InventoryLedgerService;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class InventoryLedgerTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private Company $holding;
+
+    private Company $retail;
+
+    private Outlet $outlet;
+
+    private Ingredient $ingredient;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->assertStringEndsWith('_test', config('database.connections.mysql.database'));
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->holding = Company::create(['name' => 'PT Holding', 'code' => 'HOLDING', 'type' => 'holding']);
+        $this->retail = Company::create(['name' => 'PT Penjualan', 'code' => 'PENJUALAN', 'type' => 'penjualan']);
+        $this->outlet = Outlet::create(['company_id' => $this->retail->id, 'name' => 'Outlet Alpha']);
+        $this->ingredient = Ingredient::create([
+            'code' => 'RM-LEDGER-001',
+            'name' => 'Biji Kopi',
+            'category' => 'Bahan baku',
+            'unit' => 'gram',
+            'cost_per_unit' => 0,
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_running_average_cost_uses_invoice_price_and_values_manual_and_outgoing_movements(): void
+    {
+        $firstReceipt = $this->receiveInvoice(4, 10);
+        $this->recordMovement('masuk_manual', 2, 'admin_adjustment', 91);
+        $outgoing = $this->recordMovement('keluar_penjualan', -1, 'orders', 92);
+        $lastReceipt = $this->receiveInvoice(3, 20);
+
+        $this->assertEquals(10, (float) $firstReceipt->unit_cost);
+        $this->assertEquals(40, (float) $firstReceipt->total_cost);
+        $this->assertEquals(10, (float) $outgoing->unit_cost);
+        $this->assertEquals(10, (float) $outgoing->total_cost);
+
+        $rows = app(InventoryLedgerService::class)->rows(['ingredient_id' => $this->ingredient->id]);
+        $lastRow = $rows->firstWhere('id', $lastReceipt->id);
+
+        $this->assertEquals(8, $lastRow['balance_unit']);
+        $this->assertEquals(13.75, $lastRow['balance_price']);
+        $this->assertEquals(110, $lastRow['balance_total']);
+    }
+
+    public function test_unpriced_movements_keep_price_and_value_empty_until_a_costed_receipt(): void
+    {
+        $manual = $this->recordMovement('masuk_manual', 3, 'admin_adjustment', 91);
+
+        $row = app(InventoryLedgerService::class)->rows(['ingredient_id' => $this->ingredient->id])->first();
+
+        $this->assertNull($manual->unit_cost);
+        $this->assertNull($row['incoming_price']);
+        $this->assertNull($row['balance_price']);
+        $this->assertNull($row['balance_total']);
+        $this->assertEquals(3, $row['balance_unit']);
+    }
+
+    public function test_movement_references_cover_closing_admin_excess_and_refund_without_double_counting(): void
+    {
+        $cashierRevision = $this->recordMovement('penyesuaian_closing', 2, 'closing_stocks', 901);
+        $closingLoss = $this->recordMovement('penyesuaian_closing', -1, 'closing_stocks', 902);
+        $adminCorrection = $this->recordMovement('penyesuaian_admin', 1, 'admin_adjustment', 91);
+
+        $cashier = User::create(['name' => 'Kasir Refund', 'username' => 'kasir-refund', 'password' => 'secret', 'is_active' => true]);
+        $shift = Shift::create([
+            'outlet_id' => $this->outlet->id,
+            'kasir_id' => $cashier->id,
+            'modal_awal' => 100000,
+            'opened_at' => now(),
+            'status' => 'ditutup',
+        ]);
+        $order = Order::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift->id,
+            'kasir_id' => $cashier->id,
+            'invoice_no' => 'INV-REFUND-01',
+            'queue_no' => 1,
+            'total' => 10000,
+            'payment_method' => 'tunai',
+            'status' => 'diproses',
+            'created_at' => now(),
+        ]);
+        $originalSale = $this->recordMovement('keluar_penjualan', -2, 'orders', $order->id);
+        $cancellation = CancellationRequest::create([
+            'order_id' => $order->id,
+            'requested_by' => $cashier->id,
+            'status' => 'menunggu',
+            'requested_at' => now(),
+        ]);
+        $admin = $this->user('admin_pusat', $this->holding);
+
+        app(OrderCancellationService::class)->approve($cancellation, $admin, 'Refund disetujui');
+
+        $rows = app(InventoryLedgerService::class)->rows(['ingredient_id' => $this->ingredient->id]);
+        $adminRow = $rows->firstWhere('id', $adminCorrection->id);
+        $revisionRow = $rows->firstWhere('id', $cashierRevision->id);
+        $lossRow = $rows->firstWhere('id', $closingLoss->id);
+        $saleRow = $rows->firstWhere('id', $originalSale->id);
+        $refundRows = $rows->where('description', 'Refund');
+
+        $this->assertSame('Lebih', $adminRow['description']);
+        $this->assertEquals(1, $adminRow['incoming_unit']);
+        $this->assertSame('Revisi Kasir', $revisionRow['description']);
+        $this->assertSame('Hilang/Rugi', $lossRow['description']);
+        $this->assertCount(1, $refundRows);
+        $this->assertSame('INV-REFUND-01', $saleRow['reference']);
+        $this->assertSame('Penjualan', $saleRow['description']);
+        $this->assertEquals(2, $saleRow['outgoing_unit']);
+        $this->assertSame('INV-REFUND-01', $refundRows->first()['reference']);
+        $this->assertEquals(2, $refundRows->first()['incoming_unit']);
+        $this->assertNull($refundRows->first()['outgoing_unit']);
+        $this->assertEquals(2, (float) IngredientStock::query()
+            ->where('outlet_id', $this->outlet->id)
+            ->where('ingredient_id', $this->ingredient->id)
+            ->value('current_stock'));
+    }
+
+    public function test_dedicated_page_is_restricted_to_management_and_displays_grouped_columns(): void
+    {
+        $this->receiveInvoice(2, 15);
+        $admin = $this->user('admin_pusat', $this->holding);
+
+        $this->assertSame('Master Data', BukuBesarPersediaan::getNavigationGroup());
+        $this->actingAs(User::create([
+            'name' => 'Kasir Tanpa Akses',
+            'username' => 'kasir-tanpa-akses',
+            'password' => 'secret',
+            'is_active' => true,
+        ]));
+        $this->assertFalse(BukuBesarPersediaan::canAccess());
+
+        $this->actingAs($admin);
+
+        Livewire::test(BukuBesarPersediaan::class)
+            ->assertSuccessful()
+            ->assertSee('Buku Besar Persediaan')
+            ->assertSee('Tanggal')
+            ->assertSee('Referensi')
+            ->assertSee('Keterangan')
+            ->assertSee('Datang')
+            ->assertSee('Keluar')
+            ->assertSee('Sisa')
+            ->assertSee('Harga')
+            ->assertSee('Total')
+            ->set('search', 'RM-LEDGER-001')
+            ->assertSee('Biji Kopi');
+    }
+
+    private function recordMovement(string $type, float $quantity, string $refType, int $refId): StockMovement
+    {
+        $stock = IngredientStock::firstOrCreate([
+            'outlet_id' => $this->outlet->id,
+            'ingredient_id' => $this->ingredient->id,
+        ], ['current_stock' => 0]);
+        $stock->increment('current_stock', $quantity);
+
+        return app(InventoryLedgerService::class)->recordMovement([
+            'outlet_id' => $this->outlet->id,
+            'ingredient_id' => $this->ingredient->id,
+            'type' => $type,
+            'qty' => $quantity,
+            'ref_type' => $refType,
+            'ref_id' => $refId,
+            'created_at' => now(),
+        ]);
+    }
+
+    private function receiveInvoice(float $quantity, float $unitPrice): StockMovement
+    {
+        $invoice = DeliveryInvoice::create([
+            'outlet_id' => $this->outlet->id,
+            'invoice_no' => 'INV-'.uniqid(),
+            'tanggal' => today(),
+            'status' => 'disetujui',
+        ]);
+        DeliveryInvoiceItem::create([
+            'delivery_invoice_id' => $invoice->id,
+            'ingredient_id' => $this->ingredient->id,
+            'qty_kirim' => $quantity,
+            'qty_real' => $quantity,
+            'qty_posted' => $quantity,
+            'unit_price' => $unitPrice,
+        ]);
+
+        $stock = IngredientStock::firstOrCreate([
+            'outlet_id' => $this->outlet->id,
+            'ingredient_id' => $this->ingredient->id,
+        ], ['current_stock' => 0]);
+        $stock->increment('current_stock', $quantity);
+
+        return app(InventoryLedgerService::class)->recordMovement([
+            'outlet_id' => $this->outlet->id,
+            'ingredient_id' => $this->ingredient->id,
+            'type' => 'masuk_invoice',
+            'qty' => $quantity,
+            'ref_type' => 'delivery_invoices',
+            'ref_id' => $invoice->id,
+            'created_at' => now(),
+        ]);
+    }
+
+    private function user(string $role, Company $company): User
+    {
+        $user = User::create([
+            'name' => 'Admin Pusat',
+            'username' => 'admin-pusat-ledger',
+            'password' => 'secret',
+            'is_active' => true,
+        ]);
+        DB::table('user_company_roles')->insert([
+            'user_id' => $user->id,
+            'company_id' => $company->id,
+            'role' => $role,
+            'is_active' => 1,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        return $user;
+    }
+}

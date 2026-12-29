@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\Shift;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\Stk\InventoryLedgerService;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -245,6 +246,7 @@ class OrderCancellationService
 
         $order->update(['status' => 'dibatalkan']);
         $this->coupons->restoreForCancelledOrder($order);
+        app(InventoryLedgerService::class)->recordApprovedRefund($order, $cancellation);
 
         $description = match (true) {
             $automatic => "Menyetujui otomatis pembatalan pesanan #{$order->queue_no} ({$order->invoice_no}) karena Closing Stock selesai",

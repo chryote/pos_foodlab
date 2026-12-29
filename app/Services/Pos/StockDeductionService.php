@@ -5,7 +5,7 @@ namespace App\Services\Pos;
 use App\Models\IngredientStock;
 use App\Models\Order;
 use App\Models\ProductIngredient;
-use App\Models\StockMovement;
+use App\Services\Stk\InventoryLedgerService;
 use Carbon\Carbon;
 
 /**
@@ -136,7 +136,7 @@ class StockDeductionService
                 // Total stok + lot (FEFO) lewat OutletLotService.
                 $outletLots->decrease($order->outlet_id, $usage->ingredient_id, (float) $qtyToDeduct);
 
-                StockMovement::create([
+                app(InventoryLedgerService::class)->recordMovement([
                     'outlet_id' => $order->outlet_id,
                     'ingredient_id' => $usage->ingredient_id,
                     'type' => 'keluar_penjualan',

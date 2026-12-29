@@ -11,11 +11,11 @@ use App\Models\Outlet;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
 use App\Models\ReturnRequestItem;
-use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\WarehouseStockMovement;
 use App\Services\ActivityLogger;
 use App\Services\Pos\OutletLotService;
+use App\Services\Stk\InventoryLedgerService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -469,7 +469,7 @@ class ReturnRequestService
 
             app(OutletLotService::class)->decrease($returnRequest->outlet_id, $item->ingredient_id, $take, $item->reason === 'kedaluwarsa');
 
-            StockMovement::create([
+            app(InventoryLedgerService::class)->recordMovement([
                 'outlet_id' => $returnRequest->outlet_id,
                 'ingredient_id' => $item->ingredient_id,
                 'type' => $movementType,

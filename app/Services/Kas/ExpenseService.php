@@ -7,10 +7,10 @@ use App\Models\Ingredient;
 use App\Models\Outlet;
 use App\Models\OutletNeed;
 use App\Models\Shift;
-use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\Pos\OutletLotService;
+use App\Services\Stk\InventoryLedgerService;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -152,7 +152,7 @@ class ExpenseService
 
                 $lots->increase($outlet->id, $ingredient->id, $qty, 'BELI-'.now()->format('Ymd'), 'manual', $expiry);
 
-                StockMovement::create([
+                app(InventoryLedgerService::class)->recordMovement([
                     'outlet_id' => $outlet->id, 'ingredient_id' => $ingredient->id, 'type' => 'masuk_manual', 'qty' => $qty,
                     'ref_type' => 'expenses', 'ref_id' => $expense->id, 'created_at' => now(),
                 ]);
