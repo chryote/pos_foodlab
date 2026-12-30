@@ -248,6 +248,11 @@
                                                     {{ \App\Services\Dsh\ConsolidatedStockService::MOVEMENT_LABELS[$r['last_movement_type']] ?? $r['last_movement_type'] }}
                                                     ({{ $r['last_movement_qty'] > 0 ? '+' : '' }}{{ $fmt($r['last_movement_qty']) }})
                                                 </div>
+                                                @if (filled($r['last_movement_invoice_code'] ?? null))
+                                                    <div class="font-mono text-gray-600 dark:text-gray-300">
+                                                        {{ $r['last_movement_invoice_code'] }}
+                                                    </div>
+                                                @endif
                                                 <div>{{ $r['last_movement_at']->format('d M Y H:i') }}</div>
                                             @else
                                                 —
@@ -298,6 +303,7 @@
                                     <th class="py-2 pr-4 font-medium">Bahan</th>
                                     <th class="py-2 pr-4 font-medium">Jenis Mutasi</th>
                                     <th class="py-2 pr-4 text-right font-medium">Perubahan</th>
+                                    <th class="py-2 pr-4 font-medium">Kode Invoice</th>
                                     <th class="py-2 pr-4 font-medium">Referensi</th>
                                     <th class="py-2 font-medium">Catatan</th>
                                 </tr>
@@ -325,6 +331,7 @@
                                         <td class="py-2 pr-4 text-right font-semibold {{ $m['qty'] < 0 ? 'text-danger-600 dark:text-danger-400' : 'text-success-600 dark:text-success-400' }}">
                                             {{ $m['qty'] > 0 ? '+' : '' }}{{ $fmt($m['qty']) }} {{ $m['unit'] }}
                                         </td>
+                                        <td class="py-2 pr-4 font-mono text-xs text-gray-700 dark:text-gray-300">{{ $m['invoice_code'] ?: '—' }}</td>
                                         <td class="py-2 pr-4 font-mono text-xs text-gray-700 dark:text-gray-300">{{ $m['reference'] }}</td>
                                         <td class="py-2 text-xs text-gray-500 dark:text-gray-400">{{ $m['note'] ?? '—' }}</td>
                                     </tr>

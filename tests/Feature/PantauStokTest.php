@@ -219,6 +219,7 @@ class PantauStokTest extends TestCase
 
         $input = Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->set('stockFormData.invoice_code', 'INVADD20261230')
             ->assertSee('Outlet Alpha')
             ->call('addIngredient', $syrup->id)
             ->assertSee('Sirup Caramel')
@@ -242,6 +243,7 @@ class PantauStokTest extends TestCase
         $this->assertDatabaseHas('stock_movements', [
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
             'type' => 'masuk_manual', 'qty' => 1500, 'unit_cost' => 30, 'total_cost' => 45000, 'ref_type' => 'admin_adjustment',
+            'invoice_code' => 'INVADD20261230',
         ]);
         $ledgerRow = app(InventoryLedgerService::class)->rows([
             'outlet_id' => $this->outletA->id,
@@ -253,7 +255,8 @@ class PantauStokTest extends TestCase
 
         $correction = Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
-            ->set('stockFormData.mode', 'set');
+            ->set('stockFormData.mode', 'set')
+            ->set('stockFormData.invoice_code', 'INVKOREKSI01');
 
         $this->assertSame('1500', $correction->get("rows.{$syrup->id}.qty"));
 
@@ -269,13 +272,20 @@ class PantauStokTest extends TestCase
         $this->assertDatabaseHas('stock_movements', [
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
             'type' => 'penyesuaian_admin', 'qty' => -400,
+            'invoice_code' => 'INVKOREKSI01',
         ]);
 
-        // Tab mutasi menampilkan Penyesuaian Admin + referensi admin
+        // Tab stok_outlet menampilkan kode invoice mutasi terakhir & tab mutasi menampilkan + memfilter invoice_code
         Livewire::test(PantauStok::class)
+            ->assertSee('INVKOREKSI01')
             ->set('tab', 'mutasi')
             ->assertSee('Penyesuaian Admin')
-            ->assertSee('Admin: admin_pusat');
+            ->assertSee('Admin: admin_pusat')
+            ->assertSee('INVADD20261230')
+            ->assertSee('INVKOREKSI01')
+            ->set('search', 'INVADD20261230')
+            ->assertSee('INVADD20261230')
+            ->assertDontSee('INVKOREKSI01');
     }
 
     public function test_adjustment_page_loads_active_outlet_rows_filters_selected_items_and_calculates_total(): void
@@ -450,6 +460,17 @@ class PantauStokTest extends TestCase
             ->set('stockFormData.note', '')
             ->call('save')
             ->assertHasErrors(['stockFormData.note']);
+
+        // Kode invoice harus alfanumerik (huruf dan angka saja)
+        Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->call('addIngredient', $milk->id)
+            ->set('stockFormData.invoice_code', 'INV-001')
+            ->set("rows.{$milk->id}.qty", '500')
+            ->set("rows.{$milk->id}.unit_price", '25')
+            ->set("rows.{$milk->id}.expiry_date", now()->addDays(7)->toDateString())
+            ->call('save')
+            ->assertHasErrors(['stockFormData.invoice_code']);
 
         // Manajer Holding & Owner tetap read-only (tidak melihat tombol & ditolak 403)
         $this->actingAs($manager);

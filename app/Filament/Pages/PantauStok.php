@@ -274,10 +274,10 @@ class PantauStok extends Page
                 ->action(function () {
                     [$headers, $rows, $name] = match ($this->tab) {
                         'mutasi' => [
-                            ['Waktu', 'Outlet', 'Kode', 'Bahan', 'Jenis', 'Jumlah', 'Satuan', 'Referensi', 'Catatan'],
+                            ['Waktu', 'Outlet', 'Kode', 'Bahan', 'Jenis', 'Jumlah', 'Satuan', 'Kode Invoice', 'Referensi', 'Catatan'],
                             $this->getOutletMovements()->map(fn ($r) => [
                                 $r['created_at']?->format('d/m/Y H:i'), $r['outlet'], $r['code'], $r['ingredient'],
-                                $r['type_label'], $r['qty'], $r['unit'], $r['reference'], $r['note'] ?? '',
+                                $r['type_label'], $r['qty'], $r['unit'], $r['invoice_code'] ?? '', $r['reference'], $r['note'] ?? '',
                             ]),
                             'mutasi-stok-outlet',
                         ],
