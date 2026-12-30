@@ -103,7 +103,7 @@ class InventoryLedgerService
     }
 
     /**
-     * @param  array{outlet_id?:int|null,ingredient_id?:int|null,search?:string|null,from?:string|null,to?:string|null}  $filters
+     * @param  array{outlet_id?:int|null,ingredient_id?:int|null,ingredient_ids?:array<int, int>,search?:string|null,from?:string|null,to?:string|null,sort_direction?:string}  $filters
      */
     public function paginate(array $filters = [], int $perPage = 25, string $pageName = 'ledgerPage'): LengthAwarePaginator
     {
@@ -120,16 +120,20 @@ class InventoryLedgerService
     }
 
     /**
-     * @param  array{outlet_id?:int|null,ingredient_id?:int|null,search?:string|null,from?:string|null,to?:string|null}  $filters
+     * @param  array{outlet_id?:int|null,ingredient_id?:int|null,ingredient_ids?:array<int, int>,search?:string|null,from?:string|null,to?:string|null,sort_direction?:string}  $filters
      * @return Collection<int, array<string, mixed>>
      */
     public function rows(array $filters = []): Collection
     {
         [$from, $to] = $this->dateRange($filters);
+        $sortDirection = in_array($filters['sort_direction'] ?? 'desc', ['asc', 'desc'], true)
+            ? $filters['sort_direction'] ?? 'desc'
+            : 'desc';
         $movements = StockMovement::query()
             ->with(['outlet:id,name', 'ingredient:id,code,name,unit'])
             ->when(filled($filters['outlet_id'] ?? null), fn ($query) => $query->where('outlet_id', $filters['outlet_id']))
             ->when(filled($filters['ingredient_id'] ?? null), fn ($query) => $query->where('ingredient_id', $filters['ingredient_id']))
+            ->when(filled($filters['ingredient_ids'] ?? null), fn ($query) => $query->whereIn('ingredient_id', $filters['ingredient_ids']))
             ->when(filled($filters['search'] ?? null), function ($query) use ($filters): void {
                 $search = trim((string) $filters['search']);
                 $query->whereHas('ingredient', fn ($ingredientQuery) => $ingredientQuery
@@ -206,6 +210,7 @@ class InventoryLedgerService
                     $rows->push([
                         'id' => $movement->id,
                         'date' => $date,
+                        'ingredient_id' => $movement->ingredient_id,
                         'outlet' => $movement->outlet?->name ?? '—',
                         'ingredient' => $movement->ingredient?->name ?? '—',
                         'ingredient_code' => $movement->ingredient?->code ?? '',
@@ -227,8 +232,8 @@ class InventoryLedgerService
                 return $rows;
             })
             ->sortBy([
-                ['date', 'desc'],
-                ['id', 'desc'],
+                ['date', $sortDirection],
+                ['id', $sortDirection],
             ])
             ->values();
     }

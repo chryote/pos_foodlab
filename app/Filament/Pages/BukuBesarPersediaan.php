@@ -10,13 +10,10 @@ use BackedEnum;
 use Carbon\Carbon;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use Livewire\WithPagination;
+use Illuminate\Support\Collection;
 
 class BukuBesarPersediaan extends Page
 {
-    use WithPagination;
-
     protected string $view = 'filament.pages.buku-besar-persediaan';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBookOpen;
@@ -33,20 +30,20 @@ class BukuBesarPersediaan extends Page
 
     public string|int|null $outletId = '';
 
-    public string|int|null $ingredientId = '';
+    /** @var array<int, int|string> */
+    public array $ingredientIds = [];
 
-    public ?string $search = '';
+    public string $sortDirection = 'desc';
 
     public string $from;
 
     public string $to;
 
-    public int $perPage = 25;
-
     public function mount(): void
     {
         $this->from = now()->startOfMonth()->toDateString();
         $this->to = now()->toDateString();
+        $this->outletId = $this->firstOutletId() ?? '';
     }
 
     public static function canAccess(): bool
@@ -62,7 +59,7 @@ class BukuBesarPersediaan extends Page
     /** @return array<int, string> */
     public function outletOptions(): array
     {
-        return Outlet::query()->orderBy('name')->pluck('name', 'id')->all();
+        return Outlet::query()->orderBy('created_at')->orderBy('id')->pluck('name', 'id')->all();
     }
 
     /** @return array<int, string> */
@@ -77,61 +74,39 @@ class BukuBesarPersediaan extends Page
             ->all();
     }
 
-    public function entries(): LengthAwarePaginator
+    /** @return Collection<int, Collection<int, array<string, mixed>>> */
+    public function entriesByIngredient(): Collection
     {
         [$from, $to] = $this->dateRange();
 
-        return app(InventoryLedgerService::class)->paginate([
+        return app(InventoryLedgerService::class)->rows([
             'outlet_id' => filled($this->outletId) ? (int) $this->outletId : null,
-            'ingredient_id' => filled($this->ingredientId) ? (int) $this->ingredientId : null,
-            'search' => $this->search,
+            'ingredient_ids' => collect($this->ingredientIds)
+                ->filter(fn ($ingredientId): bool => is_numeric($ingredientId) && (int) $ingredientId > 0)
+                ->map(fn ($ingredientId): int => (int) $ingredientId)
+                ->unique()
+                ->values()
+                ->all(),
+            'sort_direction' => $this->sortDirection,
             'from' => $from,
             'to' => $to,
-        ], $this->perPage, 'ledgerPage');
-    }
-
-    public function updatedOutletId(): void
-    {
-        $this->resetPage('ledgerPage');
-    }
-
-    public function updatedIngredientId(): void
-    {
-        $this->resetPage('ledgerPage');
-    }
-
-    public function updatedSearch(): void
-    {
-        $this->resetPage('ledgerPage');
-    }
-
-    public function updatedFrom(): void
-    {
-        $this->resetPage('ledgerPage');
-    }
-
-    public function updatedTo(): void
-    {
-        $this->resetPage('ledgerPage');
-    }
-
-    public function updatedPerPage(): void
-    {
-        if (! in_array($this->perPage, [15, 25, 50, 100], true)) {
-            $this->perPage = 25;
-        }
-
-        $this->resetPage('ledgerPage');
+        ])->groupBy('ingredient_id')->sortBy(fn (Collection $rows): string => $rows->first()['ingredient_code'].' '.$rows->first()['ingredient']);
     }
 
     public function resetFilters(): void
     {
-        $this->outletId = '';
-        $this->ingredientId = '';
-        $this->search = '';
+        $this->outletId = $this->firstOutletId() ?? '';
+        $this->ingredientIds = [];
+        $this->sortDirection = 'desc';
         $this->from = now()->startOfMonth()->toDateString();
         $this->to = now()->toDateString();
-        $this->resetPage('ledgerPage');
+    }
+
+    private function firstOutletId(): ?int
+    {
+        $outletId = Outlet::query()->orderBy('created_at')->orderBy('id')->value('id');
+
+        return $outletId === null ? null : (int) $outletId;
     }
 
     public static function formatQuantity(float|int|null $quantity, string $unit = ''): string

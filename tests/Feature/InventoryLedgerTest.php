@@ -280,7 +280,9 @@ class InventoryLedgerTest extends TestCase
             ->assertSuccessful()
             ->assertSee('Buku Besar Persediaan')
             ->assertSee('Tanggal')
-            ->assertSee('Referensi')
+            ->assertDontSee('>Outlet</th>', false)
+            ->assertDontSee('Semua outlet')
+            ->assertDontSee('Referensi')
             ->assertSee('Keterangan')
             ->assertSee('Datang')
             ->assertSee('Keluar')
@@ -290,8 +292,76 @@ class InventoryLedgerTest extends TestCase
             ->assertSee('Rp15,5')
             ->assertSee('Rp31')
             ->assertDontSee(',00')
-            ->set('search', 'RM-LEDGER-001')
-            ->assertSee('Biji Kopi');
+            ->assertSee('RM-LEDGER-001 — Biji Kopi');
+    }
+
+    public function test_ledger_groups_each_ingredient_and_multiselect_filters_visible_sections(): void
+    {
+        $this->receiveInvoice(2, 15);
+        $tea = Ingredient::create([
+            'code' => 'RM-LEDGER-002',
+            'name' => 'Teh',
+            'category' => 'Bahan baku',
+            'unit' => 'gram',
+            'cost_per_unit' => 0,
+            'is_active' => true,
+        ]);
+        $teaMovement = $this->recordMovement('masuk_manual', 1, 'admin_adjustment', 92, 20, 20, $tea);
+        $admin = $this->user('admin_pusat', $this->holding);
+
+        $component = Livewire::actingAs($admin)->test(BukuBesarPersediaan::class)
+            ->assertSee('RM-LEDGER-001 — Biji Kopi')
+            ->assertSee('RM-LEDGER-002 — Teh')
+            ->set('ingredientIds', [$tea->id]);
+
+        $groupedEntries = $component->instance()->entriesByIngredient();
+
+        $this->assertSame([$tea->id], $groupedEntries->keys()->map(fn ($id): int => (int) $id)->all());
+        $this->assertSame([$teaMovement->id], $groupedEntries->first()->pluck('id')->all());
+        $component
+            ->assertSee('RM-LEDGER-002 — Teh')
+            ->assertDontSee('INV-');
+    }
+
+    public function test_ledger_sort_filter_orders_movements_newest_or_oldest_first(): void
+    {
+        $firstMovement = $this->recordMovement('masuk_manual', 1, 'admin_adjustment', 91, 10, 10);
+        $secondMovement = $this->recordMovement('masuk_manual', 1, 'admin_adjustment', 91, 10, 10);
+        StockMovement::whereKey($firstMovement->id)->update(['created_at' => now()->subMinute()]);
+        StockMovement::whereKey($secondMovement->id)->update(['created_at' => now()]);
+        $admin = $this->user('admin_pusat', $this->holding);
+
+        $component = Livewire::actingAs($admin)->test(BukuBesarPersediaan::class)
+            ->assertSet('sortDirection', 'desc');
+        $descendingEntries = $component->instance()->entriesByIngredient()->first();
+        $this->assertSame([$secondMovement->id, $firstMovement->id], $descendingEntries->pluck('id')->all());
+
+        $ascendingEntries = $component->set('sortDirection', 'asc')->instance()->entriesByIngredient()->first();
+        $this->assertSame([$firstMovement->id, $secondMovement->id], $ascendingEntries->pluck('id')->all());
+
+        $component->set('sortDirection', 'invalid');
+        $invalidEntries = $component->instance()->entriesByIngredient()->first();
+        $this->assertSame([$secondMovement->id, $firstMovement->id], $invalidEntries->pluck('id')->all());
+    }
+
+    public function test_ledger_outlet_tabs_default_to_oldest_outlet_and_filter_by_selected_outlet(): void
+    {
+        $this->receiveInvoice(2, 15);
+        $laterOutlet = Outlet::create(['company_id' => $this->retail->id, 'name' => 'Outlet Beta']);
+        $laterMovement = $this->recordMovement('masuk_manual', 1, 'admin_adjustment', 92, 20, 20, $this->ingredient, $laterOutlet);
+        $admin = $this->user('admin_pusat', $this->holding);
+
+        $component = Livewire::actingAs($admin)->test(BukuBesarPersediaan::class)
+            ->assertSet('outletId', $this->outlet->id)
+            ->assertSee('Outlet Alpha')
+            ->assertSee('Outlet Beta')
+            ->assertDontSee('Semua outlet');
+
+        $defaultEntries = $component->instance()->entriesByIngredient()->first();
+        $this->assertSame([$this->outlet->name], $defaultEntries->pluck('outlet')->unique()->all());
+
+        $selectedEntries = $component->set('outletId', $laterOutlet->id)->instance()->entriesByIngredient();
+        $this->assertSame([$laterMovement->id], $selectedEntries->first()->pluck('id')->all());
     }
 
     private function recordMovement(
@@ -301,16 +371,20 @@ class InventoryLedgerTest extends TestCase
         int $refId,
         ?float $unitCost = null,
         ?float $totalCost = null,
+        ?Ingredient $ingredient = null,
+        ?Outlet $outlet = null,
     ): StockMovement {
+        $ingredient ??= $this->ingredient;
+        $outlet ??= $this->outlet;
         $stock = IngredientStock::firstOrCreate([
-            'outlet_id' => $this->outlet->id,
-            'ingredient_id' => $this->ingredient->id,
+            'outlet_id' => $outlet->id,
+            'ingredient_id' => $ingredient->id,
         ], ['current_stock' => 0]);
         $stock->increment('current_stock', $quantity);
 
         return app(InventoryLedgerService::class)->recordMovement([
-            'outlet_id' => $this->outlet->id,
-            'ingredient_id' => $this->ingredient->id,
+            'outlet_id' => $outlet->id,
+            'ingredient_id' => $ingredient->id,
             'type' => $type,
             'qty' => $quantity,
             'unit_cost' => $unitCost,
