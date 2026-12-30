@@ -73,8 +73,11 @@ class EmployeeDailyPinTest extends TestCase
         $this->kasirEmployee = Employee::create([
             'user_id' => $this->kasir->id,
             'company_id' => $this->penjualan->id,
+            'employee_type' => 'outlet',
             'employment_type' => 'paruh_waktu',
-            'base_salary' => 1800000,
+            'employment_status_name' => 'Pegawai Harian',
+            'daily_payroll_amount' => 100000,
+            'base_salary' => 100000,
             'joined_at' => now()->subMonths(3)->toDateString(),
             'status' => 'aktif',
         ]);

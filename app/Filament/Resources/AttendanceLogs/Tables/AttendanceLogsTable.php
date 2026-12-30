@@ -6,6 +6,7 @@ use App\Models\AttendanceLog;
 use App\Models\Outlet;
 use App\Services\ActivityLogger;
 use App\Services\DocumentService;
+use App\Services\Erp\ErpAttendanceSyncService;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\ViewAction;
@@ -140,6 +141,7 @@ class AttendanceLogsTable
                         }
 
                         $record->update(['checked_out_at' => $checkoutAt]);
+                        app(ErpAttendanceSyncService::class)->queueLog($record);
 
                         ActivityLogger::log(
                             'attendance.checkout_admin',
@@ -161,6 +163,7 @@ class AttendanceLogsTable
                             'reviewed_at' => now(),
                             'review_note' => null,
                         ]);
+                        app(ErpAttendanceSyncService::class)->queueLog($record);
 
                         ActivityLogger::log('attendance.verified', 'Memverifikasi absensi sesuai untuk '.$record->user?->name, $record);
                         Notification::make()->title('Absensi ditandai sesuai.')->success()->send();
@@ -185,6 +188,7 @@ class AttendanceLogsTable
                             'reviewed_at' => now(),
                             'review_note' => $data['review_note'],
                         ]);
+                        app(ErpAttendanceSyncService::class)->queueLog($record);
 
                         ActivityLogger::log('attendance.flagged', 'Menandai absensi tidak sesuai untuk '.$record->user?->name, $record, ['note' => $data['review_note']]);
                         Notification::make()->title('Absensi ditandai tidak sesuai.')->warning()->send();
@@ -205,6 +209,7 @@ class AttendanceLogsTable
                                 'reviewed_at' => now(),
                                 'review_note' => null,
                             ]);
+                            app(ErpAttendanceSyncService::class)->queueLog($record);
                         });
 
                         Notification::make()->title($records->count().' absensi ditandai sesuai.')->success()->send();

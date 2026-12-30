@@ -168,6 +168,9 @@ class ErpMasterSyncService
         $name = trim((string) $row['name']);
         $code = isset($row['code']) && trim((string) $row['code']) !== '' ? strtoupper(trim((string) $row['code'])) : null;
         $address = isset($row['address']) && trim((string) $row['address']) !== '' ? trim((string) $row['address']) : null;
+        $area = isset($row['area']) && trim((string) $row['area']) !== '' ? trim((string) $row['area']) : null;
+        $cityId = isset($row['city_id']) && is_numeric($row['city_id']) ? (int) $row['city_id'] : null;
+        $cityName = isset($row['city_name']) && trim((string) $row['city_name']) !== '' ? trim((string) $row['city_name']) : null;
         $isActive = (bool) ($row['is_active'] ?? true);
 
         $outlet = Outlet::where('erp_id', $erpId)->first()
@@ -181,6 +184,9 @@ class ErpMasterSyncService
                 'code' => $code,
                 'name' => $name,
                 'address' => $address,
+                'area' => $area,
+                'city_id' => $cityId,
+                'city_name' => $cityName,
                 'is_active' => $isActive,
             ])->save();
 
@@ -193,6 +199,9 @@ class ErpMasterSyncService
             'code' => $code,
             'name' => $name,
             'address' => $address,
+            'area' => $area,
+            'city_id' => $cityId,
+            'city_name' => $cityName,
             'is_active' => $isActive,
         ]);
     }
@@ -210,12 +219,23 @@ class ErpMasterSyncService
             throw new RuntimeException("Perusahaan ERP #{$companyErpId} belum tersinkronisasi untuk pegawai #{$erpId}.");
         }
 
+        $name = trim((string) $row['name']);
         $email = isset($row['email']) && trim((string) $row['email']) !== '' ? trim((string) $row['email']) : null;
+        $employeeType = in_array(($row['employee_type'] ?? null), ['outlet', 'office'], true)
+            ? (string) $row['employee_type']
+            : ($employee?->employee_type ?? 'office');
+        $status = (string) ($row['status'] ?? 'aktif');
+        $isActive = $status === 'aktif';
+
         $employee = Employee::where('erp_id', $erpId)->first();
 
         if (! $employee && $email !== null) {
             $employee = Employee::whereNull('erp_id')->where('email', $email)->first();
         }
+
+        $employeeType = in_array(($row['employee_type'] ?? null), ['outlet', 'office'], true)
+            ? (string) $row['employee_type']
+            : ($employee?->employee_type ?? 'office');
 
         $userId = $employee?->user_id;
 
@@ -232,19 +252,65 @@ class ErpMasterSyncService
             }
         }
 
+        if ($employeeType === 'outlet') {
+            if ($userId === null && $isActive) {
+                $userEmail = $email !== null && ! User::where('email', $email)->exists() ? $email : null;
+                $createdUser = User::create([
+                    'name' => $name,
+                    'username' => $this->resolveUniqueUsername($name, $erpId),
+                    'email' => $userEmail,
+                    'password' => '123456789',
+                    'is_active' => true,
+                ]);
+                $userId = $createdUser->id;
+            } elseif ($userId !== null) {
+                $linkedUser = User::find($userId);
+                if ($linkedUser) {
+                    $userUpdates = [
+                        'name' => $name,
+                        'is_active' => $isActive,
+                    ];
+                    if ($email !== null && $linkedUser->email !== $email && ! User::where('email', $email)->where('id', '!=', $linkedUser->id)->exists()) {
+                        $userUpdates['email'] = $email;
+                    }
+                    $linkedUser->forceFill($userUpdates)->save();
+                }
+            }
+        }
+
+        $dailyPayrollAmount = array_key_exists('daily_payroll_amount', $row)
+            ? ($row['daily_payroll_amount'] !== null ? (float) $row['daily_payroll_amount'] : null)
+            : $employee?->daily_payroll_amount;
+
+        $employmentStatusName = array_key_exists('employment_status_name', $row)
+            ? ($row['employment_status_name'] !== null && trim((string) $row['employment_status_name']) !== ''
+                ? trim((string) $row['employment_status_name'])
+                : null)
+            : $employee?->employment_status_name;
+
+        $photoUrl = array_key_exists('photo_url', $row)
+            ? ($row['photo_url'] !== null && trim((string) $row['photo_url']) !== ''
+                ? trim((string) $row['photo_url'])
+                : null)
+            : $employee?->photo_url;
+
         $attributes = [
             'erp_id' => $erpId,
             'user_id' => $userId,
             'company_id' => $company->id,
-            'name' => trim((string) $row['name']),
+            'employee_type' => $employeeType,
+            'name' => $name,
             'jenis_kelamin' => $row['jenis_kelamin'] ?? null,
             'no_hp' => $row['no_hp'] ?? null,
             'email' => $email,
+            'photo_url' => $photoUrl,
             'employment_type' => $row['employment_type'] ?? 'tetap',
+            'employment_status_name' => $employmentStatusName,
             'base_salary' => (float) ($row['base_salary'] ?? 0),
+            'daily_payroll_amount' => $dailyPayrollAmount,
             'joined_at' => $row['joined_at'] ?? ($employee?->joined_at?->toDateString() ?? now()->toDateString()),
             'ended_at' => $row['ended_at'] ?? null,
-            'status' => $row['status'] ?? 'aktif',
+            'status' => $status,
         ];
 
         if ($employee) {
@@ -254,6 +320,25 @@ class ErpMasterSyncService
         }
 
         return Employee::create($attributes);
+    }
+
+    private function resolveUniqueUsername(string $name, int $erpId): string
+    {
+        $slug = Str::lower(Str::slug($name, '.'));
+        $base = preg_replace('/[^a-z0-9._-]/', '', $slug) ?: 'crew.'.$erpId;
+        if (strlen($base) < 3) {
+            $base = str_pad($base, 3, '0');
+        }
+        $base = Str::limit($base, 40, '');
+
+        $candidate = $base;
+        $suffix = 1;
+        while (User::where('username', $candidate)->exists()) {
+            $candidate = Str::limit($base, 40, '').'.'.$suffix;
+            $suffix++;
+        }
+
+        return $candidate;
     }
 
     private function resolveUniqueCompanyCode(?string $preferred, string $name, int $series, int $erpId): string

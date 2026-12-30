@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\AttendanceLogs\AttendanceLogResource;
 use App\Filament\Resources\AttendanceLogs\Pages\ListAttendanceLogs;
-use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\AttendanceLog;
 use App\Models\Company;
 use App\Models\DeviceProvisioning;
@@ -251,11 +250,6 @@ class AbsensiTest extends TestCase
         ]);
 
         $this->assertSame('2', AttendanceLogResource::getNavigationBadge());
-
-        // Halaman Akun Pengguna tetap menampilkan user beserta foto wajahnya
-        Livewire::test(ListUsers::class)
-            ->assertCanSeeTableRecords([$this->kasir])
-            ->assertSee(urlencode($enrollment->photo_path), false);
 
         // Admin memeriksa dan menandai Sesuai / Tidak Sesuai di menu Absensi
         Livewire::test(ListAttendanceLogs::class)

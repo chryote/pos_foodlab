@@ -9,6 +9,7 @@ use App\Models\ShiftStaff;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Services\DocumentService;
+use App\Services\Erp\ErpAttendanceSyncService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -236,7 +237,7 @@ class AttendanceService
 
         $closedAt = $shift->closed_at ?? now();
 
-        return AttendanceLog::query()
+        $updatedCount = AttendanceLog::query()
             ->whereNull('checked_out_at')
             ->where(function ($q) use ($shift, $logIds) {
                 $q->where('shift_id', $shift->id);
@@ -245,6 +246,12 @@ class AttendanceService
                 }
             })
             ->update(['checked_out_at' => $closedAt]);
+
+        if ($updatedCount > 0) {
+            app(ErpAttendanceSyncService::class)->queueShift($shift);
+        }
+
+        return $updatedCount;
     }
 
     public function recordPhotoCheckIn(
@@ -295,6 +302,8 @@ class AttendanceService
 
         if (! $log) {
             $documents->delete($document);
+        } else {
+            app(ErpAttendanceSyncService::class)->queueLog($log);
         }
 
         return $log;
@@ -334,7 +343,7 @@ class AttendanceService
         );
 
         try {
-            return DB::transaction(function () use ($user, $outlet, $shift, $document, $documents): AttendanceLog {
+            $updatedLog = DB::transaction(function () use ($user, $outlet, $shift, $document, $documents): AttendanceLog {
                 User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
                 $log = $this->findLatestCheckOutCandidate($user, $outlet, $shift, lock: true);
@@ -360,6 +369,10 @@ class AttendanceService
 
                 return $log->fresh();
             });
+
+            app(ErpAttendanceSyncService::class)->queueLog($updatedLog);
+
+            return $updatedLog;
         } catch (Throwable $exception) {
             $documents->delete($document);
 
