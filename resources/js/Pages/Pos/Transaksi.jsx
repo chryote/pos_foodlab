@@ -347,7 +347,7 @@ function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit
     const kembalian = paid !== null ? paid - total : null;
     const canPay =
         method === 'kupon'
-            ? kupon.replace(/[^A-Za-z0-9]/g, '').length >= 8
+            ? /^\d{4}$/.test(kupon.trim())
             : method === 'qris'
               ? total > 0
               : paid !== null && paid >= total;
@@ -451,11 +451,12 @@ function PaymentDialog({ open, initialMethod = 'tunai', total, onClose, onSubmit
                                     <Input
                                         id="kupon"
                                         autoFocus
-                                        autoCapitalize="characters"
+                                        inputMode="numeric"
+                                        maxLength={4}
                                         autoComplete="off"
-                                        placeholder="KPN-XXXX-XXXX"
+                                        placeholder="1234"
                                         value={kupon}
-                                        onChange={(e) => setKupon(e.target.value.toUpperCase())}
+                                        onChange={(e) => setKupon(e.target.value.replace(/\D/g, '').slice(0, 4))}
                                     />
                                     <p className="text-[13px] text-muted-foreground">
                                         Kupon menggantikan seluruh total ({fmt(total)}) sesuai batas jumlah menu dan kuota pakai pada kode kupon, tampil Rp0 di kas.
