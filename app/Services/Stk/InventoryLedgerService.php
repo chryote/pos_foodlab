@@ -21,6 +21,16 @@ use Illuminate\Support\Facades\DB;
 
 class InventoryLedgerService
 {
+    /** @var list<string> */
+    private const DERIVED_COST_MOVEMENT_TYPES = [
+        'keluar_penjualan',
+        'penyesuaian_closing',
+        'buang',
+        'keluar_retur_kelebihan',
+        'keluar_retur_rusak',
+        'penyesuaian_admin',
+    ];
+
     /**
      * @param  array{outlet_id:int,ingredient_id:int,type:string,qty:int|float|string,ref_type:string,ref_id:int,note?:?string,created_at?:Carbon|string|null}  $attributes
      */
@@ -58,7 +68,7 @@ class InventoryLedgerService
             ->where('ref_id', $order->id)
             ->where('type', 'keluar_penjualan')
             ->where('qty', '<', 0)
-            ->selectRaw('ingredient_id, SUM(ABS(qty)) as qty, SUM(total_cost) as total_cost, SUM(ABS(qty) * unit_cost) as weighted_unit_cost, COUNT(*) as movement_count, COUNT(total_cost) as costed_movement_count, COUNT(unit_cost) as costed_unit_movement_count')
+            ->selectRaw('ingredient_id, SUM(ABS(qty)) as qty, SUM(total_cost) as total_cost, SUM(ABS(qty) * unit_cost) as weighted_unit_cost, SUM(CASE WHEN unit_cost IS NOT NULL AND total_cost IS NOT NULL THEN total_cost ELSE 0 END) as costed_total_cost, COUNT(*) as movement_count, COUNT(total_cost) as costed_movement_count, COUNT(unit_cost) as costed_unit_movement_count, SUM(CASE WHEN unit_cost IS NOT NULL AND total_cost IS NOT NULL THEN 1 ELSE 0 END) as fully_costed_count')
             ->groupBy('ingredient_id')
             ->get();
 
@@ -69,14 +79,21 @@ class InventoryLedgerService
                 continue;
             }
 
-            $hasCompleteCost = (int) $deductedIngredient->costed_movement_count === (int) $deductedIngredient->movement_count
-                && (int) $deductedIngredient->costed_unit_movement_count === (int) $deductedIngredient->movement_count;
-            $refundTotalCost = $hasCompleteCost
-                ? (float) $deductedIngredient->total_cost
-                : null;
-            $refundUnitCost = $hasCompleteCost
-                ? round((float) $deductedIngredient->weighted_unit_cost / $quantity, 4)
-                : null;
+            $movementCount = (int) $deductedIngredient->movement_count;
+            $fullyCostedCount = (int) $deductedIngredient->fully_costed_count;
+            $hasCompleteCost = (int) $deductedIngredient->costed_movement_count === $movementCount
+                && (int) $deductedIngredient->costed_unit_movement_count === $movementCount;
+
+            if ($hasCompleteCost) {
+                $refundTotalCost = (float) $deductedIngredient->total_cost;
+                $refundUnitCost = round((float) $deductedIngredient->weighted_unit_cost / $quantity, 4);
+            } elseif ($fullyCostedCount > 0) {
+                $refundTotalCost = round((float) $deductedIngredient->costed_total_cost, 2);
+                $refundUnitCost = round($refundTotalCost / $quantity, 4);
+            } else {
+                $refundTotalCost = null;
+                $refundUnitCost = null;
+            }
 
             app(OutletLotService::class)->increase(
                 (int) $order->outlet_id,
@@ -177,23 +194,13 @@ class InventoryLedgerService
                         ? (float) $movement->total_cost
                         : ($movementUnitCost === null ? null : round(abs($quantity) * $movementUnitCost, 2));
 
-                    if ($quantity > 0) {
-                        if ($movementTotalCost !== null) {
-                            $inventoryValue = round(($inventoryValue ?? 0.0) + $movementTotalCost, 2);
-                        }
-
-                        $balanceQuantity += $quantity;
-                    } elseif ($quantity < 0) {
-                        if ($movementTotalCost !== null && $inventoryValue !== null) {
-                            $inventoryValue = round($inventoryValue - $movementTotalCost, 2);
-                        }
-
-                        $balanceQuantity += $quantity;
-                    }
-
-                    if ($balanceQuantity <= 0) {
-                        $inventoryValue = null;
-                    }
+                    [$inventoryValue, $balanceQuantity] = $this->applyMovementToBalance(
+                        $quantity,
+                        $movementUnitCost,
+                        $movementTotalCost,
+                        $inventoryValue,
+                        $balanceQuantity,
+                    );
 
                     $date = $movement->created_at;
                     $details = $this->movementDetails($movement, $references);
@@ -238,6 +245,51 @@ class InventoryLedgerService
             ->values();
     }
 
+    /**
+     * Reconcile derived cost snapshots when an offline order is synced out of order.
+     */
+    public function reconcileOutOfOrderOrder(Order $order, Carbon $at): void
+    {
+        $ingredientIds = StockMovement::query()
+            ->where('ref_type', 'orders')
+            ->where('ref_id', $order->id)
+            ->distinct()
+            ->pluck('ingredient_id');
+
+        if ($ingredientIds->isEmpty()) {
+            return;
+        }
+
+        DB::transaction(function () use ($order, $at, $ingredientIds): void {
+            foreach ($ingredientIds as $ingredientId) {
+                $hasNewerMovement = StockMovement::query()
+                    ->where('outlet_id', $order->outlet_id)
+                    ->where('ingredient_id', $ingredientId)
+                    ->where('created_at', '>', $at)
+                    ->exists();
+
+                if (! $hasNewerMovement) {
+                    continue;
+                }
+
+                IngredientStock::query()
+                    ->where('outlet_id', $order->outlet_id)
+                    ->where('ingredient_id', $ingredientId)
+                    ->lockForUpdate()
+                    ->first();
+
+                StockMovement::query()
+                    ->where('outlet_id', $order->outlet_id)
+                    ->where('ingredient_id', $ingredientId)
+                    ->where('created_at', '>=', $at)
+                    ->whereIn('type', self::DERIVED_COST_MOVEMENT_TYPES)
+                    ->update(['unit_cost' => null, 'total_cost' => null]);
+
+                $this->refreshCostSnapshots((int) $order->outlet_id, (int) $ingredientId);
+            }
+        });
+    }
+
     private function refreshCostSnapshots(int $outletId, int $ingredientId): void
     {
         $movements = StockMovement::query()
@@ -269,28 +321,58 @@ class InventoryLedgerService
                 ? (float) $movement->total_cost
                 : ($unitCost === null ? null : round(abs($quantity) * $unitCost, 2));
 
-            if ($quantity > 0) {
-                if ($totalCost !== null) {
-                    $inventoryValue = round(($inventoryValue ?? 0.0) + $totalCost, 2);
-                }
-
-                $balanceQuantity += $quantity;
-            } elseif ($quantity < 0) {
-                if ($totalCost !== null && $inventoryValue !== null) {
-                    $inventoryValue = round($inventoryValue - $totalCost, 2);
-                }
-
-                $balanceQuantity += $quantity;
-            }
-
-            if ($balanceQuantity <= 0) {
-                $inventoryValue = null;
-            }
+            [$inventoryValue, $balanceQuantity] = $this->applyMovementToBalance(
+                $quantity,
+                $unitCost,
+                $totalCost,
+                $inventoryValue,
+                $balanceQuantity,
+            );
 
             DB::table('stock_movements')
                 ->where('id', $movement->id)
                 ->update(['unit_cost' => $unitCost, 'total_cost' => $totalCost]);
         }
+    }
+
+    /**
+     * @return array{0:?float,1:float}
+     */
+    private function applyMovementToBalance(
+        float $quantity,
+        ?float $unitCost,
+        ?float $totalCost,
+        ?float $inventoryValue,
+        float $balanceQuantity,
+    ): array {
+        $previousBalance = $balanceQuantity;
+        $balanceQuantity += $quantity;
+
+        if ($quantity > 0) {
+            if ($previousBalance < 0) {
+                if ($balanceQuantity > 0) {
+                    $positiveValue = $unitCost !== null
+                        ? round($balanceQuantity * $unitCost, 2)
+                        : ($totalCost !== null ? round($totalCost * ($balanceQuantity / $quantity), 2) : null);
+
+                    if ($positiveValue !== null) {
+                        $inventoryValue = $positiveValue;
+                    }
+                }
+            } elseif ($totalCost !== null) {
+                $inventoryValue = round(($inventoryValue ?? 0.0) + $totalCost, 2);
+            }
+        } elseif ($quantity < 0) {
+            if ($totalCost !== null && $inventoryValue !== null) {
+                $inventoryValue = round($inventoryValue - $totalCost, 2);
+            }
+        }
+
+        if ($balanceQuantity <= 0) {
+            $inventoryValue = null;
+        }
+
+        return [$inventoryValue, $balanceQuantity];
     }
 
     /**
@@ -325,7 +407,7 @@ class InventoryLedgerService
     {
         $invoicePrice = $invoicePrices[$movement->ref_id.'|'.$movement->ingredient_id] ?? null;
 
-        if ($movement->type === 'masuk_invoice' && $invoicePrice !== null && (float) $movement->qty > 0) {
+        if ($invoicePrice !== null && (($movement->type === 'masuk_invoice' && (float) $movement->qty > 0) || ($movement->type === 'koreksi_invoice' && (float) $movement->qty < 0))) {
             return round($invoicePrice, 4);
         }
 

@@ -142,6 +142,7 @@ class ExpenseService
             ]);
 
             $lots = app(OutletLotService::class);
+            $isSingleItem = count($items) === 1;
 
             foreach ($items as $row) {
                 $ingredient = $ingredients[$row['ingredient_id']];
@@ -152,10 +153,22 @@ class ExpenseService
 
                 $lots->increase($outlet->id, $ingredient->id, $qty, 'BELI-'.now()->format('Ymd'), 'manual', $expiry);
 
-                app(InventoryLedgerService::class)->recordMovement([
-                    'outlet_id' => $outlet->id, 'ingredient_id' => $ingredient->id, 'type' => 'masuk_manual', 'qty' => $qty,
-                    'ref_type' => 'expenses', 'ref_id' => $expense->id, 'created_at' => now(),
-                ]);
+                $movementAttributes = [
+                    'outlet_id' => $outlet->id,
+                    'ingredient_id' => $ingredient->id,
+                    'type' => 'masuk_manual',
+                    'qty' => $qty,
+                    'ref_type' => 'expenses',
+                    'ref_id' => $expense->id,
+                    'created_at' => now(),
+                ];
+
+                if ($isSingleItem) {
+                    $movementAttributes['unit_cost'] = round($nominal / $qty, 4);
+                    $movementAttributes['total_cost'] = round($nominal, 2);
+                }
+
+                app(InventoryLedgerService::class)->recordMovement($movementAttributes);
             }
 
             ActivityLogger::log('expense.purchase', 'Belanja bahan Rp'.number_format($nominal, 0, ',', '.')." di {$outlet->name} (".count($items).' bahan)', $expense, [

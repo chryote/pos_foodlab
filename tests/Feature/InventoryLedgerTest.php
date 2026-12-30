@@ -7,18 +7,26 @@ use App\Models\CancellationRequest;
 use App\Models\Company;
 use App\Models\DeliveryInvoice;
 use App\Models\DeliveryInvoiceItem;
+use App\Models\DeviceProvisioning;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Order;
 use App\Models\Outlet;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use App\Models\ProductIngredient;
 use App\Models\Shift;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Models\UserOutletRole;
+use App\Services\Kas\ExpenseService;
+use App\Services\Pos\OfflineOrderSyncService;
 use App\Services\Pos\OrderCancellationService;
 use App\Services\Stk\InventoryLedgerService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -363,6 +371,136 @@ class InventoryLedgerTest extends TestCase
 
         $selectedEntries = $component->set('outletId', $laterOutlet->id)->instance()->entriesByIngredient();
         $this->assertSame([$laterMovement->id], $selectedEntries->first()->pluck('id')->all());
+    }
+
+    public function test_stock_depletion_to_zero_resets_inventory_value_before_next_receipt(): void
+    {
+        $this->receiveInvoice(2, 100);
+        $sale = $this->recordMovement('keluar_penjualan', -2, 'orders', 950);
+        $newReceipt = $this->receiveInvoice(4, 250);
+
+        $rows = app(InventoryLedgerService::class)->rows(['ingredient_id' => $this->ingredient->id]);
+        $saleRow = $rows->firstWhere('id', $sale->id);
+        $newReceiptRow = $rows->firstWhere('id', $newReceipt->id);
+
+        $this->assertEquals(0, $saleRow['balance_unit']);
+        $this->assertNull($saleRow['balance_price']);
+        $this->assertNull($saleRow['balance_total']);
+        $this->assertEquals(4, $newReceiptRow['balance_unit']);
+        $this->assertEquals(250, $newReceiptRow['balance_price']);
+        $this->assertEquals(1000, $newReceiptRow['balance_total']);
+    }
+
+    public function test_refund_after_intervening_price_hike_keeps_original_sale_cost_and_blends_balance(): void
+    {
+        $this->receiveInvoice(4, 100);
+        $cashier = User::create(['name' => 'Kasir Hike', 'username' => 'kasir-hike', 'password' => 'secret', 'is_active' => true]);
+        $shift = Shift::create([
+            'outlet_id' => $this->outlet->id,
+            'kasir_id' => $cashier->id,
+            'modal_awal' => 100000,
+            'opened_at' => now(),
+            'status' => 'ditutup',
+        ]);
+        $order = Order::create([
+            'outlet_id' => $this->outlet->id,
+            'shift_id' => $shift->id,
+            'kasir_id' => $cashier->id,
+            'invoice_no' => 'INV-HIKE-01',
+            'queue_no' => 1,
+            'total' => 10000,
+            'payment_method' => 'tunai',
+            'status' => 'diproses',
+            'created_at' => now(),
+        ]);
+        $this->recordMovement('keluar_penjualan', -2, 'orders', $order->id);
+        $this->receiveInvoice(2, 200);
+
+        $cancellation = CancellationRequest::create([
+            'order_id' => $order->id,
+            'requested_by' => $cashier->id,
+            'status' => 'menunggu',
+            'requested_at' => now(),
+        ]);
+        $admin = $this->user('admin_pusat', $this->holding);
+        app(OrderCancellationService::class)->approve($cancellation, $admin, 'Refund disetujui');
+
+        $rows = app(InventoryLedgerService::class)->rows(['ingredient_id' => $this->ingredient->id]);
+        $refundRow = $rows->firstWhere('description', 'Refund');
+
+        $this->assertEquals(100, $refundRow['incoming_price']);
+        $this->assertEquals(200, $refundRow['incoming_total']);
+        $this->assertEquals(6, $refundRow['balance_unit']);
+        $this->assertEquals(800, $refundRow['balance_total']);
+        $this->assertEquals(133.3333, $refundRow['balance_price']);
+    }
+
+    public function test_multi_item_expense_purchase_keeps_movements_unpriced_and_in_order_offline_sync_uses_moving_average(): void
+    {
+        Storage::fake('local');
+        $kasir = User::create(['name' => 'Kasir Multi', 'username' => 'kasir-multi', 'password' => 'secret', 'is_active' => true]);
+        UserOutletRole::create(['user_id' => $kasir->id, 'outlet_id' => $this->outlet->id, 'role' => 'kasir', 'is_active' => true]);
+        DeviceProvisioning::create(['outlet_id' => $this->outlet->id, 'device_token' => 'tok-reg', 'provisioned_by' => $kasir->id, 'provisioned_at' => now(), 'status' => 'aktif']);
+        $shift = Shift::create(['outlet_id' => $this->outlet->id, 'kasir_id' => $kasir->id, 'modal_awal' => 100000, 'opened_at' => now()->subHour(), 'status' => 'berjalan']);
+
+        $this->ingredient->update(['outlet_purchasable' => true]);
+        $milk = Ingredient::create([
+            'code' => 'RM-LEDGER-MILK',
+            'name' => 'Susu Segar',
+            'category' => 'Bahan baku',
+            'unit' => 'ml',
+            'cost_per_unit' => 0,
+            'outlet_purchasable' => true,
+            'is_active' => true,
+        ]);
+
+        $expense = app(ExpenseService::class)->recordPurchase(
+            $this->outlet,
+            $kasir,
+            $shift,
+            30000,
+            [
+                ['ingredient_id' => $this->ingredient->id, 'qty' => 2],
+                ['ingredient_id' => $milk->id, 'qty' => 3],
+            ],
+            'Belanja dua bahan',
+            'nota.jpg',
+            'barang.jpg',
+        );
+
+        $expenseMovements = StockMovement::query()->where('ref_type', 'expenses')->where('ref_id', $expense->id)->get();
+        $this->assertCount(2, $expenseMovements);
+        $this->assertTrue($expenseMovements->every(fn (StockMovement $m): bool => $m->unit_cost === null && $m->total_cost === null));
+
+        // Reset stock to a clean valued state and test normal in-order offline sync
+        $this->receiveInvoice(5, 100);
+        $cat = ProductCategory::create(['name' => 'Kopi']);
+        $product = Product::create(['category_id' => $cat->id, 'name' => 'Espresso', 'price' => 12000, 'is_active' => true]);
+        ProductIngredient::create(['product_id' => $product->id, 'ingredient_id' => $this->ingredient->id, 'qty_per_unit' => 2]);
+
+        $result = app(OfflineOrderSyncService::class)->syncOne(
+            $this->outlet,
+            $kasir,
+            [
+                'idempotency_key' => 'off-in-order-1',
+                'items' => [['product_id' => $product->id, 'qty' => 1]],
+                'payment_method' => 'tunai',
+                'tunai_dibayar' => 12000,
+                'created_at' => now()->toIso8601String(),
+            ],
+        );
+
+        $this->assertSame('synced', $result['status']);
+        $syncedOrderId = Order::where('invoice_no', $result['receipt']['invoiceNo'])->value('id');
+        $syncMovement = StockMovement::query()
+            ->where('ref_type', 'orders')
+            ->where('ref_id', $syncedOrderId)
+            ->where('ingredient_id', $this->ingredient->id)
+            ->firstOrFail();
+
+        // 2 unpriced units + 5 units @ 100 = 500 / 7 = 71.4286
+        $this->assertEquals(71.4286, (float) $syncMovement->unit_cost);
+        $this->assertEquals(142.86, (float) $syncMovement->total_cost);
     }
 
     private function recordMovement(

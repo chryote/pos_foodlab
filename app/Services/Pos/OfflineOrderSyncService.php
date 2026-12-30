@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\IdempotencyConflictException;
 use App\Services\IdempotencyService;
+use App\Services\Stk\InventoryLedgerService;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -232,6 +233,7 @@ class OfflineOrderSyncService
                 }
 
                 $this->stockDeduction->deductForOrder($order->load('items'), $orderCreatedAt);
+                app(InventoryLedgerService::class)->reconcileOutOfOrderOrder($order, $orderCreatedAt);
                 $order->load('items.product', 'coupon', 'payment');
 
                 $receipt = [
