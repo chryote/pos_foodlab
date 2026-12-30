@@ -42,3 +42,9 @@ Schedule::command(
     ->everyFifteenMinutes()
     ->when(fn (): bool => (bool) config('erp_sync.enabled') && filled(config('erp_sync.secret')))
     ->withoutOverlapping();
+
+// ERP — kirim catatan absensi POS ke ERP untuk kalkulasi payroll pegawai outlet.
+Schedule::command('erp:sync-attendance')
+    ->everyFifteenMinutes()
+    ->when(fn (): bool => (bool) config('erp_sync.enabled') && filled(config('erp_sync.secret')))
+    ->withoutOverlapping();

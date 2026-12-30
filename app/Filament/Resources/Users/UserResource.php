@@ -8,8 +8,6 @@ use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\Schemas\UserForm;
 use App\Filament\Resources\Users\Tables\UsersTable;
 use App\Filament\Support\AdminPusatAccess;
-use App\Models\ActivityLog;
-use App\Models\FaceEnrollment;
 use App\Models\User;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -74,18 +72,8 @@ class UserResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->with(['companyRoles.company', 'outletRoles.outlet', 'employee', 'latestFaceEnrollment.documents'])
-            ->addSelect('users.*')
-            ->addSelect([
-                'last_login_at' => ActivityLog::select('created_at')
-                    ->whereColumn('activity_logs.user_id', 'users.id')
-                    ->where('action', 'auth.login')
-                    ->orderByDesc('created_at')
-                    ->limit(1),
-                'has_face' => FaceEnrollment::selectRaw('1')
-                    ->whereColumn('face_enrollments.user_id', 'users.id')
-                    ->limit(1),
-            ]);
+            ->with(['companyRoles.company', 'outletRoles.outlet', 'employee'])
+            ->orderBy('name');
     }
 
     public static function form(Schema $schema): Schema

@@ -2,128 +2,110 @@
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Support\AdminPusatAccess;
 use App\Models\User;
-use App\Services\DocumentService;
-use App\Services\Sdm\UserAdministrationService as Svc;
-use Carbon\Carbon;
 use Filament\Actions\Action;
-use Filament\Actions\EditAction;
-use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
-use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Enums\RecordActionsPosition;
-use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
-use Illuminate\Support\Facades\Auth;
-use RuntimeException;
+use Illuminate\Database\Eloquent\Builder;
 
 class UsersTable
 {
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->whereHas(
+                'employee',
+                fn (Builder $employeeQuery): Builder => $employeeQuery->where('employee_type', 'outlet')
+            ))
+            ->recordUrl(null)
             ->columns([
-                TextColumn::make('name')->label('Nama')->searchable()->sortable(),
-                TextColumn::make('username')->label('Username')->searchable()->fontFamily('mono'),
-                TextColumn::make('peran')
-                    ->label('Peran')
-                    ->state(function (User $record) {
-                        // Array biasa (bukan Eloquent Collection): menggabungkan koleksi berisi string lewat
-                        // ->merge() memanggil getKey() pada string dan error untuk akun yang punya peran
-                        // panel SEKALIGUS peran outlet (mis. SPV Regional).
-                        $company = $record->companyRoles->where('is_active', true)
-                            ->map(fn ($r) => (Svc::COMPANY_ROLES[$r->role] ?? $r->role).' · '.$r->company->name)
-                            ->values()->all();
-                        $outlet = $record->outletRoles->where('is_active', true)
-                            ->map(fn ($r) => (Svc::OUTLET_ROLES[$r->role] ?? $r->role).' · '.$r->outlet->name.($r->shift ? ' · '.(Svc::OUTLET_SHIFTS[$r->shift] ?? 'Shift '.$r->shift) : ''))
-                            ->values()->all();
-
-                        return array_merge($company, $outlet);
-                    })
-                    ->listWithLineBreaks()
-                    ->bulleted()
-                    ->wrap(),
-                IconColumn::make('is_active')->label('Aktif')->boolean(),
-                ImageColumn::make('face_photo')
-                    ->label('Foto Wajah')
-                    ->getStateUsing(fn (User $record) => $record->latestFaceEnrollment?->photo_path)
-                    ->disk(fn (User $record) => $record->latestFaceEnrollment?->documents->first()?->disk ?? app(DocumentService::class)->defaultDisk())
-                    ->visibility(fn (User $record) => $record->latestFaceEnrollment?->documents->first()?->visibility ?? 'private')
+                TextColumn::make('no')
+                    ->label('No')
+                    ->rowIndex(),
+                TextColumn::make('name')
+                    ->label('Nama')
+                    ->searchable()
+                    ->sortable(),
+                TextColumn::make('area')
+                    ->label('Area')
+                    ->state(fn (User $record, ListUsers $livewire): string => $livewire->getSelectedOutlet($record)?->area ?: '—'),
+                TextColumn::make('kota')
+                    ->label('Kota')
+                    ->state(fn (User $record, ListUsers $livewire): string => $livewire->getSelectedOutlet($record)?->city_name ?: '—'),
+                ImageColumn::make('photo_url')
+                    ->label('Foto')
+                    ->getStateUsing(fn (User $record): ?string => self::resolveEmployeePhotoUrl($record))
                     ->circular()
-                    ->imageHeight(36)
+                    ->imageHeight(40)
                     ->placeholder('—'),
-                IconColumn::make('has_face')->label('Wajah')->boolean()
-                    ->state(fn ($record) => (bool) $record->has_face)
-                    ->tooltip('Foto wajah terdaftar sebagai referensi absensi'),
-                IconColumn::make('pegawai')->label('Pegawai')->boolean()
-                    ->state(fn ($record) => (bool) $record->employee)
-                    ->tooltip('Sudah punya data kepegawaian'),
-                TextColumn::make('last_login_at')->label('Login terakhir')
-                    ->formatStateUsing(fn ($state) => $state ? Carbon::parse($state)->format('d M Y H:i') : '—'),
+                ViewColumn::make('outlet_picker')
+                    ->label('Outlet')
+                    ->view('filament.tables.columns.outlet-picker'),
+                ViewColumn::make('shift_picker')
+                    ->label('Shift')
+                    ->view('filament.tables.columns.shift-picker'),
             ])
             ->defaultSort('name')
-            ->filters([
-                SelectFilter::make('is_active')->label('Status')->options(['1' => 'Aktif', '0' => 'Nonaktif']),
-                SelectFilter::make('role')->label('Peran panel')
-                    ->options(Svc::COMPANY_ROLES)
-                    ->query(fn ($query, array $data) => filled($data['value'] ?? null)
-                        ? $query->whereHas('companyRoles', fn ($q) => $q->where('role', $data['value'])->where('is_active', true))
-                        : $query),
-            ])
             ->recordActions([
-                EditAction::make(),
-                Action::make('toggleActive')
-                    ->label(fn (User $record) => $record->is_active ? 'Nonaktifkan' : 'Aktifkan')
-                    ->icon(fn (User $record) => $record->is_active ? Heroicon::OutlinedNoSymbol : Heroicon::OutlinedCheckCircle)
-                    ->color(fn (User $record) => $record->is_active ? 'danger' : 'success')
+                Action::make('saveOutlet')
+                    ->label('Simpan')
+                    ->icon(Heroicon::OutlinedCheck)
+                    ->color('primary')
+                    ->button()
                     ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->requiresConfirmation()
-                    ->modalHeading(fn (User $record) => ($record->is_active ? 'Nonaktifkan ' : 'Aktifkan ').$record->name.'?')
-                    ->modalDescription(fn (User $record) => $record->is_active
-                        ? 'Akun tidak bisa login lagi dan sesi yang sedang berjalan diakhiri pada permintaan berikutnya. Data dan riwayat tetap tersimpan.'
-                        : 'Akun bisa login kembali dengan password yang berlaku.')
-                    ->action(function (User $record, Svc $service) {
-                        try {
-                            $service->setActive($record, ! $record->is_active, Auth::user());
-                        } catch (RuntimeException $e) {
-                            Notification::make()->title($e->getMessage())->danger()->send();
-
-                            return;
+                    ->modalHeading(fn (User $record): string => "Simpan outlet untuk {$record->name}?")
+                    ->modalDescription(function (User $record, ListUsers $livewire): string {
+                        $outlet = $livewire->getSelectedOutlet($record);
+                        if (! $outlet) {
+                            return 'Pilih outlet terlebih dahulu sebelum menyimpan.';
                         }
 
-                        Notification::make()->title('Status akun diperbarui.')->success()->send();
-                    }),
-                Action::make('resetPassword')
-                    ->label('Reset password')
-                    ->icon(Heroicon::OutlinedKey)
-                    ->color('warning')
-                    ->authorize(fn (): bool => AdminPusatAccess::check())
-                    ->requiresConfirmation()
-                    ->modalHeading(fn (User $record) => 'Reset password '.$record->name.'?')
-                    ->modalDescription('Dibuat password sementara baru. Pengguna wajib menggantinya saat login berikutnya. Password lama tidak berlaku lagi.')
-                    ->action(function (User $record, Svc $service) {
-                        $password = $service->resetPassword($record, Auth::user());
+                        $shift = $livewire->getSelectedShift($record);
+                        $meta = collect([
+                            $shift ? "Shift {$shift}" : null,
+                            $outlet->area ? "Area: {$outlet->area}" : null,
+                            $outlet->city_name ? "Kota: {$outlet->city_name}" : null,
+                        ])->filter()->implode(', ');
 
-                        Notification::make()
-                            ->title('Password sementara untuk '.$record->username)
-                            ->body($password.'  — catat sekarang, tidak ditampilkan lagi. Pengguna wajib menggantinya saat login.')
-                            ->success()
-                            ->persistent()
-                            ->send();
+                        return "Akun {$record->name} akan disimpan ke {$outlet->name}".($meta !== '' ? " ({$meta})" : '').'.';
+                    })
+                    ->action(function (User $record, ListUsers $livewire): void {
+                        $livewire->saveOutletAssignment($record);
                     }),
-                Action::make('daftarWajah')
-                    ->label('Daftar Wajah')
-                    ->icon(Heroicon::OutlinedFaceSmile)
-                    ->color('gray')
-                    ->authorize(fn (): bool => AdminPusatAccess::check())
-                    ->url(fn (User $record) => route('pos.dev.enroll-face', ['user_id' => $record->id, 'return' => '/admin/akun-pengguna'])),
-            ], position: RecordActionsPosition::BeforeCells)
-            ->recordActionsAlignment('start')
+            ], position: RecordActionsPosition::AfterCells)
+            ->recordActionsAlignment('end')
             ->emptyStateIcon(Heroicon::OutlinedKey)
-            ->emptyStateHeading('Belum ada akun')
-            ->emptyStateDescription('Klik "Buat" untuk menambahkan akun login pertama.');
+            ->emptyStateHeading('Belum ada akun karyawan outlet')
+            ->emptyStateDescription('Akun pengguna dibuat otomatis saat karyawan tipe Outlet disinkronkan dari sistem ERP.');
+    }
+
+    private static function resolveEmployeePhotoUrl(User $record): ?string
+    {
+        $raw = trim((string) ($record->employee?->photo_url ?? ''));
+        if ($raw === '') {
+            return null;
+        }
+
+        if (str_starts_with($raw, 'http://') || str_starts_with($raw, 'https://')) {
+            return $raw;
+        }
+
+        $erpBaseUrl = rtrim((string) config('erp_sync.url'), '/');
+        if ($erpBaseUrl === '') {
+            return $raw;
+        }
+
+        if (str_starts_with($raw, '/')) {
+            return $erpBaseUrl.$raw;
+        }
+
+        return $erpBaseUrl.'/'.$raw;
     }
 }

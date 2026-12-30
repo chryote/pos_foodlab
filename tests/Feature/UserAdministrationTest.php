@@ -8,6 +8,7 @@ use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\ActivityLog;
 use App\Models\Company;
+use App\Models\Employee;
 use App\Models\Outlet;
 use App\Models\User;
 use App\Services\Sdm\UserAdministrationService;
@@ -246,32 +247,64 @@ class UserAdministrationTest extends TestCase
             ->assertHasFormErrors(['username']);
     }
 
-    public function test_list_renders_accounts_that_have_both_panel_and_outlet_roles(): void
-    {
-        // Regresi: akun dengan peran panel + peran outlet membuat daftar error 500.
-        $this->actingAs($this->admin);
-        $outlet = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'Merdeka']);
-        [$user] = $this->svc->create($this->newUserData([
-            'username' => 'dual.role',
-            'company_roles' => [['role' => 'admin_pusat', 'company_id' => $this->holding->id]],
-            'outlet_roles' => [['role' => 'kasir', 'outlet_id' => $outlet->id]],
-        ]), $this->admin);
-
-        Livewire::test(ListUsers::class)
-            ->assertCanSeeTableRecords(User::all())
-            ->assertSee('Admin Pusat · PT Holding')
-            ->assertSee('Kasir · Merdeka');
-    }
-
-    public function test_list_shows_roles_and_status(): void
+    public function test_list_renders_outlet_employee_accounts_with_area_kota_photo_and_outlet_picker(): void
     {
         $this->actingAs($this->admin);
-        [$user] = $this->svc->create($this->newUserData(), $this->admin);
+        $outlet = Outlet::create([
+            'company_id' => $this->penjualan->id,
+            'name' => 'Merdeka',
+            'area' => 'Jawa Barat',
+            'city_name' => 'Kota Bandung',
+            'is_active' => true,
+        ]);
+
+        $outletUser = User::create([
+            'name' => 'Crew Merdeka',
+            'username' => 'crew.merdeka',
+            'password' => '123456789',
+            'is_active' => true,
+        ]);
+        Employee::create([
+            'erp_id' => 9001,
+            'user_id' => $outletUser->id,
+            'company_id' => $this->penjualan->id,
+            'employee_type' => 'outlet',
+            'name' => 'Crew Merdeka',
+            'photo_url' => 'http://localhost:8080/storage/employees/pas_foto/crew.jpg',
+            'employment_type' => 'paruh_waktu',
+            'employment_status_name' => 'Pegawai Harian',
+            'daily_payroll_amount' => 110000,
+            'base_salary' => 110000,
+            'joined_at' => now()->toDateString(),
+            'status' => 'aktif',
+        ]);
 
         Livewire::test(ListUsers::class)
-            ->assertCanSeeTableRecords(User::all())
-            ->assertSee('SPV Produksi')
-            ->assertSee($user->username);
+            ->assertCanSeeTableRecords([$outletUser])
+            ->assertCanNotSeeTableRecords([$this->admin])
+            ->assertDontSee("/admin/akun-pengguna/{$outletUser->id}/edit")
+            ->assertSee('No')
+            ->assertSee('Nama')
+            ->assertSee('Area')
+            ->assertSee('Kota')
+            ->assertSee('Foto')
+            ->assertSee('Outlet')
+            ->assertSee('Crew Merdeka')
+            ->assertSee('http://localhost:8080/storage/employees/pas_foto/crew.jpg')
+            ->set("selectedOutlets.{$outletUser->id}", (string) $outlet->id)
+            ->set("selectedShifts.{$outletUser->id}", '2')
+            ->assertSee('Jawa Barat')
+            ->assertSee('Kota Bandung')
+            ->callTableAction('saveOutlet', $outletUser)
+            ->assertNotified();
+
+        $this->assertDatabaseHas('user_outlet_roles', [
+            'user_id' => $outletUser->id,
+            'outlet_id' => $outlet->id,
+            'role' => 'kasir',
+            'shift' => 2,
+            'is_active' => 1,
+        ]);
     }
 
     public function test_admin_can_assign_and_update_outlet_shift_1_and_2_on_akun_pengguna(): void
@@ -298,10 +331,6 @@ class UserAdministrationTest extends TestCase
             'shift' => 1,
         ]);
 
-        Livewire::test(ListUsers::class)
-            ->assertCanSeeTableRecords([$created])
-            ->assertSee('Kasir · Gejayan · Shift 1');
-
         Livewire::test(EditUser::class, ['record' => $created->getRouteKey()])
             ->fillForm([
                 'outlet_roles' => [
@@ -317,10 +346,6 @@ class UserAdministrationTest extends TestCase
             'role' => 'barista',
             'shift' => 2,
         ]);
-
-        Livewire::test(ListUsers::class)
-            ->assertCanSeeTableRecords([$created])
-            ->assertSee('Barista · Gejayan · Shift 2');
 
         $this->expectException(RuntimeException::class);
         $this->expectExceptionMessage('tidak valid');

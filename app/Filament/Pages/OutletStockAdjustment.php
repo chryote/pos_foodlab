@@ -12,6 +12,7 @@ use App\Services\Stk\InventoryLedgerService;
 use Carbon\Carbon;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
@@ -34,11 +35,12 @@ class OutletStockAdjustment extends Page
 
     protected static ?string $slug = 'input-koreksi-stok-outlet';
 
-    /** @var array{outlet_id:string,mode:string,reason:string,note:string} */
+    /** @var array{outlet_id:string,mode:string,reason:string,invoice_code:string,note:string} */
     public array $stockFormData = [
         'outlet_id' => '',
         'mode' => 'add',
         'reason' => 'stok_awal',
+        'invoice_code' => '',
         'note' => '',
     ];
 
@@ -144,7 +146,7 @@ class OutletStockAdjustment extends Page
     {
         return $schema
             ->components([
-                Grid::make(3)->schema([
+                Grid::make(4)->schema([
                     Select::make('outlet_id')
                         ->label('Outlet')
                         ->options(fn (): array => $this->outletOptions())
@@ -167,6 +169,13 @@ class OutletStockAdjustment extends Page
                         ->native(false)
                         ->required()
                         ->live(),
+                    TextInput::make('invoice_code')
+                        ->label('Kode Invoice')
+                        ->placeholder('Contoh: INV20261230')
+                        ->helperText('Opsional, hanya huruf dan angka (alfanumerik).')
+                        ->maxLength(64)
+                        ->rules(['alpha_num:ascii'])
+                        ->extraInputAttributes(['pattern' => '[A-Za-z0-9]*']),
                     Textarea::make('note')
                         ->label('Keterangan')
                         ->rows(2)
@@ -289,6 +298,7 @@ class OutletStockAdjustment extends Page
             'stockFormData.outlet_id' => ['required', 'integer', Rule::exists('outlets', 'id')->where('is_active', true)],
             'stockFormData.mode' => ['required', Rule::in(['add', 'set'])],
             'stockFormData.reason' => ['required', Rule::in(array_keys(OutletLotService::ADMIN_REASONS))],
+            'stockFormData.invoice_code' => ['nullable', 'string', 'max:64', 'alpha_num:ascii'],
             'stockFormData.note' => ['nullable', 'string', 'max:200', 'required_if:stockFormData.reason,lainnya'],
             'rows' => ['required', 'array', 'min:1'],
             'rows.*.ingredient_id' => ['required', 'integer', 'distinct', Rule::exists('ingredients', 'id')->where('is_active', true)],
@@ -362,8 +372,12 @@ class OutletStockAdjustment extends Page
             return;
         }
 
+        $invoiceCode = filled($validated['stockFormData']['invoice_code'] ?? null)
+            ? trim((string) $validated['stockFormData']['invoice_code'])
+            : null;
+
         try {
-            DB::transaction(function () use ($updates, $outlet, $user, $lots, $validated, $mode): void {
+            DB::transaction(function () use ($updates, $outlet, $user, $lots, $validated, $mode, $invoiceCode): void {
                 foreach ($updates as $update) {
                     $lots->adminUpdateStock(
                         $outlet,
@@ -380,6 +394,7 @@ class OutletStockAdjustment extends Page
                         $mode === 'add'
                             ? round($update['qty'] * $update['unit_price'], 2)
                             : null,
+                        $invoiceCode,
                     );
                 }
             });

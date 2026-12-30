@@ -8,8 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 #[Fillable([
-    'erp_id', 'user_id', 'company_id', 'name', 'jenis_kelamin', 'no_hp', 'email',
-    'employment_type', 'base_salary', 'joined_at', 'ended_at', 'status',
+    'erp_id', 'user_id', 'company_id', 'employee_type', 'name', 'jenis_kelamin', 'no_hp', 'email', 'photo_url',
+    'employment_type', 'employment_status_name', 'base_salary', 'daily_payroll_amount', 'joined_at', 'ended_at', 'status',
 ])]
 class Employee extends Model
 {
@@ -18,6 +18,7 @@ class Employee extends Model
         return [
             'erp_id' => 'integer',
             'base_salary' => 'decimal:2',
+            'daily_payroll_amount' => 'decimal:2',
             'joined_at' => 'date',
             'ended_at' => 'date',
         ];

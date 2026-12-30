@@ -162,7 +162,7 @@ class ConsolidatedStockService
             ->groupBy('outlet_id', 'ingredient_id');
 
         $latestMovements = StockMovement::whereIn('id', $latestIds)
-            ->get(['outlet_id', 'ingredient_id', 'type', 'qty', 'created_at'])
+            ->get(['outlet_id', 'ingredient_id', 'type', 'qty', 'invoice_code', 'created_at'])
             ->keyBy(fn ($m) => $m->outlet_id.'|'.$m->ingredient_id);
 
         $keys = $stocks->keys()->merge($thresholds->keys())->unique()->values();
@@ -218,6 +218,7 @@ class ConsolidatedStockService
                 'last_movement_at' => $lastMove?->created_at,
                 'last_movement_type' => $lastMove?->type,
                 'last_movement_qty' => $lastMove ? (float) $lastMove->qty : null,
+                'last_movement_invoice_code' => $lastMove?->invoice_code,
                 'est_value' => max(0.0, $stock) * $unitCost,
             ];
         })
@@ -365,9 +366,11 @@ class ConsolidatedStockService
             ->when($type, fn ($q) => $q->where('type', $type))
             ->when($from, fn ($q) => $q->where('created_at', '>=', $from))
             ->when($to, fn ($q) => $q->where('created_at', '<=', $to))
-            ->when($search !== '', fn ($q) => $q->whereHas('ingredient', fn ($iq) => $iq->where(fn ($w) => $w
-                ->where('name', 'like', "%{$search}%")
-                ->orWhere('code', 'like', "%{$search}%"))))
+            ->when($search !== '', fn ($q) => $q->where(fn ($sub) => $sub
+                ->where('invoice_code', 'like', "%{$search}%")
+                ->orWhereHas('ingredient', fn ($iq) => $iq->where(fn ($w) => $w
+                    ->where('name', 'like', "%{$search}%")
+                    ->orWhere('code', 'like', "%{$search}%")))))
             ->orderByDesc('created_at')
             ->orderByDesc('id');
     }
@@ -393,6 +396,7 @@ class ConsolidatedStockService
                 'type' => $m->type,
                 'type_label' => self::MOVEMENT_LABELS[$m->type] ?? $m->type,
                 'qty' => (float) $m->qty,
+                'invoice_code' => $m->invoice_code,
                 'reference' => $refs[$refKey] ?? ($m->ref_type ? $m->ref_type.' #'.$m->ref_id : '—'),
                 'note' => $m->note,
             ];
@@ -493,9 +497,11 @@ class ConsolidatedStockService
 
         $rawMoves = WarehouseStockMovement::with(['ingredient:id,code,name,unit', 'createdBy:id,name'])
             ->where('company_id', $produksiId)
-            ->when($search !== '', fn ($q) => $q->whereHas('ingredient', fn ($iq) => $iq->where(fn ($w) => $w
-                ->where('name', 'like', "%{$search}%")
-                ->orWhere('code', 'like', "%{$search}%"))))
+            ->when($search !== '', fn ($q) => $q->where(fn ($sub) => $sub
+                ->where('invoice_code', 'like', "%{$search}%")
+                ->orWhereHas('ingredient', fn ($iq) => $iq->where(fn ($w) => $w
+                    ->where('name', 'like', "%{$search}%")
+                    ->orWhere('code', 'like', "%{$search}%")))))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->limit(80)

@@ -39,14 +39,17 @@ class EmployeesTable
                     ->placeholder('—'),
                 TextColumn::make('email')
                     ->placeholder('—'),
-                TextColumn::make('employment_type')
+                TextColumn::make('employment_status_name')
                     ->label('Jenis')
-                    ->formatStateUsing(fn (string $state) => $state === 'tetap' ? 'Tetap' : 'Paruh Waktu')
+                    ->state(fn (Employee $record): string => filled($record->employment_status_name)
+                        ? (string) $record->employment_status_name
+                        : ($record->employment_type === 'tetap' ? 'Tetap' : 'Paruh Waktu'))
                     ->badge(),
-                TextColumn::make('base_salary')
-                    ->label('Gaji Pokok')
+                TextColumn::make('daily_payroll_amount')
+                    ->label('Nominal Payroll Harian')
+                    ->state(fn (Employee $record) => $record->daily_payroll_amount ?? $record->base_salary)
                     ->formatStateUsing(fn ($state) => Idr::format($state))
-                    ->sortable(),
+                    ->sortable(query: fn (Builder $query, string $direction): Builder => $query->orderByRaw("COALESCE(daily_payroll_amount, base_salary) {$direction}")),
                 TextColumn::make('joined_at')
                     ->label('Bergabung')
                     ->date('d M Y')

@@ -155,6 +155,7 @@ class OutletLotService
         ?float $expectedCurrentStock = null,
         ?string $idempotencyKey = null,
         ?float $totalPrice = null,
+        ?string $invoiceCode = null,
     ): StockMovement {
         if (! in_array($mode, ['add', 'set'], true)) {
             throw new RuntimeException('Mode pembaruan stok tidak valid.');
@@ -165,6 +166,12 @@ class OutletLotService
         }
 
         $note = trim((string) $note);
+        $cleanInvoiceCode = trim((string) $invoiceCode);
+        $cleanInvoiceCode = $cleanInvoiceCode === '' ? null : $cleanInvoiceCode;
+
+        if ($cleanInvoiceCode !== null && preg_match('/^[A-Za-z0-9]+$/', $cleanInvoiceCode) !== 1) {
+            throw new RuntimeException('Kode invoice harus berupa karakter alfanumerik (huruf dan angka).');
+        }
 
         if ($reasonKey === 'lainnya' && $note === '') {
             throw new RuntimeException('Keterangan wajib diisi untuk alasan "Lainnya".');
@@ -192,12 +199,13 @@ class OutletLotService
             'qty' => $qty,
             'reason' => $reasonKey,
             'note' => $note,
+            'invoice_code' => $cleanInvoiceCode,
             'expiry' => $expiry?->toDateString(),
             'lot_no' => $lotNo,
             'total_price' => $mode === 'add' ? $totalPrice : null,
         ];
 
-        $outcome = app(IdempotencyService::class)->run($scope, $idempotencyKey, $payload, function () use ($outlet, $ingredient, $mode, $qty, $reasonKey, $note, $by, $expiry, $lotNo, $expectedCurrentStock, $totalPrice) {
+        $outcome = app(IdempotencyService::class)->run($scope, $idempotencyKey, $payload, function () use ($outlet, $ingredient, $mode, $qty, $reasonKey, $note, $cleanInvoiceCode, $by, $expiry, $lotNo, $expectedCurrentStock, $totalPrice) {
             $stock = $this->lockedStock($outlet->id, $ingredient->id);
 
             if ($expectedCurrentStock !== null && abs((float) $stock->current_stock - $expectedCurrentStock) > 1e-6) {
@@ -234,6 +242,7 @@ class OutletLotService
                 'total_cost' => $mode === 'add' ? round($totalPrice, 2) : null,
                 'ref_type' => 'admin_adjustment',
                 'ref_id' => $by->id,
+                'invoice_code' => $cleanInvoiceCode,
                 'note' => self::ADMIN_REASONS[$reasonKey].($note !== '' ? ': '.$note : ''),
                 'created_at' => now(),
             ]);
@@ -259,7 +268,13 @@ class OutletLotService
             'outlet.stock_adjusted',
             "Memperbarui stok {$ingredient->name} di {$outlet->name}: {$fmtDelta} {$ingredient->unit} ({$movement->note})",
             $movement,
-            ['outlet' => $outlet->name, 'bahan' => $ingredient->name, 'mode' => $mode, 'selisih' => $delta],
+            [
+                'outlet' => $outlet->name,
+                'bahan' => $ingredient->name,
+                'mode' => $mode,
+                'selisih' => $delta,
+                'invoice_code' => $movement->invoice_code,
+            ],
             $by
         );
 

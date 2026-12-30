@@ -5,7 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['outlet_id', 'ingredient_id', 'type', 'qty', 'unit_cost', 'total_cost', 'ref_type', 'ref_id', 'note', 'created_at'])]
+#[Fillable(['outlet_id', 'ingredient_id', 'type', 'qty', 'unit_cost', 'total_cost', 'ref_type', 'ref_id', 'invoice_code', 'note', 'created_at'])]
 class StockMovement extends Model
 {
     public $timestamps = false;

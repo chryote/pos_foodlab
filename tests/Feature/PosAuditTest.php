@@ -12,6 +12,7 @@ use App\Models\ClosingStockItem;
 use App\Models\Company;
 use App\Models\Coupon;
 use App\Models\DeviceProvisioning;
+use App\Models\Employee;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Order;
@@ -130,8 +131,9 @@ class PosAuditTest extends TestCase
 
         $this->assertCount(5, $made);
         $this->assertCount(5, collect($made)->pluck('code')->unique());
-        $this->assertMatchesRegularExpression('/^[A-HJ-NP-Z2-9]{8}$/', $made[0]->code);
-        $this->assertMatchesRegularExpression('/^KPN-[A-Z0-9]{4}-[A-Z0-9]{4}$/', $made[0]->displayCode());
+        $this->assertMatchesRegularExpression('/^\d{4}$/', $made[0]->code);
+        $this->assertMatchesRegularExpression('/^\d{4}$/', $made[0]->displayCode());
+        $this->assertSame($made[0]->code, $made[0]->displayCode());
         $this->assertSame(3, $made[0]->usage_limit);
         $this->assertSame(0, $made[0]->used_count);
         $this->assertSame(4, $made[0]->max_items);
@@ -139,13 +141,17 @@ class PosAuditTest extends TestCase
         $this->assertTrue($made[0]->expires_on->isSameDay(now()->addDays(14)));
         $this->assertDatabaseHas('activity_logs', ['action' => 'coupon.generated']);
 
+        $custom = $svc->generate(1, $this->admin, 10, null, null, 1, null, false, null, '0425');
+        $this->assertSame('0425', $custom[0]->code);
+        $this->assertSame('0425', $custom[0]->displayCode());
+
         $infinite = $svc->generate(1, $this->admin, 10, null, null, null, null);
         $this->assertNull($infinite[0]->usage_limit);
         $this->assertNull($infinite[0]->max_items);
 
-        foreach ([[0, 30, 1, null], [101, 30, 1, null], [1, 0, 1, null], [1, 400, 1, null], [1, 30, 0, null], [1, 30, 1, 0]] as [$count, $days, $usageLimit, $maxItems]) {
+        foreach ([[0, 30, 1, null, null], [101, 30, 1, null, null], [1, 0, 1, null, null], [1, 400, 1, null, null], [1, 30, 0, null, null], [1, 30, 1, 0, null], [1, 30, 1, null, 'ABCD'], [1, 30, 1, null, '123'], [1, 30, 1, null, '12345'], [1, 30, 1, null, '0425']] as [$count, $days, $usageLimit, $maxItems, $customCode]) {
             try {
-                $svc->generate($count, $this->admin, $days, null, null, $usageLimit, $maxItems);
+                $svc->generate($count, $this->admin, $days, null, null, $usageLimit, $maxItems, false, null, $customCode);
                 $this->fail('Harus ditolak');
             } catch (RuntimeException $e) {
                 $this->assertNotEmpty($e->getMessage());
@@ -165,7 +171,9 @@ class PosAuditTest extends TestCase
             }
         };
 
-        $fail('XXXXXXXX', 'tidak ditemukan');
+        $fail('9999', 'tidak ditemukan');
+        $fail('ABCD', '4 angka');
+        $fail('123', '4 angka');
         $this->coupon(['code' => 'USED2222', 'status' => 'terpakai']);
         $this->coupon(['code' => 'CNCL2222', 'status' => 'dibatalkan']);
         $this->coupon(['code' => 'OLD22222', 'expires_on' => now()->subDay()->toDateString()]);
@@ -374,40 +382,209 @@ class PosAuditTest extends TestCase
 
     public function test_coupons_page_is_admin_managed_and_visible_to_management(): void
     {
+        $officeEmployee = Employee::create([
+            'erp_id' => 701,
+            'company_id' => $this->penjualan->id,
+            'employee_type' => 'office',
+            'name' => 'Budi Office ERP',
+            'employment_type' => 'tetap',
+            'base_salary' => 5000000,
+            'joined_at' => now()->subYear()->toDateString(),
+            'status' => 'aktif',
+        ]);
+        $outletEmployee = Employee::create([
+            'erp_id' => 702,
+            'company_id' => $this->penjualan->id,
+            'employee_type' => 'outlet',
+            'name' => 'Sari Outlet ERP',
+            'employment_type' => 'paruh_waktu',
+            'base_salary' => 0,
+            'daily_payroll_amount' => 100000,
+            'joined_at' => now()->subMonths(2)->toDateString(),
+            'status' => 'aktif',
+        ]);
+        Employee::create([
+            'erp_id' => 703,
+            'company_id' => $this->penjualan->id,
+            'employee_type' => 'office',
+            'name' => 'Nonaktif ERP',
+            'employment_type' => 'tetap',
+            'base_salary' => 4000000,
+            'joined_at' => now()->subYear()->toDateString(),
+            'status' => 'nonaktif',
+        ]);
+
         $this->actingAs($this->admin);
+
+        // Kode non-4-angka ditolak oleh validasi form.
         Livewire::test(ListCoupons::class)
-            ->callAction('generate', ['count' => 2, 'usage_limit' => 5, 'max_items' => 4, 'days' => 20, 'outlet_id' => $this->outlet->id, 'note' => 'Promo WA'])
+            ->callAction('generate', ['code' => 'ABCD', 'usage_limit' => 1, 'is_daily' => false, 'days' => 10])
+            ->assertHasActionErrors(['code']);
+
+        Livewire::test(ListCoupons::class)
+            ->callAction('generate', ['code' => '1122', 'usage_limit' => 5, 'max_items' => 4, 'is_daily' => false, 'days' => 20, 'outlet_id' => $this->outlet->id, 'employee_id' => $officeEmployee->id, 'note' => 'Promo WA'])
             ->assertHasNoActionErrors();
-        $this->assertSame(2, Coupon::count());
+        $this->assertSame(1, Coupon::count());
         $first = Coupon::first();
+        $this->assertSame('1122', $first->code);
         $this->assertSame(5, $first->usage_limit);
         $this->assertSame(4, $first->max_items);
+        $this->assertFalse($first->is_daily);
+        $this->assertSame($officeEmployee->id, $first->employee_id);
 
         Livewire::test(ListCoupons::class)
-            ->callAction('generate', ['count' => 1, 'usage_limit' => null, 'max_items' => null, 'days' => 20, 'outlet_id' => null, 'note' => 'VIP'])
+            ->callAction('generate', ['code' => '2233', 'usage_limit' => null, 'max_items' => null, 'is_daily' => false, 'days' => 20, 'outlet_id' => null, 'employee_id' => null, 'note' => 'VIP'])
             ->assertHasNoActionErrors();
         $infinite = Coupon::latest('id')->first();
+        $this->assertSame('2233', $infinite->code);
         $this->assertNull($infinite->usage_limit);
         $this->assertNull($infinite->max_items);
+        $this->assertNull($infinite->employee_id);
+
+        Livewire::test(ListCoupons::class)
+            ->callAction('generate', ['code' => '3344', 'usage_limit' => 2, 'max_items' => 3, 'is_daily' => true, 'outlet_id' => null, 'employee_id' => $outletEmployee->id, 'note' => 'Kupon Harian'])
+            ->assertHasNoActionErrors();
+        $daily = Coupon::latest('id')->first();
+        $this->assertSame('3344', $daily->code);
+        $this->assertTrue($daily->is_daily);
+        $this->assertNull($daily->expires_on);
+        $this->assertSame(2, $daily->usage_limit);
+        $this->assertSame($outletEmployee->id, $daily->employee_id);
 
         Livewire::test(ListCoupons::class)->assertCanSeeTableRecords(Coupon::all())
+            ->assertDontSee('Jumlah kode kupon')
+            ->assertSee('1122')
+            ->assertSee('2233')
+            ->assertSee('3344')
             ->assertSee('0 / 5')
             ->assertSee('4 menu')
             ->assertSee('0 / ∞')
+            ->assertSee('0 / 2 per hari')
+            ->assertSee('Tiap Hari')
+            ->assertSee('Budi Office ERP')
+            ->assertSee('Sari Outlet ERP')
             ->assertSee('Tanpa batas')
+            ->mountAction(TestAction::make('detail')->table($daily))
+            ->assertMountedActionModalSee('Detail Pemakaian Kupon 3344')
+            ->assertMountedActionModalSee('Sari Outlet ERP')
+            ->assertMountedActionModalSee('Outlet')
+            ->assertMountedActionModalSee('Belum ada riwayat pemakaian untuk kupon ini.')
+            ->unmountAction()
+            ->callAction(TestAction::make('edit')->table($first), [
+                'code' => '1199',
+                'usage_limit' => 8,
+                'max_items' => 2,
+                'is_daily' => false,
+                'expires_on' => now()->addDays(25)->toDateString(),
+                'outlet_id' => $this->other->id,
+                'employee_id' => $outletEmployee->id,
+                'is_active' => true,
+                'note' => 'Promo Edited',
+            ])
+            ->assertHasNoActionErrors();
+
+        $first->refresh();
+        $this->assertSame('1199', $first->code);
+        $this->assertSame(8, $first->usage_limit);
+        $this->assertSame(2, $first->max_items);
+        $this->assertSame($this->other->id, $first->outlet_id);
+        $this->assertSame($outletEmployee->id, $first->employee_id);
+        $this->assertSame('Promo Edited', $first->note);
+
+        // Toggle aktif <-> nonaktif pada baris kupon, dan uji blokir saat nonaktif.
+        Livewire::test(ListCoupons::class)
+            ->call('updateTableColumnState', 'is_active', (string) $daily->id, false);
+        $this->assertFalse($daily->fresh()->is_active);
+        $this->assertSame('nonaktif', $daily->fresh()->displayStatus());
+        $this->assertDatabaseHas('activity_logs', ['action' => 'coupon.toggled']);
+
+        try {
+            app(CouponService::class)->check('3344', $this->outlet->id);
+            $this->fail('Kupon nonaktif harus ditolak');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('nonaktif', $e->getMessage());
+        }
+
+        Livewire::test(ListCoupons::class)
+            ->call('updateTableColumnState', 'is_active', (string) $daily->id, true);
+        $this->assertTrue($daily->fresh()->is_active);
+        $this->assertSame('aktif', $daily->fresh()->displayStatus());
+
+        Livewire::test(ListCoupons::class)
             ->callAction(TestAction::make('cancel')->table($first))->assertHasNoActionErrors();
         $this->assertSame('dibatalkan', $first->fresh()->status);
+        $this->assertFalse($first->fresh()->is_active);
 
         $manager = User::create(['name' => 'Manajer', 'username' => 'manajer', 'password' => 'secret', 'is_active' => true]);
         DB::table('user_company_roles')->insert(['user_id' => $manager->id, 'company_id' => $this->holding->id, 'role' => 'manajer_holding', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
         $this->actingAs($manager);
         $this->assertTrue(CouponResource::canViewAny());
-        Livewire::test(ListCoupons::class)->assertActionHidden('generate');
+        Livewire::test(ListCoupons::class)
+            ->assertActionHidden('generate')
+            ->assertActionHidden(TestAction::make('edit')->table($daily))
+            ->assertActionVisible(TestAction::make('detail')->table($daily));
 
         $spv = User::create(['name' => 'SPV', 'username' => 'spvp', 'password' => 'secret', 'is_active' => true]);
         DB::table('user_company_roles')->insert(['user_id' => $spv->id, 'company_id' => $this->penjualan->id, 'role' => 'spv_regional', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
         $this->actingAs($spv);
         $this->assertFalse(CouponResource::canViewAny());
+    }
+
+    public function test_daily_coupon_enforces_daily_quota_and_resets_next_day(): void
+    {
+        $employee = Employee::create([
+            'erp_id' => 704,
+            'company_id' => $this->penjualan->id,
+            'employee_type' => 'office',
+            'name' => 'Rina ERP',
+            'employment_type' => 'tetap',
+            'base_salary' => 4500000,
+            'joined_at' => now()->subYear()->toDateString(),
+            'status' => 'aktif',
+        ]);
+
+        $daily = app(CouponService::class)->generate(
+            1,
+            $this->admin,
+            null,
+            $this->outlet->id,
+            'Makan Karyawan',
+            2,
+            null,
+            true,
+            $employee->id,
+            '4567'
+        )[0];
+
+        $this->pay(['payment_method' => 'kupon', 'coupon_code' => $daily->code, 'tunai_dibayar' => null])->assertSessionHasNoErrors();
+        $this->pay(['payment_method' => 'kupon', 'coupon_code' => $daily->code, 'tunai_dibayar' => null])->assertSessionHasNoErrors();
+
+        $daily->refresh();
+        $this->assertSame('aktif', $daily->status);
+        $this->assertSame(2, $daily->used_count);
+
+        // Ke-3 di hari yang sama ditolak.
+        $this->pay(['payment_method' => 'kupon', 'coupon_code' => $daily->code, 'tunai_dibayar' => null])->assertSessionHasErrors('coupon_code');
+        $this->assertSame(2, Order::count());
+
+        // Hari berikutnya kuota harian ter-reset dan bisa dipakai lagi.
+        $this->travel(1)->days();
+        try {
+            $this->pay(['payment_method' => 'kupon', 'coupon_code' => $daily->code, 'tunai_dibayar' => null])->assertSessionHasNoErrors();
+            $this->assertSame(3, Order::count());
+            $this->assertSame(3, $daily->fresh()->used_count);
+            $this->assertSame(1, $daily->fresh()->dailyUsedCount());
+
+            $this->actingAs($this->admin);
+            Livewire::test(ListCoupons::class)
+                ->mountAction(TestAction::make('detail')->table($daily))
+                ->assertMountedActionModalSee('Riwayat Pemakaian Harian (3 transaksi aktif)')
+                ->assertMountedActionModalSee('Rina ERP')
+                ->assertMountedActionModalSee('2 / 2')
+                ->assertMountedActionModalSee('1 / 2');
+        } finally {
+            $this->travelBack();
+        }
     }
 
     // ---- Antrian & pembatalan ----

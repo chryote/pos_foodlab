@@ -11,6 +11,7 @@ use App\Filament\Resources\Outlets\OutletResource;
 use App\Filament\Resources\Outlets\Pages\EditOutlet;
 use App\Filament\Resources\Outlets\Pages\ListOutlets;
 use App\Filament\Resources\PayrollPeriods\PayrollPeriodResource;
+use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\AttendanceLog;
 use App\Models\Company;
 use App\Models\Employee;
@@ -507,5 +508,126 @@ class ErpMasterSyncTest extends TestCase
             ->first(fn ($event) => str_contains((string) $event->command, 'erp:sync-master-data'));
 
         $this->assertNotNull($scheduled);
+    }
+
+    public function test_outlet_area_city_and_outlet_employee_auto_user_and_attendance_sync_work_end_to_end(): void
+    {
+        $this->actingAs($this->admin);
+
+        // 1. Sync outlet with area + city_id + city_name, and outlet employee without existing User
+        $this->postSigned([
+            'companies' => [
+                ['erp_id' => 701, 'name' => 'PT. Outlet Sync', 'series' => 1, 'code' => 'OS_701', 'type' => 'Utama', 'is_active' => true],
+            ],
+            'outlets' => [
+                [
+                    'erp_id' => 801,
+                    'company_erp_id' => 701,
+                    'code' => 'YK-01',
+                    'name' => 'Outlet Malioboro',
+                    'address' => 'Jl. Malioboro',
+                    'area' => 'DIY Selatan',
+                    'city_id' => 3471,
+                    'city_name' => 'Kota Yogyakarta',
+                    'is_active' => true,
+                ],
+            ],
+            'employees' => [
+                [
+                    'erp_id' => 901,
+                    'company_erp_id' => 701,
+                    'employee_type' => 'outlet',
+                    'name' => 'Rina Crew Outlet',
+                    'email' => 'rina.crew@foodlab.test',
+                    'photo_url' => 'http://localhost:8080/storage/employees/pas_foto/rina.jpg',
+                    'employment_type' => 'paruh_waktu',
+                    'employment_status_name' => 'Pegawai Harian',
+                    'daily_payroll_amount' => 115000,
+                    'base_salary' => 115000,
+                    'status' => 'aktif',
+                ],
+            ],
+        ])->assertOk();
+
+        $outlet = Outlet::where('erp_id', 801)->firstOrFail();
+        $this->assertSame('DIY Selatan', $outlet->area);
+        $this->assertSame(3471, $outlet->city_id);
+        $this->assertSame('Kota Yogyakarta', $outlet->city_name);
+
+        $emp = Employee::where('erp_id', 901)->firstOrFail();
+        $this->assertSame('outlet', $emp->employee_type);
+        $this->assertSame('Pegawai Harian', $emp->employment_status_name);
+        $this->assertEquals(115000, (float) $emp->daily_payroll_amount);
+        $this->assertNotNull($emp->user_id);
+
+        $autoUser = User::findOrFail($emp->user_id);
+        $this->assertSame('Rina Crew Outlet', $autoUser->name);
+
+        // 2. /admin/employees shows "Pegawai Harian" and "Nominal Payroll Harian"
+        Livewire::test(ListEmployees::class)
+            ->assertCanSeeTableRecords([$emp])
+            ->assertSee('Pegawai Harian')
+            ->assertSee('Nominal Payroll Harian')
+            ->assertSee('115.000');
+
+        // 3. /admin/akun-pengguna shows auto-generated outlet employee with area, kota, foto, outlet picker, and confirmation save
+        Livewire::test(ListUsers::class)
+            ->assertCanSeeTableRecords([$autoUser])
+            ->assertSee('Rina Crew Outlet')
+            ->assertSee('http://localhost:8080/storage/employees/pas_foto/rina.jpg')
+            ->set("selectedOutlets.{$autoUser->id}", (string) $outlet->id)
+            ->set("selectedShifts.{$autoUser->id}", '1')
+            ->assertSee('DIY Selatan')
+            ->assertSee('Kota Yogyakarta')
+            ->callTableAction('saveOutlet', $autoUser)
+            ->assertNotified();
+
+        $this->assertDatabaseHas('user_outlet_roles', [
+            'user_id' => $autoUser->id,
+            'outlet_id' => $outlet->id,
+            'role' => 'kasir',
+            'shift' => 1,
+            'is_active' => 1,
+        ]);
+
+        // 4. Attendance logs export endpoint & push command
+        $log = AttendanceLog::create([
+            'user_id' => $autoUser->id,
+            'outlet_id' => $outlet->id,
+            'verified_at' => now()->setTime(8, 0),
+            'checked_out_at' => now()->setTime(16, 0),
+            'method' => 'photo',
+            'verification_status' => 'sesuai',
+        ]);
+
+        $body = json_encode([
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->toDateString(),
+        ], JSON_THROW_ON_ERROR);
+        $ts = (string) now()->timestamp;
+        $sig = hash_hmac('sha256', $ts.'.'.$body, 'shared-sync-secret');
+
+        $this->withHeaders([
+            'X-Pos-Sync-Timestamp' => $ts,
+            'X-Pos-Sync-Signature' => $sig,
+        ])->postJson('/api/erp-sync/attendance', [
+            'start_date' => now()->toDateString(),
+            'end_date' => now()->toDateString(),
+        ])->assertOk()
+            ->assertJsonCount(1, 'data.attendances')
+            ->assertJsonPath('data.attendances.0.pos_attendance_log_id', $log->id)
+            ->assertJsonPath('data.attendances.0.employee_erp_id', 901)
+            ->assertJsonPath('data.attendances.0.outlet_erp_id', 801);
+
+        config()->set('erp_sync.enabled', true);
+        Http::fake([
+            'http://localhost:8000/api/v1/pos-sync/attendance' => Http::response(['status' => 'ok', 'synced' => 1], 200),
+        ]);
+
+        $this->artisan('erp:sync-attendance', ['--days' => 1])
+            ->expectsOutputToContain('Berhasil mengirim 1 catatan absensi')
+            ->assertSuccessful();
+
+        Http::assertSent(fn ($req): bool => $req->url() === 'http://localhost:8000/api/v1/pos-sync/attendance');
     }
 }
