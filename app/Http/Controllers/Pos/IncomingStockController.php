@@ -59,6 +59,8 @@ class IncomingStockController extends Controller
                 'ingredientName' => $m->ingredient?->name ?? '—',
                 'unit' => $m->ingredient?->unit ?? '',
                 'qty' => (float) $m->qty,
+                'unitPrice' => $m->unit_cost !== null ? (float) $m->unit_cost : null,
+                'totalPrice' => $m->total_cost !== null ? (float) $m->total_cost : null,
                 'note' => $m->note,
                 'createdAt' => $m->created_at?->toIso8601String(),
             ]);
@@ -81,6 +83,7 @@ class IncomingStockController extends Controller
             'items' => ['required', 'array', 'min:1', 'max:60'],
             'items.*.ingredient_id' => ['required', 'integer', 'exists:ingredients,id'],
             'items.*.qty' => ['required', 'numeric', 'gt:0'],
+            'items.*.total_price' => ['required', 'numeric', 'min:0', 'max:999999999999.99'],
             'items.*.expiry_date' => ['nullable', 'date'],
             'items.*.lot_no' => ['nullable', 'string', 'max:50'],
         ], [
@@ -97,6 +100,7 @@ class IncomingStockController extends Controller
             'items' => collect($data['items'])->map(fn (array $row): array => [
                 'ingredient_id' => (int) $row['ingredient_id'],
                 'qty' => (float) $row['qty'],
+                'total_price' => round((float) $row['total_price'], 2),
                 'expiry_date' => $row['expiry_date'] ?? null,
                 'lot_no' => $row['lot_no'] ?? null,
             ])->values()->all(),

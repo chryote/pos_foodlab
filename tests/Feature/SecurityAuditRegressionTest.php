@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\OutletStockAdjustment;
 use App\Filament\Pages\PantauStok;
 use App\Filament\Resources\CancellationRequests\Pages\ListCancellationRequests;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
@@ -279,9 +280,9 @@ class SecurityAuditRegressionTest extends TestCase
                 ->assertSet('mountedActions', []);
 
             Livewire::test(PantauStok::class)
-                ->assertActionHidden('inputStok')
-                ->call('mountAction', 'inputStok')
-                ->assertSet('mountedActions', []);
+                ->assertActionHidden('inputStok');
+
+            Livewire::test(OutletStockAdjustment::class)->assertForbidden();
         }
 
         // Non-admin user on Feedback cannot update feedback status
@@ -332,19 +333,18 @@ class SecurityAuditRegressionTest extends TestCase
         ]);
         ProductIngredient::create(['product_id' => $coffee->id, 'ingredient_id' => $milk->id, 'qty_per_unit' => 150]);
 
-        // 1. /admin: Admin Pusat inputs initial stock via PantauStok
+        // 1. /admin: Admin Pusat inputs initial stock via the dedicated adjustment page
         $this->actingAs($this->admin);
-        Livewire::test(PantauStok::class)
-            ->callAction('inputStok', [
-                'outlet_id' => $this->outlet->id,
-                'ingredient_id' => $milk->id,
-                'mode' => 'add',
-                'qty' => 500,
-                'lot_no' => 'LOT-INIT',
-                'expiry_date' => now()->addDays(10)->toDateString(),
-                'reason' => 'stok_awal',
-            ])
-            ->assertHasNoActionErrors();
+        Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outlet->id)
+            ->call('addIngredient', $milk->id)
+            ->set("rows.{$milk->id}.qty", '500')
+            ->set("rows.{$milk->id}.unit_price", '20')
+            ->set("rows.{$milk->id}.lot_no", 'LOT-INIT')
+            ->set("rows.{$milk->id}.expiry_date", now()->addDays(10)->toDateString())
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertRedirect(PantauStok::getUrl());
 
         $this->assertEquals(500.0, (float) IngredientStock::where('outlet_id', $this->outlet->id)->where('ingredient_id', $milk->id)->value('current_stock'));
         $this->assertEquals(500.0, (float) OutletStockLot::where('outlet_id', $this->outlet->id)->where('ingredient_id', $milk->id)->sum('qty_remaining'));

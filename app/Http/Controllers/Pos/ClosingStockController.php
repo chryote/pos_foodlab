@@ -16,6 +16,7 @@ use App\Services\IdempotencyConflictException;
 use App\Services\IdempotencyService;
 use App\Services\Pos\OrderCancellationService;
 use App\Services\Pos\OutletLotService;
+use App\Services\Stk\InventoryLedgerService;
 use App\Support\IngredientGroups;
 use App\Support\OutletStockScope;
 use Illuminate\Http\Request;
@@ -192,7 +193,7 @@ class ClosingStockController extends Controller
                         // Total stok + lot (item berkedaluwarsa) disamakan dengan hitungan fisik.
                         app(OutletLotService::class)->setStock($outlet->id, $ingredientId, $stokReal);
 
-                        StockMovement::create([
+                        app(InventoryLedgerService::class)->recordMovement([
                             'outlet_id' => $outlet->id,
                             'ingredient_id' => $ingredientId,
                             'type' => 'penyesuaian_closing',

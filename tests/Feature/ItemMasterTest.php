@@ -179,7 +179,8 @@ class ItemMasterTest extends TestCase
             ->assertFormFieldIsHidden('transfer_price')
             ->fillForm(['name' => 'Susu UHT Full Cream', 'item_form' => 'Kotak 1L', 'cost_group' => 'biaya_operasional', 'outlet_purchasable' => true])
             ->call('save')
-            ->assertHasNoFormErrors();
+            ->assertHasNoFormErrors()
+            ->assertRedirect(IngredientResource::getUrl('index'));
 
         $item->refresh();
         $this->assertSame('Susu UHT Full Cream', $item->name);
@@ -198,7 +199,8 @@ class ItemMasterTest extends TestCase
                 'is_active' => true,
             ])
             ->call('create')
-            ->assertHasNoFormErrors();
+            ->assertHasNoFormErrors()
+            ->assertRedirect(IngredientResource::getUrl('index'));
 
         $created = Ingredient::where('code', 'OP-ELC-001')->firstOrFail();
         $this->assertSame('unit', $created->unit);

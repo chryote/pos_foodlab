@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\OutletStockAdjustment;
 use App\Filament\Pages\PantauStok;
 use App\Models\ClosingStock;
 use App\Models\ClosingStockItem;
@@ -17,6 +18,7 @@ use App\Models\StockMovement;
 use App\Models\StockThreshold;
 use App\Models\User;
 use App\Models\WarehouseStock;
+use App\Services\Stk\InventoryLedgerService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -215,19 +217,22 @@ class PantauStokTest extends TestCase
 
         $this->actingAs($admin);
 
-        // 1. Input stok awal untuk outlet yang belum punya baris ingredient_stocks
-        Livewire::test(PantauStok::class)
-            ->callAction('inputStok', data: [
-                'outlet_id' => $this->outletA->id,
-                'ingredient_id' => $syrup->id,
-                'mode' => 'add',
-                'qty' => 1500,
-                'lot_no' => 'AWAL-01',
-                'expiry_date' => $expiry,
-                'reason' => 'stok_awal',
-                'note' => 'Stok pembukaan outlet',
-            ])
-            ->assertHasNoActionErrors();
+        $input = Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->assertSee('Outlet Alpha')
+            ->call('addIngredient', $syrup->id)
+            ->assertSee('Sirup Caramel')
+            ->set("rows.{$syrup->id}.qty", '1500')
+            ->set("rows.{$syrup->id}.unit_price", '30')
+            ->set("rows.{$syrup->id}.lot_no", 'AWAL-01')
+            ->set("rows.{$syrup->id}.expiry_date", $expiry);
+
+        $this->assertCount(1, $input->get('rows'));
+        $this->assertCount(0, $input->instance()->availableIngredients());
+
+        $input->call('save')
+            ->assertHasNoErrors()
+            ->assertRedirect(PantauStok::getUrl());
 
         $this->assertEquals(1500.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
         $this->assertDatabaseHas('outlet_stock_lots', [
@@ -236,18 +241,28 @@ class PantauStokTest extends TestCase
         ]);
         $this->assertDatabaseHas('stock_movements', [
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
-            'type' => 'masuk_manual', 'qty' => 1500, 'ref_type' => 'admin_adjustment',
+            'type' => 'masuk_manual', 'qty' => 1500, 'unit_cost' => 30, 'total_cost' => 45000, 'ref_type' => 'admin_adjustment',
         ]);
+        $ledgerRow = app(InventoryLedgerService::class)->rows([
+            'outlet_id' => $this->outletA->id,
+            'ingredient_id' => $syrup->id,
+        ])->firstWhere('incoming_unit', 1500);
+        $this->assertEquals(30, $ledgerRow['incoming_price']);
+        $this->assertEquals(45000, $ledgerRow['incoming_total']);
         $this->assertDatabaseHas('activity_logs', ['action' => 'outlet.stock_adjusted', 'user_id' => $admin->id]);
 
-        // 2. Koreksi stok turun via openAdjust (mode = set)
-        Livewire::test(PantauStok::class)
-            ->call('openAdjust', $this->outletA->id, $syrup->id)
-            ->set('mountedActions.0.data.qty', 1100)
-            ->set('mountedActions.0.data.reason', 'stock_opname')
-            ->set('mountedActions.0.data.note', 'Opname mingguan')
-            ->callMountedAction()
-            ->assertHasNoActionErrors();
+        $correction = Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->set('stockFormData.mode', 'set');
+
+        $this->assertSame('1500', $correction->get("rows.{$syrup->id}.qty"));
+
+        $correction
+            ->set("rows.{$syrup->id}.qty", '1100')
+            ->set('stockFormData.note', 'Opname mingguan')
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertRedirect(PantauStok::getUrl());
 
         $this->assertEquals(1100.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
         $this->assertEquals(1100.0, (float) OutletStockLot::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->sum('qty_remaining'));
@@ -263,6 +278,137 @@ class PantauStokTest extends TestCase
             ->assertSee('Admin: admin_pusat');
     }
 
+    public function test_adjustment_page_loads_active_outlet_rows_filters_selected_items_and_calculates_total(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $milk = Ingredient::create([
+            'code' => 'RM-DAI-010', 'name' => 'Susu UHT Aktif', 'category' => 'Bahan baku',
+            'unit' => 'ml', 'cost_per_unit' => 125, 'is_active' => true,
+        ]);
+        $inactive = Ingredient::create([
+            'code' => 'RM-OLD-010', 'name' => 'Bahan Nonaktif', 'category' => 'Bahan baku',
+            'unit' => 'unit', 'cost_per_unit' => 10, 'is_active' => false,
+        ]);
+        $newItem = Ingredient::create([
+            'code' => 'PK-CUP-010', 'name' => 'Cup Baru', 'category' => 'Kemasan',
+            'unit' => 'unit', 'cost_per_unit' => 50, 'is_active' => true,
+        ]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'current_stock' => 8]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $inactive->id, 'current_stock' => 20]);
+        StockMovement::create([
+            'outlet_id' => $this->outletA->id,
+            'ingredient_id' => $milk->id,
+            'type' => 'masuk_manual',
+            'qty' => 8,
+            'unit_cost' => 80,
+            'total_cost' => 640,
+            'ref_type' => 'admin_adjustment',
+            'ref_id' => $admin->id,
+            'created_at' => now(),
+        ]);
+
+        $this->actingAs($admin);
+
+        $this->get(OutletStockAdjustment::getUrl(['outlet_id' => $this->outletA->id]))
+            ->assertOk()
+            ->assertSee('Susu UHT Aktif')
+            ->assertSee('input-koreksi-stok-outlet');
+
+        $this->get(PantauStok::getUrl())
+            ->assertOk()
+            ->assertSee(OutletStockAdjustment::getUrl(), false)
+            ->assertSee('input-koreksi-stok-outlet?outlet_id='.$this->outletA->id, false);
+
+        $component = Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->assertSee('Susu UHT Aktif')
+            ->assertDontSee('Bahan Nonaktif');
+
+        $this->assertCount(1, $component->get('rows'));
+        $this->assertSame(8.0, (float) $component->get("rows.{$milk->id}.current_stock"));
+        $this->assertSame('0', $component->get("rows.{$milk->id}.qty"));
+        $this->assertSame('80', $component->get("rows.{$milk->id}.unit_price"));
+        $this->assertSame([$newItem->id], $component->instance()->availableIngredients()->modelKeys());
+        $this->assertSame([$newItem->id => 'PK-CUP-010 — Cup Baru (unit)'], $component->instance()->availableIngredientOptions());
+        $ingredientSelect = $component->instance()->getSchema('ingredientPickerForm')->getComponents()[0];
+        $this->assertTrue($ingredientSelect->isPreloaded());
+        $this->assertSame([$newItem->id => 'PK-CUP-010 — Cup Baru (unit)'], $ingredientSelect->getOptions());
+
+        $correction = Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->set('stockFormData.mode', 'set')
+            ->assertSeeHtml('value="8"')
+            ->assertSeeHtmlInOrder([
+                '>Rp</span>',
+                'id="stock-price-'.$milk->id.'"',
+            ]);
+
+        $this->assertSame('8', $correction->get("rows.{$milk->id}.qty"));
+        $this->assertSame('80', $correction->get("rows.{$milk->id}.unit_price"));
+
+        $component
+            ->set("rows.{$milk->id}.qty", '2')
+            ->set("rows.{$milk->id}.unit_price", '80')
+            ->assertSee('Rp160')
+            ->set('ingredientPickerData.ingredient_id', (string) $newItem->id)
+            ->assertSet('ingredientPickerData.ingredient_id', null);
+
+        $this->assertCount(2, $component->get('rows'));
+        $this->assertCount(0, $component->instance()->availableIngredients());
+        $this->assertSame([], $component->instance()->availableIngredientOptions());
+        $ingredientSelect = $component->instance()->getSchema('ingredientPickerForm')->getComponents()[0];
+        $this->assertSame([], $ingredientSelect->getOptions());
+        $this->assertSame('Tidak ada bahan/item aktif yang tersedia untuk ditambahkan.', $ingredientSelect->getNoOptionsMessage());
+        $this->assertSame('0', $component->get("rows.{$newItem->id}.qty"));
+        $this->assertSame('0', $component->get("rows.{$newItem->id}.unit_price"));
+        $component->assertDontSee('Jumlah yang ditambahkan Susu UHT Aktif')
+            ->assertDontSee('Harga per unit Susu UHT Aktif');
+        $component->assertSeeHtmlInOrder([
+            'id="stock-qty-'.$newItem->id.'"',
+            'border-l border-gray-200',
+            'unit',
+        ]);
+    }
+
+    public function test_admin_stock_quantity_accepts_integers_and_rejects_decimals_in_both_modes(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $ingredient = Ingredient::create([
+            'code' => 'RM-INT-001', 'name' => 'Bubuk Cokelat', 'category' => 'Bahan baku',
+            'unit' => 'unit', 'cost_per_unit' => 30, 'track_expiry' => false, 'is_active' => true,
+        ]);
+
+        $this->actingAs($admin);
+
+        foreach ([
+            'add',
+            'set',
+        ] as $case) {
+            $invalidQuantity = $case === 'set' ? '50.5' : '100.5';
+            $validQuantity = $case === 'set' ? '50' : '100';
+
+            $invalid = Livewire::test(OutletStockAdjustment::class)
+                ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+                ->call('addIngredient', $ingredient->id)
+                ->set('stockFormData.mode', $case)
+                ->set("rows.{$ingredient->id}.qty", $invalidQuantity)
+                ->set("rows.{$ingredient->id}.unit_price", '25');
+
+            $invalid->call('save')->assertHasErrors(["rows.{$ingredient->id}.qty"]);
+
+            $valid = Livewire::test(OutletStockAdjustment::class)
+                ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+                ->call('addIngredient', $ingredient->id)
+                ->set('stockFormData.mode', $case)
+                ->set("rows.{$ingredient->id}.qty", $validQuantity)
+                ->set("rows.{$ingredient->id}.unit_price", '25');
+
+            $valid->call('save')
+                ->assertHasNoErrors()
+                ->assertRedirect(PantauStok::getUrl());
+        }
+    }
+
     public function test_admin_stock_input_validates_expiry_note_and_restricts_read_only_management(): void
     {
         $admin = $this->user('admin_pusat', $this->holding);
@@ -275,38 +421,43 @@ class PantauStokTest extends TestCase
 
         $this->actingAs($admin);
 
-        // Wajib tanggal kedaluwarsa saat menambah bahan track_expiry tanpa shelf_life_days
-        Livewire::test(PantauStok::class)
-            ->callAction('inputStok', data: [
-                'outlet_id' => $this->outletA->id,
-                'ingredient_id' => $milk->id,
-                'mode' => 'add',
-                'qty' => 500,
-                'expiry_date' => null,
-                'reason' => 'stok_awal',
-            ])
-            ->assertHasActionErrors(['expiry_date']);
+        Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->call('addIngredient', $milk->id)
+            ->set("rows.{$milk->id}.qty", '500')
+            ->set("rows.{$milk->id}.unit_price", null)
+            ->call('save')
+            ->assertHasErrors(["rows.{$milk->id}.unit_price"]);
+
+        // Tanggal kedaluwarsa wajib saat menambah bahan terlacak tanpa masa simpan.
+        Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->call('addIngredient', $milk->id)
+            ->set("rows.{$milk->id}.qty", '500')
+            ->set("rows.{$milk->id}.unit_price", '25')
+            ->set("rows.{$milk->id}.expiry_date", '')
+            ->call('save')
+            ->assertHasErrors(["rows.{$milk->id}.expiry_date"]);
 
         // Wajib keterangan saat alasan = lainnya
-        Livewire::test(PantauStok::class)
-            ->callAction('inputStok', data: [
-                'outlet_id' => $this->outletA->id,
-                'ingredient_id' => $milk->id,
-                'mode' => 'add',
-                'qty' => 500,
-                'expiry_date' => now()->addDays(7)->toDateString(),
-                'reason' => 'lainnya',
-                'note' => '',
-            ])
-            ->assertHasActionErrors(['note']);
+        Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->call('addIngredient', $milk->id)
+            ->set("rows.{$milk->id}.qty", '500')
+            ->set("rows.{$milk->id}.unit_price", '25')
+            ->set("rows.{$milk->id}.expiry_date", now()->addDays(7)->toDateString())
+            ->set('stockFormData.reason', 'lainnya')
+            ->set('stockFormData.note', '')
+            ->call('save')
+            ->assertHasErrors(['stockFormData.note']);
 
         // Manajer Holding & Owner tetap read-only (tidak melihat tombol & ditolak 403)
         $this->actingAs($manager);
         Livewire::test(PantauStok::class)
             ->assertActionHidden('inputStok')
-            ->assertDontSee('Koreksi')
-            ->call('openAdjust', $this->outletA->id, $milk->id)
-            ->assertForbidden();
+            ->assertDontSee('Koreksi');
+
+        Livewire::test(OutletStockAdjustment::class)->assertForbidden();
     }
 
     public function test_all_three_tabs_paginate_and_reset_page_on_filter_change(): void

@@ -15,4 +15,9 @@ class EditOutletNeed extends EditRecord
         $need = $this->getRecord();
         ActivityLogger::log('settings.outlet_need_updated', "Mengubah kebutuhan outlet {$need->name}", $need, $need->getChanges());
     }
+
+    protected function getRedirectUrl(): string
+    {
+        return $this->getResource()::getUrl('index');
+    }
 }

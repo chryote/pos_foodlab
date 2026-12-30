@@ -15,4 +15,9 @@ class EditIngredient extends EditRecord
         $item = $this->getRecord();
         ActivityLogger::log('settings.item_updated', "Mengubah master item {$item->code} {$item->name}", $item, $item->getChanges());
     }
+
+    protected function getRedirectUrl(): string
+    {
+        return $this->getResource()::getUrl('index');
+    }
 }

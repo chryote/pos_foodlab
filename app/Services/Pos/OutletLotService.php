@@ -11,6 +11,7 @@ use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\IdempotencyService;
+use App\Services\Stk\InventoryLedgerService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -153,6 +154,7 @@ class OutletLotService
         ?string $lotNo = null,
         ?float $expectedCurrentStock = null,
         ?string $idempotencyKey = null,
+        ?float $totalPrice = null,
     ): StockMovement {
         if (! in_array($mode, ['add', 'set'], true)) {
             throw new RuntimeException('Mode pembaruan stok tidak valid.');
@@ -176,6 +178,12 @@ class OutletLotService
             throw new RuntimeException('Stok fisik tidak boleh negatif.');
         }
 
+        if ($mode === 'add' && ($totalPrice === null || $totalPrice < 0)) {
+            throw new RuntimeException('Harga total wajib diisi dan tidak boleh negatif untuk stok yang ditambahkan.');
+        }
+
+        $totalPrice = $totalPrice === null ? null : round($totalPrice, 2);
+
         $scope = "admin.outlet-stock:outlet:{$outlet->id}:ingredient:{$ingredient->id}";
         $payload = [
             'outlet_id' => $outlet->id,
@@ -186,9 +194,10 @@ class OutletLotService
             'note' => $note,
             'expiry' => $expiry?->toDateString(),
             'lot_no' => $lotNo,
+            'total_price' => $mode === 'add' ? $totalPrice : null,
         ];
 
-        $outcome = app(IdempotencyService::class)->run($scope, $idempotencyKey, $payload, function () use ($outlet, $ingredient, $mode, $qty, $reasonKey, $note, $by, $expiry, $lotNo, $expectedCurrentStock) {
+        $outcome = app(IdempotencyService::class)->run($scope, $idempotencyKey, $payload, function () use ($outlet, $ingredient, $mode, $qty, $reasonKey, $note, $by, $expiry, $lotNo, $expectedCurrentStock, $totalPrice) {
             $stock = $this->lockedStock($outlet->id, $ingredient->id);
 
             if ($expectedCurrentStock !== null && abs((float) $stock->current_stock - $expectedCurrentStock) > 1e-6) {
@@ -216,11 +225,13 @@ class OutletLotService
                 $type = 'penyesuaian_admin';
             }
 
-            $movement = StockMovement::create([
+            $movement = app(InventoryLedgerService::class)->recordMovement([
                 'outlet_id' => $outlet->id,
                 'ingredient_id' => $ingredient->id,
                 'type' => $type,
                 'qty' => $delta,
+                'unit_cost' => $mode === 'add' ? round($totalPrice / $delta, 4) : null,
+                'total_cost' => $mode === 'add' ? round($totalPrice, 2) : null,
                 'ref_type' => 'admin_adjustment',
                 'ref_id' => $by->id,
                 'note' => self::ADMIN_REASONS[$reasonKey].($note !== '' ? ': '.$note : ''),
@@ -258,7 +269,7 @@ class OutletLotService
     /**
      * Input stok masuk langsung dari aplikasi kasir POS (menambah stok outlet segera beserta lot kedaluwarsa bila perlu).
      *
-     * @param  array<int, array{ingredient_id: int|string, qty: int|float|string, expiry_date?: ?string, lot_no?: ?string}>  $items
+     * @param  array<int, array{ingredient_id: int|string, qty: int|float|string, total_price: int|float|string, expiry_date?: ?string, lot_no?: ?string}>  $items
      * @return list<StockMovement>
      */
     public function recordIncoming(Outlet $outlet, array $items, ?string $note, User $by): array
@@ -289,9 +300,14 @@ class OutletLotService
             $seen[$ingredient->id] = true;
 
             $qty = (float) $row['qty'];
+            $totalPrice = is_numeric($row['total_price'] ?? null) ? (float) $row['total_price'] : -1;
 
             if ($qty <= 0) {
                 throw new RuntimeException("Jumlah {$ingredient->name} harus lebih dari 0.");
+            }
+
+            if ($totalPrice < 0) {
+                throw new RuntimeException("Harga total {$ingredient->name} wajib diisi dan tidak boleh negatif.");
             }
 
             $expiry = ! empty($row['expiry_date']) ? Carbon::parse($row['expiry_date']) : null;
@@ -301,6 +317,7 @@ class OutletLotService
             $prepared[] = [
                 'ingredient' => $ingredient,
                 'qty' => $qty,
+                'total_price' => round($totalPrice, 2),
                 'expiry' => $lotExpiry,
                 'lot_no' => $cleanLot !== '' ? $cleanLot : 'MASUK-'.now()->format('Ymd'),
             ];
@@ -322,11 +339,13 @@ class OutletLotService
                     $entry['expiry'],
                 );
 
-                $created[] = StockMovement::create([
+                $created[] = app(InventoryLedgerService::class)->recordMovement([
                     'outlet_id' => $outlet->id,
                     'ingredient_id' => $ingredient->id,
                     'type' => 'masuk_manual',
                     'qty' => $entry['qty'],
+                    'unit_cost' => round($entry['total_price'] / $entry['qty'], 4),
+                    'total_cost' => $entry['total_price'],
                     'ref_type' => 'pos_incoming',
                     'ref_id' => $by->id,
                     'note' => $cleanNote !== '' ? $cleanNote : 'Stok masuk dari POS',
@@ -404,7 +423,7 @@ class OutletLotService
             $fresh->decrement('qty_remaining', $qty);
             $stock->decrement('current_stock', $qty);
 
-            return StockMovement::create([
+            return app(InventoryLedgerService::class)->recordMovement([
                 'outlet_id' => $fresh->outlet_id,
                 'ingredient_id' => $fresh->ingredient_id,
                 'type' => 'buang',
