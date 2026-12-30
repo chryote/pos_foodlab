@@ -292,6 +292,7 @@ class InventoryLedgerTest extends TestCase
             ->assertSee('Rp15,5')
             ->assertSee('Rp31')
             ->assertDontSee(',00')
+            ->assertSee('Pilih bahan')
             ->assertSee('RM-LEDGER-001 — Biji Kopi');
     }
 
@@ -312,7 +313,7 @@ class InventoryLedgerTest extends TestCase
         $component = Livewire::actingAs($admin)->test(BukuBesarPersediaan::class)
             ->assertSee('RM-LEDGER-001 — Biji Kopi')
             ->assertSee('RM-LEDGER-002 — Teh')
-            ->set('ingredientIds', [$tea->id]);
+            ->set('filterData.ingredientIds', [$tea->id]);
 
         $groupedEntries = $component->instance()->entriesByIngredient();
 

@@ -2,7 +2,6 @@
     @php
         $entriesByIngredient = $this->entriesByIngredient();
         $outlets = $this->outletOptions();
-        $ingredients = $this->ingredientOptions();
         $inputClass = 'fi-input block rounded-lg border-gray-300 text-sm shadow-sm dark:border-gray-600 dark:bg-gray-800';
         $quantity = fn ($value, $unit) => \App\Filament\Pages\BukuBesarPersediaan::formatQuantity($value, $unit);
         $price = fn ($value) => \App\Filament\Pages\BukuBesarPersediaan::formatPrice($value);
@@ -51,64 +50,8 @@
                 </select>
             </div>
 
-            <div
-                class="relative min-w-[260px] flex-1"
-                x-data="{ open: false, query: '', selected: @entangle('ingredientIds').live, options: @js($ingredients) }"
-                @click.outside="open = false"
-            >
-                <label class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Cari bahan / kode</label>
-                <button
-                    type="button"
-                    class="{{ $inputClass }} flex w-full max-w-sm items-center justify-between gap-3 text-left"
-                    aria-haspopup="listbox"
-                    :aria-expanded="open"
-                    @click="open = !open"
-                >
-                    <span x-text="selected.length ? `${selected.length} bahan dipilih` : 'Semua bahan'"></span>
-                    <span aria-hidden="true">v</span>
-                </button>
-                <div
-                    x-cloak
-                    x-show="open"
-                    x-transition
-                    class="absolute z-20 mt-1 w-full max-w-sm rounded-lg border border-gray-200 bg-white p-2 shadow-lg dark:border-gray-700 dark:bg-gray-900"
-                >
-                    <input
-                        type="search"
-                        x-model="query"
-                        @keydown.escape.stop="open = false"
-                        placeholder="Cari kode atau nama bahan..."
-                        class="{{ $inputClass }} w-full"
-                    />
-                    <div class="mt-2 max-h-60 overflow-y-auto" role="listbox" aria-multiselectable="true">
-                        <template x-for="[id, label] in Object.entries(options).filter(([id, label]) => label.toLowerCase().includes(query.toLowerCase()))" :key="id">
-                            <label class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800">
-                                <input
-                                    type="checkbox"
-                                    :checked="selected.map(String).includes(String(id))"
-                                    @change="selected = $event.target.checked
-                                        ? [...new Set([...selected.map(String), String(id)])]
-                                        : selected.map(String).filter(selectedId => selectedId !== String(id))"
-                                    class="rounded border-gray-300 text-primary-600 focus:ring-primary-500"
-                                />
-                                <span x-text="label"></span>
-                            </label>
-                        </template>
-                        <p
-                            x-show="Object.entries(options).filter(([id, label]) => label.toLowerCase().includes(query.toLowerCase())).length === 0"
-                            class="px-2 py-2 text-sm text-gray-500"
-                        >
-                            Bahan tidak ditemukan.
-                        </p>
-                    </div>
-                    <button
-                        type="button"
-                        class="mt-2 text-xs font-medium text-primary-600 hover:text-primary-500"
-                        @click="selected = []; query = ''"
-                    >
-                        Hapus pilihan (tampilkan semua)
-                    </button>
-                </div>
+            <div class="min-w-[260px] flex-1">
+                {{ $this->getSchema('ingredientFilterForm') }}
             </div>
 
             <button type="button" wire:click="resetFilters" class="rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800">

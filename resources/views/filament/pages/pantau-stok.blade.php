@@ -255,13 +255,12 @@
                                         </td>
                                         @if (\App\Filament\Support\AdminPusatAccess::check())
                                             <td class="py-2 text-right">
-                                                <button
-                                                    type="button"
-                                                    wire:click="openAdjust({{ $r['outlet_id'] }}, {{ $r['ingredient_id'] }})"
+                                                <a
+                                                    href="{{ \App\Filament\Pages\OutletStockAdjustment::getUrl(['outlet_id' => $r['outlet_id'], 'ingredient_id' => $r['ingredient_id'], 'mode' => 'set']) }}"
                                                     class="rounded-md border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
                                                 >
                                                     Koreksi
-                                                </button>
+                                                </a>
                                             </td>
                                         @endif
                                     </tr>

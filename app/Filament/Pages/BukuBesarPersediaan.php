@@ -8,7 +8,9 @@ use App\Models\Outlet;
 use App\Services\Stk\InventoryLedgerService;
 use BackedEnum;
 use Carbon\Carbon;
+use Filament\Forms\Components\Select;
 use Filament\Pages\Page;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Collection;
 
@@ -30,8 +32,8 @@ class BukuBesarPersediaan extends Page
 
     public string|int|null $outletId = '';
 
-    /** @var array<int, int|string> */
-    public array $ingredientIds = [];
+    /** @var array{ingredientIds?: array<int, int|string>} */
+    public array $filterData = [];
 
     public string $sortDirection = 'desc';
 
@@ -44,6 +46,7 @@ class BukuBesarPersediaan extends Page
         $this->from = now()->startOfMonth()->toDateString();
         $this->to = now()->toDateString();
         $this->outletId = $this->firstOutletId() ?? '';
+        $this->filterData = ['ingredientIds' => []];
     }
 
     public static function canAccess(): bool
@@ -74,6 +77,23 @@ class BukuBesarPersediaan extends Page
             ->all();
     }
 
+    public function ingredientFilterForm(Schema $schema): Schema
+    {
+        return $schema
+            ->components([
+                Select::make('ingredientIds')
+                    ->label('Cari bahan / kode')
+                    ->options(fn (): array => $this->ingredientOptions())
+                    ->multiple()
+                    ->searchable()
+                    ->preload()
+                    ->native(false)
+                    ->placeholder('Pilih bahan')
+                    ->live(),
+            ])
+            ->statePath('filterData');
+    }
+
     /** @return Collection<int, Collection<int, array<string, mixed>>> */
     public function entriesByIngredient(): Collection
     {
@@ -81,7 +101,7 @@ class BukuBesarPersediaan extends Page
 
         return app(InventoryLedgerService::class)->rows([
             'outlet_id' => filled($this->outletId) ? (int) $this->outletId : null,
-            'ingredient_ids' => collect($this->ingredientIds)
+            'ingredient_ids' => collect($this->filterData['ingredientIds'] ?? [])
                 ->filter(fn ($ingredientId): bool => is_numeric($ingredientId) && (int) $ingredientId > 0)
                 ->map(fn ($ingredientId): int => (int) $ingredientId)
                 ->unique()
@@ -96,7 +116,7 @@ class BukuBesarPersediaan extends Page
     public function resetFilters(): void
     {
         $this->outletId = $this->firstOutletId() ?? '';
-        $this->ingredientIds = [];
+        $this->filterData = ['ingredientIds' => []];
         $this->sortDirection = 'desc';
         $this->from = now()->startOfMonth()->toDateString();
         $this->to = now()->toDateString();
