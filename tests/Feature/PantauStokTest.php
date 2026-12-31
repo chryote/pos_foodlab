@@ -8,6 +8,8 @@ use App\Filament\Pages\StockAlertSettings;
 use App\Models\ClosingStock;
 use App\Models\ClosingStockItem;
 use App\Models\Company;
+use App\Models\DeliveryInvoice;
+use App\Models\DeliveryInvoiceItem;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Order;
@@ -313,6 +315,180 @@ class PantauStokTest extends TestCase
             ->assertDontSee('INVKOREKSI01');
     }
 
+    public function test_invoice_outlet_lists_posted_invoices_and_scopes_correction_to_invoice_items(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $invoiceTime = now()->startOfDay()->setTime(13, 34);
+        $milk = Ingredient::create([
+            'code' => 'RM-DAI-INV', 'name' => 'Susu Invoice', 'category' => 'Bahan baku',
+            'unit' => 'ml', 'cost_per_unit' => 100, 'is_active' => true,
+        ]);
+        $cup = Ingredient::create([
+            'code' => 'PK-CUP-INV', 'name' => 'Cup di invoice lain', 'category' => 'Kemasan',
+            'unit' => 'unit', 'cost_per_unit' => 50, 'is_active' => true,
+        ]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'current_stock' => 80]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $cup->id, 'current_stock' => 12]);
+        StockThreshold::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'min_qty' => 20, 'par_qty' => 100]);
+
+        $postedInvoice = DeliveryInvoice::create([
+            'outlet_id' => $this->outletA->id,
+            'invoice_no' => 'SJ-POSTED-001',
+            'tanggal' => today(),
+            'status' => 'disetujui',
+            'stock_posted_at' => $invoiceTime,
+        ]);
+        DeliveryInvoiceItem::create([
+            'delivery_invoice_id' => $postedInvoice->id,
+            'ingredient_id' => $milk->id,
+            'qty_kirim' => 100,
+            'qty_real' => 100,
+            'qty_posted' => 100,
+            'unit_price' => 25,
+        ]);
+        $pendingInvoice = DeliveryInvoice::create([
+            'outlet_id' => $this->outletA->id,
+            'invoice_no' => 'SJ-PENDING-001',
+            'tanggal' => today(),
+            'status' => 'menunggu_approval',
+        ]);
+        DeliveryInvoiceItem::create([
+            'delivery_invoice_id' => $pendingInvoice->id,
+            'ingredient_id' => $cup->id,
+            'qty_kirim' => 10,
+            'qty_real' => 10,
+        ]);
+        $unpostedInvoice = DeliveryInvoice::create([
+            'outlet_id' => $this->outletA->id,
+            'invoice_no' => 'SJ-UNPOSTED-001',
+            'tanggal' => today(),
+            'status' => 'disetujui',
+        ]);
+        DeliveryInvoiceItem::create([
+            'delivery_invoice_id' => $unpostedInvoice->id,
+            'ingredient_id' => $cup->id,
+            'qty_kirim' => 10,
+            'qty_real' => 10,
+        ]);
+        StockMovement::create([
+            'outlet_id' => $this->outletA->id,
+            'ingredient_id' => $cup->id,
+            'type' => 'masuk_manual',
+            'qty' => 12,
+            'unit_cost' => 50,
+            'total_cost' => 600,
+            'ref_type' => 'admin_adjustment',
+            'ref_id' => $admin->id,
+            'invoice_code' => 'INV00001',
+            'created_at' => $invoiceTime,
+        ]);
+        IngredientStock::create(['outlet_id' => $this->outletB->id, 'ingredient_id' => $cup->id, 'current_stock' => 6]);
+        StockMovement::create([
+            'outlet_id' => $this->outletB->id,
+            'ingredient_id' => $cup->id,
+            'type' => 'masuk_manual',
+            'qty' => 6,
+            'ref_type' => 'admin_adjustment',
+            'ref_id' => $admin->id,
+            'invoice_code' => 'INV-BETA-002',
+            'created_at' => $invoiceTime->copy()->subMinute(),
+        ]);
+
+        $this->actingAs($admin);
+
+        $invoiceTab = Livewire::test(PantauStok::class)
+            ->assertSet('invoiceOutletId', (string) $this->outletA->id)
+            ->set('tab', 'invoice_outlet')
+            ->assertSee('Invoice Outlet')
+            ->assertSee('Invoice SJ-POSTED-001')
+            ->assertSee('Invoice INV00001')
+            ->assertSee('13:34')
+            ->assertSee('Susu Invoice')
+            ->assertSee('Cup di invoice lain')
+            ->assertSee('100 ml')
+            ->assertSee('Rp25')
+            ->assertSee('Rp2.500')
+            ->assertSee('12 unit')
+            ->assertSee('Rp600')
+            ->assertDontSee('80 ml')
+            ->assertDontSee('SJ-PENDING-001')
+            ->assertDontSee('SJ-UNPOSTED-001')
+            ->assertSeeHtml('href="'.e(OutletStockAdjustment::getUrl([
+                'outlet_id' => $this->outletA->id,
+                'mode' => 'set',
+                'reason' => 'stock_opname',
+                'invoice_id' => $postedInvoice->id,
+            ])).'"');
+        $invoiceTab->assertSee('Outlet Beta')
+            ->set('invoiceOutletId', (string) $this->outletB->id)
+            ->assertSee('Invoice INV-BETA-002')
+            ->assertSee('13:33')
+            ->assertDontSee('Invoice INV00001');
+        $this->get(OutletStockAdjustment::getUrl(['invoice_id' => $pendingInvoice->id]))
+            ->assertNotFound();
+
+        $correction = Livewire::withQueryParams([
+            'outlet_id' => $this->outletA->id,
+            'mode' => 'set',
+            'reason' => 'stock_opname',
+            'invoice_id' => $postedInvoice->id,
+        ])->test(OutletStockAdjustment::class)
+            ->assertSet('stockFormData.mode', 'set')
+            ->assertSet('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->assertSee('Susu Invoice')
+            ->assertDontSee('Cup di invoice lain')
+            ->assertDontSee('Tambah bahan / item');
+
+        $correction
+            ->set("rows.{$cup->id}", [
+                'ingredient_id' => $cup->id,
+                'name' => 'Cup di invoice lain',
+                'code' => 'PK-CUP-INV',
+                'category' => 'Kemasan',
+                'unit' => 'unit',
+                'track_expiry' => false,
+                'current_stock' => 12,
+                'qty' => '1',
+                'min_qty' => '0',
+                'par_qty' => '1',
+                'unit_price' => '50',
+                'lot_no' => '',
+                'expiry_date' => '',
+            ])
+            ->call('save')
+            ->assertHasErrors(["rows.{$cup->id}.ingredient_id"]);
+
+        $manualInvoiceCorrection = Livewire::withQueryParams([
+            'outlet_id' => $this->outletA->id,
+            'mode' => 'set',
+            'reason' => 'stock_opname',
+            'invoice_code' => 'INV00001',
+        ])->test(OutletStockAdjustment::class)
+            ->assertSet('stockFormData.mode', 'set')
+            ->assertSee('Cup di invoice lain')
+            ->assertDontSee('Susu Invoice')
+            ->assertDontSee('Tambah bahan / item');
+
+        $manualInvoiceCorrection
+            ->set("rows.{$milk->id}", [
+                'ingredient_id' => $milk->id,
+                'name' => 'Susu Invoice',
+                'code' => 'RM-DAI-INV',
+                'category' => 'Bahan baku',
+                'unit' => 'ml',
+                'track_expiry' => false,
+                'current_stock' => 80,
+                'qty' => '1',
+                'min_qty' => '0',
+                'par_qty' => '1',
+                'unit_price' => '100',
+                'lot_no' => '',
+                'expiry_date' => '',
+            ])
+            ->call('save')
+            ->assertHasErrors(["rows.{$milk->id}.ingredient_id"]);
+    }
+
     public function test_stock_thresholds_can_be_updated_without_changing_quantity_and_require_max_above_min(): void
     {
         $admin = $this->user('admin_pusat', $this->holding);
@@ -322,18 +498,20 @@ class PantauStokTest extends TestCase
         ]);
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'current_stock' => 80]);
         StockThreshold::create([
-            'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'min_qty' => 10, 'par_qty' => 100,
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'min_qty' => 10.25, 'par_qty' => 100,
         ]);
 
         $this->actingAs($admin);
 
         $defaults = Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id);
-        $this->assertSame(10.0, (float) $defaults->get("rows.{$ingredient->id}.min_qty"));
+        $this->assertSame(10.25, (float) $defaults->get("rows.{$ingredient->id}.min_qty"));
         $this->assertSame(100.0, (float) $defaults->get("rows.{$ingredient->id}.par_qty"));
+        $this->assertSame('10.25', $defaults->get("rows.{$ingredient->id}.min_qty"));
+        $this->assertSame('100', $defaults->get("rows.{$ingredient->id}.par_qty"));
         $defaults->set('stockFormData.mode', 'add')
             ->set('stockFormData.mode', 'set');
-        $this->assertSame(10.0, (float) $defaults->get("rows.{$ingredient->id}.min_qty"));
+        $this->assertSame(10.25, (float) $defaults->get("rows.{$ingredient->id}.min_qty"));
         $this->assertSame(100.0, (float) $defaults->get("rows.{$ingredient->id}.par_qty"));
 
         Livewire::test(OutletStockAdjustment::class)

@@ -33,6 +33,7 @@
         ];
         $tabs = [
             'stok_outlet' => 'Stok Outlet',
+            'invoice_outlet' => 'Invoice Outlet',
             'mutasi' => 'Mutasi Stok Outlet',
             'closing' => 'Plus Minus Stok',
         ];
@@ -79,7 +80,7 @@
 
         {{-- Filter Kontekstual --}}
         <div class="flex flex-wrap items-end gap-3">
-            @if ($tab !== 'stok_outlet')
+            @if (! in_array($tab, ['stok_outlet', 'invoice_outlet'], true))
                 <div wire:key="filter-outlet">
                     <label for="filter-outlet" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Outlet</label>
                     <x-filament::input.select id="filter-outlet" wire:model.live="outletId">
@@ -91,7 +92,7 @@
                 </div>
             @endif
 
-            @if ($tab === 'stok_outlet')
+            @if (in_array($tab, ['stok_outlet', 'invoice_outlet'], true))
                 <div wire:key="filter-cat">
                     <label for="filter-cat" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Kategori</label>
                     <x-filament::input.select id="filter-cat" wire:model.live="category">
@@ -102,16 +103,18 @@
                     </x-filament::input.select>
                 </div>
 
-                <div wire:key="filter-status">
-                    <label for="filter-status" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Status</label>
-                    <x-filament::input.select id="filter-status" wire:model.live="status">
-                        <option value="semua">Semua status</option>
-                        <option value="bermasalah">Habis &amp; menipis</option>
-                        <option value="habis">Habis / kosong</option>
-                        <option value="menipis">Menipis (&lt; min)</option>
-                        <option value="aman">Aman</option>
-                    </x-filament::input.select>
-                </div>
+                @if ($tab === 'stok_outlet')
+                    <div wire:key="filter-status">
+                        <label for="filter-status" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Status</label>
+                        <x-filament::input.select id="filter-status" wire:model.live="status">
+                            <option value="semua">Semua status</option>
+                            <option value="bermasalah">Habis &amp; menipis</option>
+                            <option value="habis">Habis / kosong</option>
+                            <option value="menipis">Menipis (&lt; min)</option>
+                            <option value="aman">Aman</option>
+                        </x-filament::input.select>
+                    </div>
+                @endif
             @endif
 
             @if ($tab === 'mutasi')
@@ -162,7 +165,7 @@
             </x-filament::button>
         </div>
 
-        {{-- TAB 1: STOK OUTLET --}}
+        {{-- TAB STOK OUTLET --}}
         @if ($tab === 'stok_outlet')
             @php $rows = $this->getOutletStocksPaginated(); @endphp
             <x-filament::tabs label="Pilih outlet">
@@ -325,7 +328,88 @@
             </x-filament::modal>
 
 
-        {{-- TAB 2: MUTASI STOK OUTLET --}}
+        {{-- TAB INVOICE OUTLET --}}
+        @elseif ($tab === 'invoice_outlet')
+            @php $invoiceSections = $this->getInvoiceOutletSections(); @endphp
+            <x-filament::tabs label="Pilih outlet untuk invoice">
+                @foreach ($outlets as $id => $name)
+                    <x-filament::tabs.item
+                        :active="(string) $invoiceOutletId === (string) $id"
+                        wire:key="invoice-outlet-tab-{{ $id }}"
+                        wire:click="$set('invoiceOutletId', '{{ $id }}')"
+                    >
+                        {{ $name }}
+                    </x-filament::tabs.item>
+                @endforeach
+            </x-filament::tabs>
+
+            @if ($invoiceSections->isEmpty())
+                <x-filament::section wire:key="tab-panel-invoice-outlet-empty">
+                    <p class="text-sm text-gray-500 dark:text-gray-400">Belum ada invoice dengan stok masuk untuk outlet ini.</p>
+                </x-filament::section>
+            @else
+                <div class="flex flex-col gap-4">
+                    @foreach ($invoiceSections as $section)
+                        @php
+                            $invoiceRows = $section['rows'];
+                        @endphp
+                        <x-filament::section wire:key="invoice-outlet-{{ $section['key'] }}">
+                            <x-slot name="heading">Invoice {{ $section['invoice_no'] }}</x-slot>
+                            <x-slot name="description">
+                                {{ $outlets[$section['outlet_id']] ?? 'Outlet' }} · {{ $section['date']?->translatedFormat('d M Y H:i') }} · {{ $invoiceRows->count() }} item
+                            </x-slot>
+
+                            @if (\App\Filament\Support\AdminPusatAccess::check())
+                                <div class="mb-4 flex justify-end">
+                                    <x-filament::button
+                                        tag="a"
+                                        color="warning"
+                                        outlined
+                                        :href="\App\Filament\Pages\OutletStockAdjustment::getUrl(array_filter(['outlet_id' => $section['outlet_id'], 'mode' => 'set', 'reason' => 'stock_opname', 'invoice_id' => $section['invoice_id'], 'invoice_code' => $section['invoice_code']]))"
+                                    >
+                                        Koreksi
+                                    </x-filament::button>
+                                </div>
+                            @endif
+
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-sm">
+                                    <thead class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                                        <tr>
+                                            <th class="py-2 pr-4 font-medium">Bahan</th>
+                                            <th class="py-2 pr-4 font-medium">Kode</th>
+                                            <th class="py-2 pr-4 font-medium">Kategori</th>
+                                            <th class="py-2 pr-4 text-right font-medium">Jumlah Invoice</th>
+                                            <th class="py-2 pr-4 text-right font-medium">Min</th>
+                                            <th class="py-2 pr-4 text-right font-medium">Max</th>
+                                            <th class="py-2 pr-4 text-right font-medium">Harga per Unit</th>
+                                            <th class="py-2 text-right font-medium">Harga Total</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                                        @foreach ($invoiceRows as $r)
+                                            <tr wire:key="invoice-outlet-row-{{ $section['key'] }}-{{ $r['ingredient_id'] }}">
+                                                <td class="py-2 pr-4 font-medium text-gray-950 dark:text-white">{{ $r['name'] }}</td>
+                                                <td class="py-2 pr-4 font-mono text-xs text-gray-600 dark:text-gray-300">{{ $r['code'] }}</td>
+                                                <td class="py-2 pr-4 text-gray-600 dark:text-gray-300">{{ $r['category'] }}</td>
+                                                <td class="py-2 pr-4 text-right font-semibold text-gray-950 dark:text-white">
+                                                    {{ $fmt($r['qty']) }} {{ $r['unit'] }}
+                                                </td>
+                                                <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['min_qty'] === null ? '—' : $fmt($r['min_qty']).' '.$r['unit'] }}</td>
+                                                <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['par_qty'] === null ? '—' : $fmt($r['par_qty']).' '.$r['unit'] }}</td>
+                                                <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['unit_price'] === null ? '—' : $idr($r['unit_price']) }}</td>
+                                                <td class="py-2 text-right font-semibold text-gray-950 dark:text-white">{{ $r['total_price'] === null ? '—' : $idr($r['total_price']) }}</td>
+                                            </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        </x-filament::section>
+                    @endforeach
+                </div>
+            @endif
+
+        {{-- TAB MUTASI STOK OUTLET --}}
         @elseif ($tab === 'mutasi')
             @php $moves = $this->getOutletMovementsPaginated(); @endphp
             <x-filament::section wire:key="tab-panel-mutasi">

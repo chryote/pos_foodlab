@@ -20,10 +20,18 @@
         </x-filament::section>
 
         @if ($stockFormData['outlet_id'] !== '')
-            <x-filament::section>
-                <x-slot name="heading">Tambah bahan / item</x-slot>
-                {{ $this->getSchema('ingredientPickerForm') }}
-            </x-filament::section>
+            @if ($this->isInvoiceScoped())
+                <x-filament::section>
+                    <p class="text-sm text-gray-600 dark:text-gray-300">
+                        Koreksi ini dibatasi pada bahan yang tercantum di invoice penerimaan.
+                    </p>
+                </x-filament::section>
+            @else
+                <x-filament::section>
+                    <x-slot name="heading">Tambah bahan / item</x-slot>
+                    {{ $this->getSchema('ingredientPickerForm') }}
+                </x-filament::section>
+            @endif
 
             <x-filament::section>
                 <x-slot name="heading">Rincian stok</x-slot>
@@ -130,14 +138,16 @@
                                             {{ \App\Filament\Pages\PantauStok::formatIdr($quantity * $unitPrice) }}
                                         </td>
                                         <td class="whitespace-nowrap py-3 text-right">
-                                            <x-filament::button
-                                                size="xs"
-                                                color="gray"
-                                                outlined
-                                                wire:click="removeIngredient({{ $ingredientId }})"
-                                            >
-                                                Hapus
-                                            </x-filament::button>
+                                            @if (! $this->isInvoiceScoped())
+                                                <x-filament::button
+                                                    size="xs"
+                                                    color="gray"
+                                                    outlined
+                                                    wire:click="removeIngredient({{ $ingredientId }})"
+                                                >
+                                                    Hapus
+                                                </x-filament::button>
+                                            @endif
                                         </td>
                                     </tr>
                                 @endforeach
