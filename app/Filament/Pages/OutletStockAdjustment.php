@@ -242,11 +242,20 @@ class OutletStockAdjustment extends Page
             return collect();
         }
 
+        $outlet = Outlet::query()
+            ->where('is_active', true)
+            ->find((int) $this->stockFormData['outlet_id']);
+
+        if (! $outlet) {
+            return collect();
+        }
+
         $selectedIds = array_map('intval', array_keys($this->rows));
         $search = trim((string) $search);
 
         return Ingredient::query()
             ->where('is_active', true)
+            ->where('brand_id', $outlet->brand_id)
             ->when($selectedIds !== [], fn (Builder $query) => $query->whereNotIn('id', $selectedIds))
             ->when($search !== '', fn (Builder $query) => $query->where(function (Builder $query) use ($search): void {
                 $query->where('name', 'like', "%{$search}%")
@@ -394,7 +403,11 @@ class OutletStockAdjustment extends Page
     {
         abort_if($this->isInvoiceScoped(), 422, 'Item pada koreksi invoice tidak dapat diubah.');
 
-        if (blank($this->stockFormData['outlet_id']) || ! Outlet::query()->where('is_active', true)->whereKey($this->stockFormData['outlet_id'])->exists()) {
+        $outlet = Outlet::query()
+            ->where('is_active', true)
+            ->find((int) $this->stockFormData['outlet_id']);
+
+        if (! $outlet) {
             $this->addError('stockFormData.outlet_id', 'Pilih outlet aktif terlebih dahulu.');
 
             return;
@@ -402,10 +415,11 @@ class OutletStockAdjustment extends Page
 
         $ingredient = Ingredient::query()
             ->where('is_active', true)
+            ->where('brand_id', $outlet->brand_id)
             ->find($ingredientId);
 
         if (! $ingredient) {
-            $this->addError('ingredientPickerData.ingredient_id', 'Bahan/item tidak aktif atau tidak ditemukan.');
+            $this->addError('ingredientPickerData.ingredient_id', 'Bahan/item tidak aktif, tidak ditemukan, atau bukan milik brand outlet.');
 
             return;
         }

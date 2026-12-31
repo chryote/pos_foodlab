@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Pages\OutletStockAdjustment;
 use App\Filament\Pages\PantauStok;
 use App\Filament\Pages\StockAlertSettings;
+use App\Models\Brand;
 use App\Models\ClosingStock;
 use App\Models\ClosingStockItem;
 use App\Models\Company;
@@ -830,6 +831,63 @@ class PantauStokTest extends TestCase
             ->assertDontSee('Harga per unit Susu UHT Aktif');
         $component->assertSeeHtml('id="stock-qty-'.$newItem->id.'"')
             ->assertSeeHtml('fi-input-wrp-suffix fi-input-wrp-suffix-has-label');
+    }
+
+    public function test_adjustment_ingredient_picker_only_returns_active_ingredients_for_outlet_brand(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $outletBrand = Brand::create(['name' => 'Brand Outlet', 'is_active' => true]);
+        $otherBrand = Brand::create(['name' => 'Brand Lain', 'is_active' => true]);
+        $this->outletA->update(['brand_id' => $outletBrand->id]);
+
+        $ownedIngredient = Ingredient::create([
+            'brand_id' => $outletBrand->id,
+            'code' => 'OWN-001',
+            'name' => 'Bahan Brand Outlet',
+            'category' => 'Bahan baku',
+            'unit' => 'unit',
+            'cost_per_unit' => 100,
+            'is_active' => true,
+        ]);
+        $otherBrandIngredient = Ingredient::create([
+            'brand_id' => $otherBrand->id,
+            'code' => 'OTHER-001',
+            'name' => 'Bahan Brand Lain',
+            'category' => 'Bahan baku',
+            'unit' => 'unit',
+            'cost_per_unit' => 100,
+            'is_active' => true,
+        ]);
+        Ingredient::create([
+            'code' => 'INACTIVE-001',
+            'name' => 'Bahan Nonaktif',
+            'category' => 'Bahan baku',
+            'unit' => 'unit',
+            'cost_per_unit' => 100,
+            'is_active' => false,
+        ]);
+
+        $this->actingAs($admin);
+
+        $component = Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id);
+
+        $this->assertSame(
+            [$ownedIngredient->id],
+            $component->instance()->availableIngredients()->modelKeys(),
+        );
+        $this->assertSame(
+            [$ownedIngredient->id => 'OWN-001 — Bahan Brand Outlet (unit)'],
+            $component->instance()->availableIngredientOptions(),
+        );
+        $this->assertSame(
+            [],
+            $component->instance()->availableIngredients('OTHER-001')->modelKeys(),
+        );
+
+        $component
+            ->call('addIngredient', $otherBrandIngredient->id)
+            ->assertHasErrors(['ingredientPickerData.ingredient_id']);
     }
 
     public function test_admin_stock_quantity_accepts_integers_and_rejects_decimals_in_both_modes(): void
