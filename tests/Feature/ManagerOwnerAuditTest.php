@@ -65,17 +65,17 @@ class ManagerOwnerAuditTest extends TestCase
 
     public function test_attention_and_finance_widgets_are_for_manager_and_owner_only(): void
     {
-        foreach ([$this->manager, $this->owner] as $u) {
-            $this->actingAs($u);
-            $this->assertTrue(ManagementAttentionWidget::canView(), $u->username);
-            $this->assertTrue(FinanceSnapshotWidget::canView(), $u->username);
-            $this->assertFalse(AdminWorkListWidget::canView(), $u->username);
-        }
+        $this->actingAs($this->owner);
+        $this->assertTrue(ManagementAttentionWidget::canView(), $this->owner->username);
+        $this->assertTrue(FinanceSnapshotWidget::canView(), $this->owner->username);
+        $this->assertFalse(AdminWorkListWidget::canView(), $this->owner->username);
 
-        $this->actingAs($this->admin);
-        $this->assertFalse(ManagementAttentionWidget::canView());
-        $this->assertFalse(FinanceSnapshotWidget::canView());
-        $this->assertTrue(AdminWorkListWidget::canView());
+        foreach ([$this->admin, $this->manager] as $u) {
+            $this->actingAs($u);
+            $this->assertFalse(ManagementAttentionWidget::canView(), $u->username);
+            $this->assertFalse(FinanceSnapshotWidget::canView(), $u->username);
+            $this->assertTrue(AdminWorkListWidget::canView(), $u->username);
+        }
 
         $spv = $this->user('spv', 'spv_produksi', $this->penjualan);
         $this->actingAs($spv);
@@ -90,7 +90,7 @@ class ManagerOwnerAuditTest extends TestCase
         PayrollPeriod::create(['company_id' => $this->penjualan->id, 'period_month' => now()->subMonths(2)->startOfMonth()->toDateString(), 'status' => 'draft']);
         PayrollPeriod::create(['company_id' => $this->holding->id, 'period_month' => now()->subMonth()->startOfMonth()->toDateString(), 'status' => 'final']);
 
-        $this->actingAs($this->manager);
+        $this->actingAs($this->owner);
         $items = Livewire::test(ManagementAttentionWidget::class)->instance()->getItems();
         $byLabel = $items->keyBy('label');
 
@@ -121,7 +121,7 @@ class ManagerOwnerAuditTest extends TestCase
         $spv = $this->user('spv', 'spv_regional', $this->penjualan);
         CashHandover::create(['outlet_id' => $this->outlet->id, 'spv_id' => $spv->id, 'total_kas_fisik' => 750000, 'status' => 'disetor', 'taken_at' => now(), 'deposited_at' => now()]);
         CashHandover::create(['outlet_id' => $this->outlet->id, 'spv_id' => $spv->id, 'total_kas_fisik' => 1000000, 'received_amount' => 950000, 'status' => 'lunas', 'taken_at' => now(), 'deposited_at' => now(), 'confirmed_at' => now(), 'confirmed_by' => $this->admin->id]);
-        $this->actingAs($this->manager);
+        $this->actingAs($this->owner);
 
         $s = Livewire::test(FinanceSnapshotWidget::class)->instance()->getSnapshot();
         $report = app(KeuReportService::class)->buildConsolidated(now()->format('Y-m'));
@@ -137,11 +137,14 @@ class ManagerOwnerAuditTest extends TestCase
 
     public function test_quick_actions_for_manager_and_owner_link_to_read_only_pages(): void
     {
-        foreach ([$this->manager, $this->owner] as $u) {
-            $this->actingAs($u);
-            $labels = collect(Livewire::test(QuickActionsWidget::class)->instance()->getActions())->pluck('label')->all();
-            $this->assertSame(['Laporan Keuangan', 'Ringkasan Rantai Pasok', 'Laporan Region'], $labels, $u->username);
-        }
+        $this->actingAs($this->owner);
+        $ownerLabels = collect(Livewire::test(QuickActionsWidget::class)->instance()->getActions())->pluck('label')->all();
+        $this->assertSame(['Laporan Keuangan', 'Ringkasan Rantai Pasok', 'Laporan Region'], $ownerLabels);
+
+        $this->actingAs($this->manager);
+        $managerLabels = collect(Livewire::test(QuickActionsWidget::class)->instance()->getActions())->pluck('label')->all();
+        $this->assertContains('Persetujuan Koreksi Stok', $managerLabels);
+        $this->assertContains('Akun Pengguna', $managerLabels);
     }
 
     public function test_financial_report_shows_previous_month_comparison(): void
@@ -156,23 +159,28 @@ class ManagerOwnerAuditTest extends TestCase
 
         $component->assertSee('Total Pendapatan')->assertSee('bulan lalu (penuh)');   // bulan berjalan: tampilkan angka bulan lalu, bukan persen
 
-        $component->set('periodMonth', now()->subMonth()->format('Y-m'))->assertSee('bulan lalu: Rp0')->assertDontSee('bulan lalu (penuh)');
+        $component->set('periodMonth', now()->subMonthNoOverflow()->format('Y-m'))->assertSee('bulan lalu: Rp0')->assertDontSee('bulan lalu (penuh)');
     }
 
     public function test_manager_and_owner_cannot_use_action_resources_and_the_panduan_covers_current_reports(): void
     {
-        foreach ([$this->manager, $this->owner] as $u) {
-            $this->actingAs($u);
-            foreach (['\App\Filament\Resources\Users\UserResource', '\App\Filament\Resources\CashHandovers\CashHandoverResource', '\App\Filament\Resources\PayrollPeriods\PayrollPeriodResource', '\App\Filament\Resources\Employees\EmployeeResource', '\App\Filament\Resources\Ingredients\IngredientResource', '\App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource', '\App\Filament\Resources\PurchaseOrders\PurchaseOrderResource', '\App\Filament\Resources\ReturnRequests\ReturnRequestResource', '\App\Filament\Resources\Shipments\ShipmentResource', '\App\Filament\Resources\PackingOrders\PackingOrderResource', '\App\Filament\Resources\ProductionBatches\ProductionBatchResource', '\App\Filament\Resources\WarehouseStocks\WarehouseStockResource'] as $resource) {
-                $this->assertFalse($resource::canViewAny(), $u->username.' '.$resource);
-            }
+        $this->actingAs($this->owner);
+        foreach (['\App\Filament\Resources\Users\UserResource', '\App\Filament\Resources\CashHandovers\CashHandoverResource', '\App\Filament\Resources\PayrollPeriods\PayrollPeriodResource', '\App\Filament\Resources\Employees\EmployeeResource', '\App\Filament\Resources\Ingredients\IngredientResource', '\App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource', '\App\Filament\Resources\PurchaseOrders\PurchaseOrderResource', '\App\Filament\Resources\ReturnRequests\ReturnRequestResource', '\App\Filament\Resources\Shipments\ShipmentResource', '\App\Filament\Resources\PackingOrders\PackingOrderResource', '\App\Filament\Resources\ProductionBatches\ProductionBatchResource', '\App\Filament\Resources\WarehouseStocks\WarehouseStockResource'] as $resource) {
+            $this->assertFalse($resource::canViewAny(), $this->owner->username.' '.$resource);
         }
 
-        foreach (['manajer_holding', 'owner'] as $role) {
+        $this->actingAs($this->manager);
+        foreach (['\App\Filament\Resources\Users\UserResource', '\App\Filament\Resources\CashHandovers\CashHandoverResource', '\App\Filament\Resources\Employees\EmployeeResource', '\App\Filament\Resources\Ingredients\IngredientResource', '\App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource', '\App\Filament\Resources\PurchaseOrders\PurchaseOrderResource', '\App\Filament\Resources\ReturnRequests\ReturnRequestResource', '\App\Filament\Resources\StockCorrectionRequests\StockCorrectionRequestResource'] as $resource) {
+            $this->assertTrue($resource::canViewAny(), $this->manager->username.' '.$resource);
+        }
+
+        foreach (['owner'] as $role) {
             $text = implode(' ', config("panduan.peran.$role.langkah"));
             foreach (['Perlu perhatian', 'Laporan Keuangan', 'Laporan Packing', 'Laporan Region', 'Masukan Pengguna'] as $needle) {
                 $this->assertStringContainsString($needle, $text, "$role: $needle");
             }
         }
+        $holdingText = implode(' ', config('panduan.peran.manajer_holding.langkah'));
+        $this->assertStringContainsString('Persetujuan Koreksi Stok', $holdingText);
     }
 }

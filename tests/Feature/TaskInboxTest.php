@@ -116,7 +116,7 @@ class TaskInboxTest extends TestCase
         // Selisih kas besar (≥ batas konfigurasi) dalam 7 hari terakhir.
         DB::table('shifts')->insert(['outlet_id' => $outlet->id, 'kasir_id' => $kasir->id, 'modal_awal' => 1, 'opened_at' => now()->subDay(), 'closed_at' => now()->subHours(5), 'kas_fisik' => 1, 'selisih' => -75000, 'status' => 'ditutup', 'created_at' => now(), 'updated_at' => now()]);
 
-        foreach (['manajer_holding', 'owner'] as $role) {
+        foreach (['owner'] as $role) {
             $r = app(TaskInboxService::class)->forUser($this->user($role));
 
             $this->assertSame([], $r['tasks'], $role);

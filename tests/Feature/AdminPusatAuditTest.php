@@ -221,6 +221,10 @@ class AdminPusatAuditTest extends TestCase
         $this->assertTrue($items->first()['overdue'], 'yang lewat batas ada di atas');
 
         $this->actingAs($this->manager);
+        $this->assertTrue(AdminWorkListWidget::canView());
+
+        $owner = $this->user('owner_dash', 'owner');
+        $this->actingAs($owner);
         $this->assertFalse(AdminWorkListWidget::canView());
     }
 

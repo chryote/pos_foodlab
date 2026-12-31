@@ -87,7 +87,7 @@ class ReturnRequestResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return CompanyRoleAccess::check(['spv_produksi', 'spv_pengiriman', 'admin_pusat']);
+        return CompanyRoleAccess::check(['spv_produksi', 'spv_pengiriman', 'admin_pusat', 'manajer_holding']);
     }
 
     /** Jumlah retur yang menunggu tindakan peran ini. */
@@ -108,7 +108,7 @@ class ReturnRequestResource extends Resource
     {
         $query = parent::getEloquentQuery();
 
-        if (CompanyRoleAccess::check(['admin_pusat'])) {
+        if (CompanyRoleAccess::check(['admin_pusat', 'manajer_holding'])) {
             return $query;
         }
 

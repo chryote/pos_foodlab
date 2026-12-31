@@ -27,6 +27,7 @@ class OutletsTable
             ->defaultSort('name')
             ->columns([
                 TextColumn::make('name')->label('Nama Outlet')->searchable()->sortable(),
+                TextColumn::make('brand.name')->label('Brand')->badge()->color('info')->placeholder('—')->sortable(),
                 TextColumn::make('company.name')->label('Perusahaan')->sortable(),
                 TextColumn::make('address')->label('Alamat')->placeholder('—')->wrap()->searchable(),
                 TextColumn::make('modal_awal')
@@ -69,6 +70,9 @@ class OutletsTable
                 SelectFilter::make('company_id')
                     ->label('Perusahaan')
                     ->relationship('company', 'name'),
+                SelectFilter::make('brand_id')
+                    ->label('Brand')
+                    ->relationship('brand', 'name'),
                 TernaryFilter::make('is_active')
                     ->label('Status')
                     ->trueLabel('Aktif')

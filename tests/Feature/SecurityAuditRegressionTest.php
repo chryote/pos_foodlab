@@ -261,7 +261,7 @@ class SecurityAuditRegressionTest extends TestCase
         ]);
         $milk = Ingredient::create(['code' => 'RM-SEC-001', 'name' => 'Susu Sec', 'category' => 'Bahan baku', 'unit' => 'ml', 'cost_per_unit' => 10, 'is_active' => true]);
 
-        foreach ([$this->manager, $this->owner] as $readOnlyUser) {
+        foreach ([$this->owner] as $readOnlyUser) {
             $this->actingAs($readOnlyUser);
 
             Livewire::test(ListOutlets::class)
@@ -338,6 +338,8 @@ class SecurityAuditRegressionTest extends TestCase
         Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outlet->id)
             ->call('addIngredient', $milk->id)
+            ->set("rows.{$milk->id}.min_qty", '50')
+            ->set("rows.{$milk->id}.par_qty", '500')
             ->set("rows.{$milk->id}.qty", '500')
             ->set("rows.{$milk->id}.unit_price", '20')
             ->set("rows.{$milk->id}.lot_no", 'LOT-INIT')

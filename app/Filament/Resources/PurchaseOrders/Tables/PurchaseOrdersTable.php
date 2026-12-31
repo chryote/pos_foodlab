@@ -3,7 +3,7 @@
 namespace App\Filament\Resources\PurchaseOrders\Tables;
 
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
-use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Support\AdminPusatAccess;
 use App\Filament\Support\Idr;
 use App\Models\PurchaseOrder;
 use App\Services\Dsh\TaskInboxService;
@@ -113,7 +113,7 @@ class PurchaseOrdersTable
             ->label('Setujui')
             ->icon(Heroicon::OutlinedCheckCircle)
             ->color('success')
-            ->authorize(fn (): bool => CompanyRoleAccess::check(['admin_pusat']))
+            ->authorize(fn (): bool => AdminPusatAccess::check())
             ->visible(fn ($record) => $record->status === 'menunggu_approval_spv')
             ->modalHeading(fn ($record) => 'Setujui order bahan '.$record->po_no)
             ->modalDescription('Ubah jumlah bila perlu. Bila ada jumlah yang diubah, alasan wajib diisi. Semua jumlah 0 tidak bisa disetujui — gunakan Tolak.')
@@ -162,7 +162,7 @@ class PurchaseOrdersTable
             ->label('Tolak')
             ->icon(Heroicon::OutlinedXCircle)
             ->color('danger')
-            ->authorize(fn (): bool => CompanyRoleAccess::check(['admin_pusat']))
+            ->authorize(fn (): bool => AdminPusatAccess::check())
             ->visible(fn ($record) => $record->status === 'menunggu_approval_spv')
             ->modalHeading(fn ($record) => 'Tolak order bahan '.$record->po_no)
             ->modalDescription('Alasan wajib dan tercatat. Item PO otomatis ini tidak dipesan ulang otomatis selama '.config('ordering.reject_cooldown_days').' hari.')

@@ -53,7 +53,7 @@ class ReturnRequestsTable
     public static function waitingStatuses(): array
     {
         return match (true) {
-            CompanyRoleAccess::check(['admin_pusat']) => ['diajukan'],
+            CompanyRoleAccess::check(['admin_pusat', 'manajer_holding']) => ['diajukan'],
             CompanyRoleAccess::check(['spv_pengiriman']) => ['disetujui_spv'],
             CompanyRoleAccess::check(['spv_produksi']) => ['disetujui_spv', 'diambil_pengiriman'],
             default => [],
@@ -124,7 +124,7 @@ class ReturnRequestsTable
             ])
             ->emptyStateIcon(Heroicon::OutlinedArrowUturnLeft)
             ->emptyStateHeading('Belum ada retur')
-            ->emptyStateDescription(fn () => CompanyRoleAccess::check(['admin_pusat'])
+            ->emptyStateDescription(fn () => CompanyRoleAccess::check(['admin_pusat', 'manajer_holding'])
                 ? 'Retur yang diajukan outlet akan muncul di sini.'
                 : 'Retur yang sudah disetujui Admin Pusat akan muncul di sini.')
             ->recordActions([
@@ -145,8 +145,8 @@ class ReturnRequestsTable
             ->label($label)
             ->icon($icon)
             ->color($color)
-            ->authorize(fn (): bool => CompanyRoleAccess::check(['admin_pusat']))
-            ->visible(fn ($record) => CompanyRoleAccess::check(['admin_pusat']) && $record->status === 'diajukan')
+            ->authorize(fn (): bool => CompanyRoleAccess::check(['admin_pusat', 'manajer_holding']))
+            ->visible(fn ($record) => CompanyRoleAccess::check(['admin_pusat', 'manajer_holding']) && $record->status === 'diajukan')
             ->modalHeading(fn ($record) => $label.' retur '.$record->outlet->name.'?')
             ->modalContent(fn ($record) => view('filament.returns.review', ['record' => $record]))
             ->modalDescription($method === 'approve'

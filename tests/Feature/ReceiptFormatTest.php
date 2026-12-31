@@ -95,7 +95,14 @@ class ReceiptFormatTest extends TestCase
         $this->assertTrue(ReceiptFormatResource::canEdit(new ReceiptFormat));
         $this->assertTrue(ReceiptFormatResource::canDelete(new ReceiptFormat));
 
-        foreach ([$this->manager, $this->owner] as $readOnly) {
+        $this->actingAs($this->manager);
+        $this->assertTrue(ReceiptFormatResource::shouldRegisterNavigation());
+        $this->assertTrue(ReceiptFormatResource::canViewAny());
+        $this->assertTrue(ReceiptFormatResource::canCreate());
+        $this->assertTrue(ReceiptFormatResource::canEdit(new ReceiptFormat));
+        $this->assertTrue(ReceiptFormatResource::canDelete(new ReceiptFormat));
+
+        foreach ([$this->owner] as $readOnly) {
             $this->actingAs($readOnly);
             $this->assertTrue(ReceiptFormatResource::shouldRegisterNavigation());
             $this->assertTrue(ReceiptFormatResource::canViewAny());
