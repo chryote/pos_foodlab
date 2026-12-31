@@ -107,34 +107,10 @@
                                             @error("rows.{$ingredientId}.qty") <span class="mt-1 block text-xs text-danger-600">{{ $message }}</span> @enderror
                                         </td>
                                         <td class="whitespace-nowrap py-3 pr-4 text-right">
-                                            <x-filament::input.wrapper class="ml-auto w-28">
-                                                <x-filament::input
-                                                    id="stock-min-{{ $ingredientId }}"
-                                                    type="number"
-                                                    min="0"
-                                                    step="any"
-                                                    inputmode="decimal"
-                                                    aria-label="Stok minimum {{ $row['name'] }}"
-                                                    wire:model.live.debounce.250ms="rows.{{ $ingredientId }}.min_qty"
-                                                    class="w-full text-right"
-                                                />
-                                            </x-filament::input.wrapper>
-                                            @error("rows.{$ingredientId}.min_qty") <span class="mt-1 block text-xs text-danger-600">{{ $message }}</span> @enderror
+                                            <span>{{ $row['min_qty'] === '' ? '—' : $row['min_qty'] }}</span>
                                         </td>
                                         <td class="whitespace-nowrap py-3 pr-4 text-right">
-                                            <x-filament::input.wrapper class="ml-auto w-28">
-                                                <x-filament::input
-                                                    id="stock-max-{{ $ingredientId }}"
-                                                    type="number"
-                                                    min="0"
-                                                    step="any"
-                                                    inputmode="decimal"
-                                                    aria-label="Stok maksimum {{ $row['name'] }}"
-                                                    wire:model.live.debounce.250ms="rows.{{ $ingredientId }}.par_qty"
-                                                    class="w-full text-right"
-                                                />
-                                            </x-filament::input.wrapper>
-                                            @error("rows.{$ingredientId}.par_qty") <span class="mt-1 block text-xs text-danger-600">{{ $message }}</span> @enderror
+                                            <span>{{ $row['par_qty'] === '' ? '—' : $row['par_qty'] }}</span>
                                         </td>
                                         <td class="whitespace-nowrap py-3 pr-4 text-right">
                                             <x-filament::input.wrapper prefix="Rp" class="ml-auto w-36">

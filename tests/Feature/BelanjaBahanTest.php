@@ -14,7 +14,6 @@ use App\Models\Outlet;
 use App\Models\OutletStockLot;
 use App\Models\Shift;
 use App\Models\StockMovement;
-use App\Models\StockThreshold;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use Filament\Facades\Filament;
@@ -209,8 +208,8 @@ class BelanjaBahanTest extends TestCase
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->ice->id, 'current_stock' => 0]);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'current_stock' => 300]);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->sugar->id, 'current_stock' => 5000]);
-        StockThreshold::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'min_qty' => 1000, 'par_qty' => 4000]);
-        StockThreshold::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->sugar->id, 'min_qty' => 1000, 'par_qty' => 4000]);
+        $this->milk->update(['min_stock_qty' => 1000, 'max_stock_qty' => 4000]);
+        $this->sugar->update(['min_stock_qty' => 1000, 'max_stock_qty' => 4000]);
 
         $r = $this->actingAs($this->kasir)->get('/pos/dashboard?device_token='.$this->token);
         $props = $r->viewData('page')['props'];

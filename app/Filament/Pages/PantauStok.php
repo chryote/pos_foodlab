@@ -13,7 +13,6 @@ use App\Models\Outlet;
 use App\Models\OutletRestockOrder;
 use App\Models\StockCorrectionRequest;
 use App\Models\StockMovement;
-use App\Models\StockThreshold;
 use App\Services\ActivityLogger;
 use App\Services\Dsh\ConsolidatedStockService;
 use App\Services\Stk\InventoryLedgerService;
@@ -294,28 +293,26 @@ class PantauStok extends Page
         $ingredientIds = $sections->flatMap(fn (array $section): Collection => collect($section['items'])->pluck('ingredient_id'))->unique();
         $ingredients = Ingredient::query()
             ->whereIn('id', $ingredientIds)
-            ->get(['id', 'code', 'name', 'category', 'unit'])
+            ->get(['id', 'code', 'name', 'category', 'unit', 'min_stock_qty', 'max_stock_qty'])
             ->keyBy('id');
-        $thresholds = StockThreshold::query()
-            ->where('outlet_id', $this->resolvedInvoiceOutletId())
-            ->whereIn('ingredient_id', $ingredientIds)
-            ->get()
-            ->keyBy('ingredient_id');
 
         return $sections
-            ->map(function (array $section) use ($ingredients, $thresholds): array {
+            ->map(function (array $section) use ($ingredients): array {
                 $section['rows'] = collect($section['items'])
-                    ->map(function (array $item) use ($section, $ingredients, $thresholds): ?array {
+                    ->map(function (array $item) use ($section, $ingredients): ?array {
                         $ingredient = $ingredients->get($item['ingredient_id']);
                         if (! $ingredient) {
                             return null;
                         }
 
-                        $threshold = $thresholds->get($item['ingredient_id']);
                         if (($this->category && $ingredient->category !== $this->category)
                             || ($this->search && ! str_contains(mb_strtolower($ingredient->name.' '.$ingredient->code), mb_strtolower(trim($this->search))))) {
                             return null;
                         }
+
+                        $hasStockLimits = $ingredient->min_stock_qty !== null
+                            && $ingredient->max_stock_qty !== null
+                            && (float) $ingredient->max_stock_qty > (float) $ingredient->min_stock_qty;
 
                         return [
                             ...$item,
@@ -325,8 +322,8 @@ class PantauStok extends Page
                             'code' => $ingredient->code,
                             'category' => $ingredient->category,
                             'unit' => $ingredient->unit,
-                            'min_qty' => $threshold ? (float) $threshold->min_qty : null,
-                            'par_qty' => $threshold ? (float) $threshold->par_qty : null,
+                            'min_qty' => $hasStockLimits ? (float) $ingredient->min_stock_qty : null,
+                            'par_qty' => $hasStockLimits ? (float) $ingredient->max_stock_qty : null,
                         ];
                     })
                     ->filter()

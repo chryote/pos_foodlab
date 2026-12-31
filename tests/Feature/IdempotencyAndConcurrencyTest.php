@@ -23,7 +23,6 @@ use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
 use App\Models\Shift;
 use App\Models\StockMovement;
-use App\Models\StockThreshold;
 use App\Models\User;
 use App\Models\UserOutletRole;
 use App\Models\WarehouseStock;
@@ -371,7 +370,7 @@ class IdempotencyAndConcurrencyTest extends TestCase
 
     public function test_auto_order_generator_and_scm_service_transitions_do_not_duplicate_on_repeated_runs(): void
     {
-        StockThreshold::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->ice->id, 'min_qty' => 50, 'par_qty' => 200]);
+        $this->ice->update(['min_stock_qty' => 50, 'max_stock_qty' => 200]);
 
         $auto = app(AutoOrderGenerator::class);
         $firstRun = $auto->run();

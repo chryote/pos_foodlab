@@ -65,6 +65,20 @@ class IngredientForm
                         ->helperText('Isi kemasan / konversi belum pasti.'),
                 ]),
 
+            Section::make('Batas stok outlet')
+                ->description('Batas ini berlaku sama untuk semua outlet. Kosongkan keduanya jika belum ditentukan.')
+                ->columns(2)
+                ->schema([
+                    TextInput::make('min_stock_qty')->label('Stok minimum')
+                        ->numeric()->minValue(0)->maxValue(9999999999.9999)
+                        ->rules(['nullable', 'required_with:data.max_stock_qty'])
+                        ->helperText('Jika stok outlet turun di bawah batas ini, item ditandai menipis.'),
+                    TextInput::make('max_stock_qty')->label('Stok maksimum')
+                        ->numeric()->minValue(0)->maxValue(9999999999.9999)
+                        ->rules(['nullable', 'required_with:data.min_stock_qty', 'gt:data.min_stock_qty'])
+                        ->helperText('Target pengisian ulang; harus lebih besar daripada stok minimum.'),
+                ]),
+
             Section::make('Batch & kedaluwarsa')
                 ->columns(2)
                 ->hidden()

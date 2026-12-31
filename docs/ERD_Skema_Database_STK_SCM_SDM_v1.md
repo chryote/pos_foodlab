@@ -69,19 +69,16 @@ Untuk role yang di-scope ke PT (bukan ke outlet spesifik): SPV Produksi, SPV Pac
 | ref_id | bigint | |
 | created_at | timestamp | |
 
-### 3.3 `stock_thresholds` *(batas minimum & target stok per outlet — trigger auto-order)*
+### 3.3 Batas stok outlet *(kolom global pada `ingredients`)*
 
 | Kolom | Tipe | Keterangan |
 |---|---|---|
-| id | bigint PK | |
-| outlet_id | bigint FK → outlets | |
-| ingredient_id | bigint FK → ingredients | |
-| min_qty | decimal | Kalau `ingredient_stocks.current_stock` < ini, trigger draft PO |
-| par_qty | decimal | Target level pengisian ulang — **kolom baru**, lihat aturan `qty_diminta` di bawah |
+| min_stock_qty | decimal(14,4), nullable | Batas minimum yang sama untuk item di semua outlet |
+| max_stock_qty | decimal(14,4), nullable | Target isi ulang yang sama untuk item di semua outlet; harus lebih besar dari minimum |
 
-Dicek via Laravel Task Scheduler (job berkala, bukan real-time) — bandingkan `ingredient_stocks.current_stock` per outlet terhadap `stock_thresholds.min_qty`, buat `purchase_orders` berstatus `draft` kalau belum ada PO aktif untuk kombinasi outlet+ingredient yang sama (hindari duplikat draft).
+Admin mengatur kedua nilai melalui menu Master Item. Keduanya boleh kosong saat belum dikonfigurasi, atau harus diisi bersama. Pantau Stok, koreksi stok, dashboard outlet, laporan region, dan auto-order membaca nilai global ini. Auto-order mengevaluasi tiap item yang memiliki batas valid pada semua outlet aktif; `qty_diminta = max_stock_qty - current_stock` (dibulatkan ke atas ke unit utuh) ketika stok di bawah minimum dan tidak ada PO aktif atau cooldown penolakan.
 
-**Aturan `qty_diminta` (asumsi kerja default, belum dikonfirmasi klien — direview ulang nanti):** pakai pola *par level*, bukan jumlah tetap. `qty_diminta = par_qty - current_stock` (hanya dibuat kalau hasilnya positif). Alasan pilih ini dibanding jumlah tetap per ingredient: jumlah tetap tidak realistis karena seberapa habis stok saat trigger bisa beda-beda tiap kejadian (kadang baru sedikit di bawah `min_qty`, kadang sudah jauh lebih rendah) — par level otomatis menyesuaikan sesuai kondisi aktual. `min_qty` dan `par_qty` diisi manual per ingredient per outlet oleh Pusat/Admin saat setup (tidak dihitung otomatis dari histori penjualan di MVP ini — itu penyempurnaan yang bisa menyusul di Fase 2).
+Tabel `stock_thresholds` tetap ada untuk menjaga data lama, tetapi nilainya tidak lagi menjadi sumber batas stok dan tidak disalin otomatis ke Master Item.
 
 ### 3.4 `purchase_orders` — titik serah terima ke SCM
 

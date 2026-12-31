@@ -2,10 +2,11 @@
 
 namespace App\Services\Stk;
 
+use App\Models\Ingredient;
 use App\Models\IngredientStock;
+use App\Models\Outlet;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
-use App\Models\StockThreshold;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
@@ -19,41 +20,60 @@ class AutoOrderGenerator
         return Cache::lock('stk:check-auto-order', 300)->block(5, function (): array {
             $created = [];
 
-            StockThreshold::query()->chunkById(100, function ($thresholds) use (&$created) {
-                foreach ($thresholds as $threshold) {
-                    $item = $this->processThreshold($threshold);
+            $outletIds = Outlet::query()->where('is_active', true)->pluck('id');
 
-                    if ($item) {
-                        $created[] = $item;
+            Ingredient::query()
+                ->whereNotNull('min_stock_qty')
+                ->whereNotNull('max_stock_qty')
+                ->whereColumn('max_stock_qty', '>', 'min_stock_qty')
+                ->chunkById(100, function ($ingredients) use (&$created, $outletIds): void {
+                    foreach ($ingredients as $ingredient) {
+                        foreach ($outletIds as $outletId) {
+                            $item = $this->processIngredient($ingredient, (int) $outletId);
+
+                            if ($item) {
+                                $created[] = $item;
+                            }
+                        }
                     }
-                }
-            });
+                });
 
             return $created;
         });
     }
 
-    protected function processThreshold(StockThreshold $threshold): ?PurchaseOrderItem
+    protected function processIngredient(Ingredient $ingredient, int $outletId): ?PurchaseOrderItem
     {
-        return DB::transaction(function () use ($threshold): ?PurchaseOrderItem {
-            $lockedThreshold = StockThreshold::whereKey($threshold->id)->lockForUpdate()->first();
+        return DB::transaction(function () use ($ingredient, $outletId): ?PurchaseOrderItem {
+            $lockedIngredient = Ingredient::query()
+                ->whereKey($ingredient->id)
+                ->whereNotNull('min_stock_qty')
+                ->whereNotNull('max_stock_qty')
+                ->whereColumn('max_stock_qty', '>', 'min_stock_qty')
+                ->lockForUpdate()
+                ->first();
+            $outlet = Outlet::query()
+                ->whereKey($outletId)
+                ->where('is_active', true)
+                ->lockForUpdate()
+                ->first();
 
-            if (! $lockedThreshold) {
+            if (! $lockedIngredient || ! $outlet) {
                 return null;
             }
 
-            $currentStock = IngredientStock::where('outlet_id', $lockedThreshold->outlet_id)
-                ->where('ingredient_id', $lockedThreshold->ingredient_id)
+            $currentStock = IngredientStock::where('outlet_id', $outlet->id)
+                ->where('ingredient_id', $lockedIngredient->id)
                 ->lockForUpdate()
                 ->value('current_stock') ?? 0;
 
-            if ($currentStock >= $lockedThreshold->min_qty) {
+            if ($currentStock >= $lockedIngredient->min_stock_qty) {
                 return null;
             }
 
-            $hasActivePo = PurchaseOrderItem::where('ingredient_id', $lockedThreshold->ingredient_id)
-                ->whereHas('purchaseOrder', function ($query) use ($lockedThreshold) {
-                    $query->where('outlet_id', $lockedThreshold->outlet_id)
+            $hasActivePo = PurchaseOrderItem::where('ingredient_id', $lockedIngredient->id)
+                ->whereHas('purchaseOrder', function ($query) use ($outlet) {
+                    $query->where('outlet_id', $outlet->id)
                         ->whereNotIn('status', ['diterima', 'ditolak_spv']);
                 })
                 ->lockForUpdate()
@@ -66,8 +86,8 @@ class AutoOrderGenerator
             // Baru saja ditolak SPV Regional → jangan langsung dipesan ulang (lihat config/ordering.php).
             $cooldown = (int) config('ordering.reject_cooldown_days');
 
-            if ($cooldown > 0 && PurchaseOrderItem::where('ingredient_id', $lockedThreshold->ingredient_id)
-                ->whereHas('purchaseOrder', fn ($q) => $q->where('outlet_id', $lockedThreshold->outlet_id)
+            if ($cooldown > 0 && PurchaseOrderItem::where('ingredient_id', $lockedIngredient->id)
+                ->whereHas('purchaseOrder', fn ($q) => $q->where('outlet_id', $outlet->id)
                     ->where('status', 'ditolak_spv')
                     ->where('approved_at', '>=', now()->subDays($cooldown)))
                 ->exists()) {
@@ -75,7 +95,7 @@ class AutoOrderGenerator
             }
 
             // Bulatkan ke atas ke satuan utuh (unit) — tidak ada pesanan pecahan.
-            $qtyDiminta = ceil($lockedThreshold->par_qty - $currentStock);
+            $qtyDiminta = ceil((float) $lockedIngredient->max_stock_qty - $currentStock);
 
             if ($qtyDiminta <= 0) {
                 return null;
@@ -85,7 +105,7 @@ class AutoOrderGenerator
             // auto tidak punya langkah "submit" manusia terpisah (sistem yang
             // langsung mengajukan). 'draft' direservasi untuk PO manual yang
             // SPV susun sendiri sebelum disubmit (belum dibangun).
-            $po = PurchaseOrder::where('outlet_id', $lockedThreshold->outlet_id)
+            $po = PurchaseOrder::where('outlet_id', $outlet->id)
                 ->where('status', 'menunggu_approval_spv')
                 ->where('source', 'auto')
                 ->lockForUpdate()
@@ -93,19 +113,19 @@ class AutoOrderGenerator
 
             if (! $po) {
                 $po = PurchaseOrder::create([
-                    'outlet_id' => $lockedThreshold->outlet_id,
+                    'outlet_id' => $outlet->id,
                     'status' => 'menunggu_approval_spv',
                     'source' => 'auto',
                     'po_no' => $this->generatePoNo(),
                 ]);
             }
 
-            if ($po->items()->where('ingredient_id', $lockedThreshold->ingredient_id)->exists()) {
+            if ($po->items()->where('ingredient_id', $lockedIngredient->id)->exists()) {
                 return null;
             }
 
             return $po->items()->create([
-                'ingredient_id' => $lockedThreshold->ingredient_id,
+                'ingredient_id' => $lockedIngredient->id,
                 'qty_diminta' => $qtyDiminta,
             ]);
         });

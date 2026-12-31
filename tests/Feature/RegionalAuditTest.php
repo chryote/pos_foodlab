@@ -17,7 +17,6 @@ use App\Models\Outlet;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
 use App\Models\Shift;
-use App\Models\StockThreshold;
 use App\Models\User;
 use App\Services\Dsh\RegionReportService;
 use App\Services\Scm\PurchaseOrderContext;
@@ -140,7 +139,8 @@ class RegionalAuditTest extends TestCase
 
     public function test_a_rejected_auto_order_is_not_recreated_during_the_cooldown(): void
     {
-        StockThreshold::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'min_qty' => 100, 'par_qty' => 500]);
+        $this->milk->update(['min_stock_qty' => 100, 'max_stock_qty' => 500]);
+        $this->otherOutlet->update(['is_active' => false]);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'current_stock' => 10]);
 
         $first = app(AutoOrderGenerator::class)->run();
@@ -161,11 +161,12 @@ class RegionalAuditTest extends TestCase
 
     public function test_cooldown_can_be_disabled_and_other_outlets_and_items_are_unaffected(): void
     {
-        StockThreshold::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'min_qty' => 100, 'par_qty' => 500]);
-        StockThreshold::create(['outlet_id' => $this->otherOutlet->id, 'ingredient_id' => $this->milk->id, 'min_qty' => 100, 'par_qty' => 500]);
-        StockThreshold::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->cup->id, 'min_qty' => 50, 'par_qty' => 200]);
+        $this->milk->update(['min_stock_qty' => 100, 'max_stock_qty' => 500]);
+        $this->cup->update(['min_stock_qty' => 50, 'max_stock_qty' => 200]);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'current_stock' => 10]);
         IngredientStock::create(['outlet_id' => $this->otherOutlet->id, 'ingredient_id' => $this->milk->id, 'current_stock' => 10]);
+        IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->cup->id, 'current_stock' => 50]);
+        IngredientStock::create(['outlet_id' => $this->otherOutlet->id, 'ingredient_id' => $this->cup->id, 'current_stock' => 50]);
 
         $rejected = $this->po();                                             // ditolak: susu + cup di Outlet A
         $this->svc()->reject($rejected, $this->regional, 'Belum perlu');
@@ -182,7 +183,7 @@ class RegionalAuditTest extends TestCase
 
     public function test_context_shows_stock_min_par_and_values(): void
     {
-        StockThreshold::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'min_qty' => 100, 'par_qty' => 500]);
+        $this->milk->update(['min_stock_qty' => 100, 'max_stock_qty' => 500]);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'current_stock' => 40]);
         $po = $this->po();
 
@@ -289,7 +290,7 @@ class RegionalAuditTest extends TestCase
             Order::create(['kasir_id' => $this->regional->id, 'shift_id' => $shift->id, 'outlet_id' => $o->id, 'queue_no' => 1, 'invoice_no' => 'INV-'.uniqid(), 'total' => 25000, 'status' => 'diambil', 'payment_method' => 'tunai']);
             Order::reguard();
         }
-        StockThreshold::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'min_qty' => 100, 'par_qty' => 500]);
+        $this->milk->update(['min_stock_qty' => 100, 'max_stock_qty' => 500]);
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->milk->id, 'current_stock' => 5]);
         $this->po();
         $this->po($this->otherOutlet);

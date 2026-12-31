@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 #[Signature('stk:check-auto-order')]
-#[Description('Cek stok tiap outlet terhadap batas minimum (stock_thresholds), buat/tambah draft Purchase Order otomatis kalau di bawah batas — lihat ERD_Skema_Database_STK_SCM_SDM_v1.md Bagian 3.3-3.4.')]
+#[Description('Cek stok tiap outlet terhadap batas global di Master Item, lalu buat/tambah Purchase Order otomatis kalau di bawah batas — lihat ERD_Skema_Database_STK_SCM_SDM_v1.md Bagian 3.3-3.4.')]
 class CheckAutoOrder extends Command
 {
     public function handle(AutoOrderGenerator $generator): int

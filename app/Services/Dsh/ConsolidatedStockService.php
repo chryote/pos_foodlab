@@ -16,7 +16,6 @@ use App\Models\ProductionBatch;
 use App\Models\ProductionSetting;
 use App\Models\ReturnRequest;
 use App\Models\StockMovement;
-use App\Models\StockThreshold;
 use App\Models\User;
 use App\Models\WarehouseStock;
 use App\Models\WarehouseStockLot;
@@ -113,7 +112,7 @@ class ConsolidatedStockService
     }
 
     /**
-     * Daftar stok bahan per outlet (gabungan `ingredient_stocks` dan `stock_thresholds` yang belum punya baris stok).
+     * Daftar stok bahan per outlet (gabungan saldo stok dan item dengan batas global yang belum punya baris stok).
      *
      * @param  array{outlet_id?: ?int, category?: ?string, status?: ?string, search?: ?string}  $filters
      * @return Collection<int, array<string, mixed>>
@@ -136,16 +135,12 @@ class ConsolidatedStockService
 
         $ingredients = Ingredient::query()
             ->when($category, fn ($q) => $q->where('category', $category))
-            ->get(['id', 'code', 'name', 'category', 'unit', 'cost_per_unit', 'transfer_price', 'track_expiry', 'shelf_life_days', 'is_active'])
+            ->get(['id', 'code', 'name', 'category', 'unit', 'cost_per_unit', 'transfer_price', 'track_expiry', 'shelf_life_days', 'is_active', 'min_stock_qty', 'max_stock_qty'])
             ->keyBy('id');
 
         $stocks = IngredientStock::whereIn('outlet_id', $outlets->keys())
             ->get()
             ->keyBy(fn ($s) => $s->outlet_id.'|'.$s->ingredient_id);
-
-        $thresholds = StockThreshold::whereIn('outlet_id', $outlets->keys())
-            ->get()
-            ->keyBy(fn ($t) => $t->outlet_id.'|'.$t->ingredient_id);
 
         $today = now()->toDateString();
 
@@ -165,10 +160,20 @@ class ConsolidatedStockService
             ->get(['outlet_id', 'ingredient_id', 'type', 'qty', 'invoice_code', 'created_at'])
             ->keyBy(fn ($m) => $m->outlet_id.'|'.$m->ingredient_id);
 
-        $keys = $stocks->keys()->merge($thresholds->keys())->unique()->values();
+        $configuredIngredientIds = $ingredients
+            ->filter(fn (Ingredient $ingredient): bool => $ingredient->min_stock_qty !== null
+                && $ingredient->max_stock_qty !== null
+                && (float) $ingredient->max_stock_qty > (float) $ingredient->min_stock_qty)
+            ->keys();
+        $thresholdKeys = $outlets->keys()->flatMap(
+            fn (int|string $outletId) => $configuredIngredientIds->map(
+                fn (int|string $ingredientId): string => $outletId.'|'.$ingredientId,
+            ),
+        );
+        $keys = $stocks->keys()->merge($thresholdKeys)->unique()->values();
         $warnDays = (int) config('tasks.outlet_expiry_warning_days');
 
-        return $keys->map(function (string $key) use ($stocks, $thresholds, $outlets, $ingredients, $lotStats, $latestMovements, $warnDays) {
+        return $keys->map(function (string $key) use ($stocks, $outlets, $ingredients, $lotStats, $latestMovements, $warnDays) {
             [$oid, $iid] = array_map('intval', explode('|', $key));
             $outlet = $outlets->get($oid);
             $ing = $ingredients->get($iid);
@@ -178,9 +183,11 @@ class ConsolidatedStockService
             }
 
             $stock = (float) ($stocks->get($key)?->current_stock ?? 0);
-            $th = $thresholds->get($key);
-            $min = $th ? (float) $th->min_qty : null;
-            $par = $th ? (float) $th->par_qty : null;
+            $hasStockLimits = $ing->min_stock_qty !== null
+                && $ing->max_stock_qty !== null
+                && (float) $ing->max_stock_qty > (float) $ing->min_stock_qty;
+            $min = $hasStockLimits ? (float) $ing->min_stock_qty : null;
+            $par = $hasStockLimits ? (float) $ing->max_stock_qty : null;
             $lot = $lotStats->get($key);
             $expiredQty = (float) ($lot->expired_qty ?? 0);
             $usable = max(0.0, $stock - $expiredQty);

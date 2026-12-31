@@ -62,9 +62,9 @@ class KosongkanTransaksiTest extends TestCase
         $this->spv = User::create(['name' => 'SPV', 'username' => 'spv', 'password' => 'secret']);
         DB::table('user_company_roles')->insert(['user_id' => $this->spv->id, 'company_id' => $produksi->id, 'role' => 'spv_produksi', 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
         $this->kasir = User::create(['name' => 'Kasir', 'username' => 'kasir', 'password' => 'secret']);
-        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10]);
-        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'unit', 'transfer_price' => 500]);
-        $this->sugar = Ingredient::create(['code' => 'RM-GLA-001', 'name' => 'Gula', 'unit' => 'unit', 'transfer_price' => 5]);
+        $this->milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu', 'unit' => 'unit', 'track_expiry' => true, 'shelf_life_days' => 30, 'transfer_price' => 10, 'min_stock_qty' => 3000, 'max_stock_qty' => 8000]);
+        $this->cup = Ingredient::create(['code' => 'PK-CUP-016', 'name' => 'Cup', 'unit' => 'unit', 'transfer_price' => 500, 'min_stock_qty' => 500, 'max_stock_qty' => 1000]);
+        $this->sugar = Ingredient::create(['code' => 'RM-GLA-001', 'name' => 'Gula', 'unit' => 'unit', 'transfer_price' => 5, 'min_stock_qty' => 100, 'max_stock_qty' => 200]);
     }
 
     /** Alur penuh lewat service asli: PO → batch → packing → QC → kirim → tiba → invoice diterima kasir (+ penjualan & shift). */
