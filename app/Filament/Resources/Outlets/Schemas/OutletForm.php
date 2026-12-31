@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Outlets\Schemas;
 
 use App\Filament\Support\SharedCredentialSupport;
+use App\Models\Brand;
 use App\Models\Company;
 use App\Models\Outlet;
 use Filament\Forms\Components\Select;
@@ -23,6 +24,12 @@ class OutletForm
                     Select::make('company_id')
                         ->label('Perusahaan (PT)')
                         ->options(fn () => Company::query()->orderBy('name')->pluck('name', 'id'))
+                        ->disabled()
+                        ->dehydrated(false)
+                        ->native(false),
+                    Select::make('brand_id')
+                        ->label('Brand')
+                        ->options(fn () => Brand::query()->orderBy('name')->pluck('name', 'id'))
                         ->disabled()
                         ->dehydrated(false)
                         ->native(false),

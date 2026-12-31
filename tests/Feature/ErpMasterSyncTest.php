@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\Brands\BrandResource;
+use App\Filament\Resources\Brands\Pages\ListBrands;
 use App\Filament\Resources\Companies\CompanyResource;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Filament\Resources\Employees\EmployeeResource;
@@ -13,6 +15,7 @@ use App\Filament\Resources\Outlets\Pages\ListOutlets;
 use App\Filament\Resources\PayrollPeriods\PayrollPeriodResource;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\AttendanceLog;
+use App\Models\Brand;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\Outlet;
@@ -629,5 +632,75 @@ class ErpMasterSyncTest extends TestCase
             ->assertSuccessful();
 
         Http::assertSent(fn ($req): bool => $req->url() === 'http://localhost:8000/api/v1/pos-sync/attendance');
+    }
+
+    public function test_brands_are_synced_read_only_from_erp_and_linked_to_outlets(): void
+    {
+        $this->actingAs($this->admin);
+
+        $this->assertFalse(BrandResource::canCreate());
+        $this->assertFalse(BrandResource::canEdit(new Brand));
+        $this->assertFalse(BrandResource::canDelete(new Brand));
+        $this->assertTrue(BrandResource::canViewAny());
+
+        $this->postSigned([
+            'companies' => [
+                ['erp_id' => 910, 'name' => 'PT. Brand Sync', 'series' => 1, 'code' => 'BS_910', 'type' => 'Utama', 'is_active' => true],
+            ],
+            'brands' => [
+                ['erp_id' => 51, 'name' => 'Ossitea', 'is_active' => true],
+                ['erp_id' => 52, 'name' => 'Kopiko', 'is_active' => true],
+            ],
+            'outlets' => [
+                [
+                    'erp_id' => 951,
+                    'company_erp_id' => 910,
+                    'brand_erp_id' => 51,
+                    'code' => 'OS-01',
+                    'name' => 'Outlet Ossitea Jogja',
+                    'is_active' => true,
+                ],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('synced.brands', 2)
+            ->assertJsonPath('synced.outlets', 1);
+
+        $ossitea = Brand::where('erp_id', 51)->firstOrFail();
+        $kopiko = Brand::where('erp_id', 52)->firstOrFail();
+        $outlet = Outlet::where('erp_id', 951)->firstOrFail();
+
+        $this->assertSame('Ossitea', $ossitea->name);
+        $this->assertSame($ossitea->id, $outlet->brand_id);
+
+        Livewire::test(ListBrands::class)
+            ->assertCanSeeTableRecords([$ossitea, $kopiko])
+            ->assertSee('Ossitea')
+            ->assertSee('Kopiko');
+
+        Livewire::test(ListOutlets::class)
+            ->assertCanSeeTableRecords([$outlet])
+            ->assertSee('Ossitea');
+
+        // Update brand name and switch outlet brand via subsequent ERP sync
+        $this->postSigned([
+            'brands' => [
+                ['erp_id' => 51, 'name' => 'Ossitea Indonesia', 'is_active' => true],
+                ['erp_id' => 52, 'name' => 'Kopiko', 'is_active' => false],
+            ],
+            'outlets' => [
+                [
+                    'erp_id' => 951,
+                    'company_erp_id' => 910,
+                    'brand_erp_id' => 52,
+                    'code' => 'OS-01',
+                    'name' => 'Outlet Ossitea Jogja',
+                    'is_active' => true,
+                ],
+            ],
+        ])->assertOk();
+
+        $this->assertSame('Ossitea Indonesia', $ossitea->fresh()->name);
+        $this->assertFalse($kopiko->fresh()->is_active);
+        $this->assertSame($kopiko->id, $outlet->fresh()->brand_id);
     }
 }

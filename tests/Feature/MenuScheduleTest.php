@@ -130,7 +130,14 @@ class MenuScheduleTest extends TestCase
         $this->assertTrue(MenuScheduleResource::canEdit(new MenuSchedule));
         $this->assertTrue(MenuScheduleResource::canDelete(new MenuSchedule));
 
-        foreach ([$this->manager, $this->owner] as $viewer) {
+        $this->actingAs($this->manager);
+        $this->assertTrue(MenuScheduleResource::shouldRegisterNavigation());
+        $this->assertTrue(MenuScheduleResource::canViewAny());
+        $this->assertTrue(MenuScheduleResource::canCreate());
+        $this->assertTrue(MenuScheduleResource::canEdit(new MenuSchedule));
+        $this->assertTrue(MenuScheduleResource::canDelete(new MenuSchedule));
+
+        foreach ([$this->owner] as $viewer) {
             $this->actingAs($viewer);
             $this->assertTrue(MenuScheduleResource::shouldRegisterNavigation());
             $this->assertTrue(MenuScheduleResource::canViewAny());

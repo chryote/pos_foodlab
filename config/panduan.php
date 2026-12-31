@@ -32,11 +32,9 @@ return [
         'manajer_holding' => [
             'judul' => 'Manajer Holding',
             'langkah' => [
-                'Dasbor: bagian "Perlu perhatian" di paling atas menunjukkan yang tertahan atau bermasalah (setoran, penerimaan outlet, tagihan, gaji, PO/retur menunggu SPV Regional, stok kosong, QC gagal, selisih kas, lot kedaluwarsa, outlet tanpa SPV Regional). Yang lewat batas waktu ada di atas; klik baris untuk membuka laporan yang menjelaskannya.',
-                'Strip "Keuangan bulan ini": pendapatan, laba bersih konsolidasi, kas terkonfirmasi, dan setoran yang masih tertahan (sampai hari ini). Di bawahnya pilih periode dan outlet untuk melihat omzet, tren, produk terlaris, jam ramai, dan perbandingan outlet; panah ▲▼ membandingkan dengan periode sebelumnya yang sama panjang.',
-                'Laporan Keuangan: konsolidasi per PT dan per bulan dengan pembanding bulan lalu; penjualan antar-PT dieliminasi dari total. Label "gaji belum final" berarti gaji bulan itu belum difinalkan. Unduh sebagai PDF atau Excel.',
-                'Pantau SCM: Ringkasan Rantai Pasok, Lacak PO, Laporan Produksi, Laporan Packing, Laporan Pengiriman, Laporan Region (semua wilayah, ada filter wilayah), dan Telusur Lot. Semuanya hanya untuk dilihat; tindakan dilakukan SPV tiap tahap dan Admin Pusat.',
-                'Log Aktivitas menampilkan jejak tindakan penting. Masukan Pengguna menampilkan temuan dan ide dari pengguna beserta statusnya (hanya Admin Pusat yang mengubah status).',
+                'Hak akses setara Admin Pusat: dapat mengelola akun pengguna, pegawai, outlet, menu & resep, kupon, setoran kas, invoice pengiriman, order bahan, retur, dan pembatalan pesanan.',
+                'Persetujuan Koreksi Stok (Master Data): setiap koreksi stok fisik outlet yang diajukan Admin Pusat menunggu persetujuan Manajer Holding sebelum stok sistem dan lot berubah.',
+                'Dasbor & Laporan: akses penuh ke daftar kerja, Laporan Keuangan, Laporan Packing, Laporan Pengiriman, Laporan Region, Ringkasan Rantai Pasok, dan Log Aktivitas.',
             ],
         ],
         'owner' => [

@@ -209,7 +209,16 @@ class UserAdministrationTest extends TestCase
         $this->assertTrue(UserResource::canCreate());
         $this->assertFalse(UserResource::canDelete($this->admin));      // akun tidak dihapus
 
-        foreach (['manajer_holding' => $this->holding, 'owner' => $this->holding, 'spv_produksi' => $this->produksi] as $role => $company) {
+        foreach (['manajer_holding' => $this->holding] as $role => $company) {
+            $u = User::create(['name' => $role, 'username' => $role, 'password' => 'secret', 'is_active' => true]);
+            DB::table('user_company_roles')->insert(['user_id' => $u->id, 'company_id' => $company->id, 'role' => $role, 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
+
+            $this->actingAs($u);
+            $this->assertTrue(UserResource::canViewAny(), $role);
+            $this->assertTrue(UserResource::canCreate(), $role);
+        }
+
+        foreach (['owner' => $this->holding, 'spv_produksi' => $this->produksi] as $role => $company) {
             $u = User::create(['name' => $role, 'username' => $role, 'password' => 'secret', 'is_active' => true]);
             DB::table('user_company_roles')->insert(['user_id' => $u->id, 'company_id' => $company->id, 'role' => $role, 'is_active' => 1, 'created_at' => now(), 'updated_at' => now()]);
 

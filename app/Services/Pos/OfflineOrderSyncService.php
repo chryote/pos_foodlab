@@ -137,6 +137,18 @@ class OfflineOrderSyncService
                     $warnings[] = 'Menu sudah nonaktif saat sinkronisasi (tetap dicatat): '.implode(', ', $inactiveNames).'.';
                 }
 
+                $brandMismatchNames = $products
+                    ->filter(fn (Product $product): bool => $lockedOutlet->brand_id !== null
+                        ? (int) $product->brand_id !== (int) $lockedOutlet->brand_id
+                        : $product->brand_id !== null)
+                    ->pluck('name')
+                    ->values()
+                    ->all();
+
+                if ($brandMismatchNames !== []) {
+                    $warnings[] = 'Menu tidak sesuai brand outlet saat sinkronisasi offline (tetap dicatat): '.implode(', ', $brandMismatchNames).'.';
+                }
+
                 $unavailableNames = MenuSchedule::unavailableProductNames($productIds->all(), $orderCreatedAt);
 
                 if ($unavailableNames !== []) {

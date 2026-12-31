@@ -6,7 +6,7 @@ use App\Filament\Resources\PurchaseOrders\Pages\ListPurchaseOrders;
 use App\Filament\Resources\PurchaseOrders\Pages\ViewPurchaseOrder;
 use App\Filament\Resources\PurchaseOrders\Schemas\PurchaseOrderInfolist;
 use App\Filament\Resources\PurchaseOrders\Tables\PurchaseOrdersTable;
-use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Support\AdminPusatAccess;
 use App\Models\PurchaseOrder;
 use BackedEnum;
 use Filament\Resources\Resource;
@@ -52,7 +52,7 @@ class PurchaseOrderResource extends Resource
 
     public static function shouldRegisterNavigation(): bool
     {
-        return CompanyRoleAccess::check(['admin_pusat']);
+        return AdminPusatAccess::check();
     }
 
     /** Jumlah order yang menunggu persetujuan Admin Pusat. */
@@ -72,7 +72,7 @@ class PurchaseOrderResource extends Resource
     {
         $user = Auth::user();
 
-        if (! $user || ! CompanyRoleAccess::check(['admin_pusat'])) {
+        if (! $user || ! AdminPusatAccess::check()) {
             return parent::getEloquentQuery()->whereRaw('1 = 0');
         }
 

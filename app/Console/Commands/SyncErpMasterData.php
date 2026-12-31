@@ -16,8 +16,9 @@ class SyncErpMasterData extends Command
         $counts = $sync->pullFromErp((bool) $this->option('deactivate-unlinked'));
 
         $this->info(sprintf(
-            'Sinkronisasi ERP selesai: %d perusahaan, %d outlet, %d pegawai.',
+            'Sinkronisasi ERP selesai: %d perusahaan, %d brand, %d outlet, %d pegawai.',
             $counts['companies'],
+            $counts['brands'],
             $counts['outlets'],
             $counts['employees'],
         ));

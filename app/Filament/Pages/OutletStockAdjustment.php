@@ -3,13 +3,16 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Support\AdminPusatAccess;
+use App\Filament\Support\CompanyRoleAccess;
 use App\Models\DeliveryInvoice;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Outlet;
+use App\Models\StockCorrectionRequest;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\Pos\OutletLotService;
+use App\Services\Pos\StockCorrectionService;
 use App\Services\Stk\InventoryLedgerService;
 use App\Support\Documents;
 use Carbon\Carbon;
@@ -71,6 +74,9 @@ class OutletStockAdjustment extends Page
     public array $idempotencyKeys = [];
 
     #[Locked]
+    public string $correctionIdempotencyKey = '';
+
+    #[Locked]
     public bool $isRestockDraft = false;
 
     #[Locked]
@@ -105,6 +111,7 @@ class OutletStockAdjustment extends Page
     public function mount(): void
     {
         abort_unless(self::canAccess(), 403);
+        $this->correctionIdempotencyKey = (string) Str::uuid();
 
         $outletId = request()->query('outlet_id');
         $mode = request()->query('mode');
@@ -208,6 +215,24 @@ class OutletStockAdjustment extends Page
     public function isInvoiceScoped(): bool
     {
         return $this->invoiceScopeId !== null || $this->invoiceScopeCode !== null;
+    }
+
+    public function requiresHoldingApproval(): bool
+    {
+        return ($this->stockFormData['mode'] ?? 'add') === 'set'
+            && ! CompanyRoleAccess::isHolding();
+    }
+
+    public function pendingCorrectionRequestsCount(): int
+    {
+        if (blank($this->stockFormData['outlet_id'])) {
+            return 0;
+        }
+
+        return StockCorrectionRequest::query()
+            ->where('outlet_id', (int) $this->stockFormData['outlet_id'])
+            ->where('status', 'menunggu')
+            ->count();
     }
 
     /** @return Collection<int, Ingredient> */
@@ -331,6 +356,7 @@ class OutletStockAdjustment extends Page
             $this->rows = [];
             $this->expectedCurrentStocks = [];
             $this->idempotencyKeys = [];
+            $this->correctionIdempotencyKey = (string) Str::uuid();
             $this->ingredientPickerData['ingredient_id'] = null;
 
             if (filled($value)) {
@@ -344,6 +370,7 @@ class OutletStockAdjustment extends Page
             }
 
             $this->stockFormData['reason'] = $this->stockFormData['mode'] === 'set' ? 'stock_opname' : 'stok_awal';
+            $this->correctionIdempotencyKey = (string) Str::uuid();
 
             foreach ($this->rows as $ingredientId => &$row) {
                 $row['qty'] = $this->stockFormData['mode'] === 'set'
@@ -538,9 +565,36 @@ class OutletStockAdjustment extends Page
         $invoiceCode = filled($validated['stockFormData']['invoice_code'] ?? null)
             ? trim((string) $validated['stockFormData']['invoice_code'])
             : null;
+        $requiresHoldingApproval = $mode === 'set' && ! CompanyRoleAccess::isHolding($user);
+        $correctionRequest = null;
 
         try {
-            DB::transaction(function () use ($updates, $outlet, $user, $lots, $validated, $mode, $invoiceCode): void {
+            DB::transaction(function () use (
+                $updates,
+                $outlet,
+                $user,
+                $lots,
+                $validated,
+                $mode,
+                $invoiceCode,
+                $requiresHoldingApproval,
+                &$correctionRequest,
+            ): void {
+                if ($requiresHoldingApproval) {
+                    $correctionRequest = app(StockCorrectionService::class)->submit(
+                        $outlet,
+                        $updates,
+                        $validated['stockFormData']['reason'],
+                        $validated['stockFormData']['note'] ?? null,
+                        $user,
+                        $invoiceCode,
+                        $this->invoiceScopeId,
+                        $this->correctionIdempotencyKey,
+                    );
+
+                    return;
+                }
+
                 foreach ($updates as $update) {
                     $lots->adminUpdateStock(
                         $outlet,
@@ -566,6 +620,17 @@ class OutletStockAdjustment extends Page
                 ->title($exception->getMessage())
                 ->danger()
                 ->send();
+
+            return;
+        }
+
+        if ($correctionRequest instanceof StockCorrectionRequest) {
+            Notification::make()
+                ->title("Koreksi stok {$correctionRequest->request_no} dikirim ke Holding untuk persetujuan sebelum berlaku di sistem.")
+                ->success()
+                ->send();
+
+            $this->redirect(PantauStok::getUrl(), navigate: true);
 
             return;
         }

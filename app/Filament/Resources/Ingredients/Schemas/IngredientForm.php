@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\Ingredients\Schemas;
 
+use App\Models\Brand;
+use App\Models\Ingredient;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -29,6 +31,13 @@ class IngredientForm
                     TextInput::make('code')->label('Kode item')->required()->maxLength(20)
                         ->unique(ignoreRecord: true)->helperText('Contoh: RM-COF-002, PK-CUP-016'),
                     TextInput::make('name')->label('Nama item')->required()->maxLength(255),
+                    Select::make('brand_id')->label('Brand')->required()->native(false)->searchable()->preload()
+                        ->options(fn (?Ingredient $record): array => Brand::query()
+                            ->where('is_active', true)
+                            ->when($record?->brand_id, fn ($q, $id) => $q->orWhereKey($id))
+                            ->orderBy('name')
+                            ->pluck('name', 'id')
+                            ->all()),
                     Select::make('category')->label('Kategori')->required()->native(false)
                         ->options(array_combine(self::CATEGORIES, self::CATEGORIES)),
                     Select::make('cost_group')->label('Kelompok biaya')->required()->native(false)

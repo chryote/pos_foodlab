@@ -27,6 +27,25 @@ class EditProduct extends EditRecord
         ];
     }
 
+    /**
+     * Filament saves Repeater relationships during getState() before handleRecordUpdate(),
+     * so sync brand_id first inside the active DB transaction before ProductIngredient::saving() runs.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        if (array_key_exists('brand_id', $data)) {
+            $nextBrandId = $data['brand_id'] !== null ? (int) $data['brand_id'] : null;
+            if ($this->record->brand_id !== $nextBrandId) {
+                $this->record->forceFill(['brand_id' => $nextBrandId])->saveQuietly();
+            }
+        }
+
+        return $data;
+    }
+
     protected function afterSave(): void
     {
         $this->record->refresh();

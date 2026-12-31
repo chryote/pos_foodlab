@@ -4,7 +4,7 @@ namespace App\Filament\Resources\Coupons\Pages;
 
 use App\Filament\Resources\Coupons\CouponResource;
 use App\Filament\Resources\Coupons\Schemas\CouponForm;
-use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Support\AdminPusatAccess;
 use App\Services\Pos\CouponService;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -22,7 +22,7 @@ class ListCoupons extends ListRecords
             Action::make('generate')
                 ->label('Buat Kupon')
                 ->icon(Heroicon::OutlinedPlus)
-                ->visible(fn () => CompanyRoleAccess::check(['admin_pusat']))
+                ->visible(fn () => AdminPusatAccess::check())
                 ->modalHeading('Buat Kupon')
                 ->modalDescription('Kupon menggantikan penuh total transaksi sesuai kuota pakai dan batas menu yang ditanggung. Kirim kodenya ke penerima lewat WhatsApp.')
                 ->schema(CouponForm::fields(isEdit: false))

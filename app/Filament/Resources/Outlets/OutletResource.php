@@ -74,7 +74,7 @@ class OutletResource extends Resource
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()
-            ->with(['company', 'userRoles' => fn ($q) => $q->where('is_active', true)->with('user')])
+            ->with(['company', 'brand', 'userRoles' => fn ($q) => $q->where('is_active', true)->with('user')])
             ->withCount(['userRoles as kasirs_count' => fn ($q) => $q->whereIn('role', ['kasir', 'barista'])->where('is_active', true)]);
     }
 

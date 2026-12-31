@@ -3,7 +3,7 @@
 namespace App\Filament\Resources\Coupons\Tables;
 
 use App\Filament\Resources\Coupons\Schemas\CouponForm;
-use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Support\AdminPusatAccess;
 use App\Models\Coupon;
 use App\Models\Employee;
 use App\Models\Outlet;
@@ -64,8 +64,8 @@ class CouponsTable
                     }),
                 ToggleColumn::make('is_active')
                     ->label('Aktif')
-                    ->authorize(fn (): bool => CompanyRoleAccess::check(['admin_pusat']))
-                    ->disabled(fn (Coupon $record): bool => $record->status !== 'aktif' || ! CompanyRoleAccess::check(['admin_pusat']))
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
+                    ->disabled(fn (Coupon $record): bool => $record->status !== 'aktif' || ! AdminPusatAccess::check())
                     ->afterStateUpdated(function (Coupon $record, bool $state): void {
                         ActivityLogger::log(
                             'coupon.toggled',
@@ -184,8 +184,8 @@ class CouponsTable
                     ->label('Edit')
                     ->icon(Heroicon::OutlinedPencilSquare)
                     ->color('primary')
-                    ->visible(fn (Coupon $record): bool => $record->status !== 'dibatalkan' && CompanyRoleAccess::check(['admin_pusat']))
-                    ->authorize(fn (Coupon $record): bool => $record->status !== 'dibatalkan' && CompanyRoleAccess::check(['admin_pusat']))
+                    ->visible(fn (Coupon $record): bool => $record->status !== 'dibatalkan' && AdminPusatAccess::check())
+                    ->authorize(fn (Coupon $record): bool => $record->status !== 'dibatalkan' && AdminPusatAccess::check())
                     ->modalHeading(fn (Coupon $record): string => 'Edit Kupon '.$record->displayCode())
                     ->fillForm(fn (Coupon $record): array => [
                         'code' => $record->code,
@@ -218,7 +218,7 @@ class CouponsTable
                     ->requiresConfirmation()
                     ->modalHeading(fn (Coupon $record) => 'Batalkan kupon '.$record->displayCode().'?')
                     ->modalDescription('Kupon yang dibatalkan tidak bisa dipakai lagi.')
-                    ->visible(fn (Coupon $record) => $record->status === 'aktif' && CompanyRoleAccess::check(['admin_pusat']))
+                    ->visible(fn (Coupon $record) => $record->status === 'aktif' && AdminPusatAccess::check())
                     ->action(function (Coupon $record, CouponService $service) {
                         try {
                             $service->cancel($record, auth()->user());
