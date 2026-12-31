@@ -247,6 +247,30 @@ class ConsolidatedStockService
     }
 
     /**
+     * @return list<array{key: string, outlet_id: int, outlet: string, ingredient_id: int, ingredient: string, stock: float, minimum: ?float, unit: string, status: 'habis'|'menipis'}>
+     */
+    public function outletStockAlerts(): array
+    {
+        return $this->outletStocks(['status' => 'bermasalah'])
+            ->filter(fn (array $row): bool => $row['outlet_active']
+                && $row['ingredient_active']
+                && in_array($row['status'], ['habis', 'menipis'], true))
+            ->map(fn (array $row): array => [
+                'key' => $row['outlet_id'].':'.$row['ingredient_id'],
+                'outlet_id' => $row['outlet_id'],
+                'outlet' => $row['outlet_name'],
+                'ingredient_id' => $row['ingredient_id'],
+                'ingredient' => $row['name'],
+                'stock' => $row['current_stock'],
+                'minimum' => $row['min_qty'] === null ? null : (float) $row['min_qty'],
+                'unit' => $row['unit'],
+                'status' => $row['status'],
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
      * Daftar stok bahan per outlet terpaginasi.
      *
      * @param  array{outlet_id?: ?int, category?: ?string, status?: ?string, search?: ?string}  $filters

@@ -348,24 +348,10 @@ class PantauStok extends Page
             ->values();
     }
 
-    /** @return list<array{key: string, outlet_id: int, outlet: string, ingredient_id: int, ingredient: string, stock: float, minimum: float, unit: string}> */
+    /** @return list<array{key: string, outlet_id: int, outlet: string, ingredient_id: int, ingredient: string, stock: float, minimum: ?float, unit: string, status: 'habis'|'menipis'}> */
     public function getLowStockAlerts(): array
     {
-        return app(ConsolidatedStockService::class)
-            ->outletStocks(['status' => 'bermasalah'])
-            ->filter(fn (array $row): bool => $row['outlet_active'] && $row['ingredient_active'] && in_array($row['status'], ['habis', 'menipis'], true))
-            ->map(fn (array $row): array => [
-                'key' => $row['outlet_id'].':'.$row['ingredient_id'],
-                'outlet_id' => $row['outlet_id'],
-                'outlet' => $row['outlet_name'],
-                'ingredient_id' => $row['ingredient_id'],
-                'ingredient' => $row['name'],
-                'stock' => $row['current_stock'],
-                'minimum' => (float) $row['min_qty'],
-                'unit' => $row['unit'],
-            ])
-            ->values()
-            ->all();
+        return app(ConsolidatedStockService::class)->outletStockAlerts();
     }
 
     public function checkLowStock(): void

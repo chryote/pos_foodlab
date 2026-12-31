@@ -15,7 +15,7 @@
     >
         <x-filament::section>
             <x-slot name="heading">Notifikasi stok minimum</x-slot>
-            <x-slot name="description">Notifikasi dipantau saat halaman Pantau Stok terbuka. Izinkan notifikasi dari browser pada perangkat ini.</x-slot>
+            <x-slot name="description">Notifikasi dipantau saat Dashboard Admin atau halaman Pantau Stok terbuka. Izinkan notifikasi dari browser pada perangkat ini.</x-slot>
 
             <div class="flex flex-wrap items-center justify-between gap-4">
                 <div>
@@ -60,7 +60,7 @@
         </x-filament::section>
 
         <p class="text-sm text-gray-500 dark:text-gray-400">
-            Izin notifikasi dikelola browser dan dapat dicabut melalui pengaturan situs. Pengaturan suara berlaku per browser; pengingat tidak dikirim ketika halaman Pantau Stok ditutup.
+            Izin notifikasi dikelola browser dan dapat dicabut melalui pengaturan situs. Pengaturan suara berlaku per browser; notifikasi tidak dikirim ketika Dashboard Admin dan Pantau Stok ditutup.
         </p>
     </div>
 </x-filament-panels::page>

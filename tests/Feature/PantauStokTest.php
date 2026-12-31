@@ -553,6 +553,46 @@ class PantauStokTest extends TestCase
             ]);
     }
 
+    public function test_stock_alerts_include_explicit_low_and_empty_statuses_and_ignore_inactive_items(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $lowStock = Ingredient::create([
+            'code' => 'RM-ALERT-LOW', 'name' => 'Susu Menipis', 'category' => 'Bahan baku',
+            'unit' => 'liter', 'cost_per_unit' => 20, 'is_active' => true,
+        ]);
+        $emptyStock = Ingredient::create([
+            'code' => 'RM-ALERT-EMPTY', 'name' => 'Sirup Habis', 'category' => 'Bahan baku',
+            'unit' => 'botol', 'cost_per_unit' => 30, 'is_active' => true,
+        ]);
+        $inactiveStock = Ingredient::create([
+            'code' => 'RM-ALERT-INACTIVE', 'name' => 'Item Nonaktif', 'category' => 'Bahan baku',
+            'unit' => 'unit', 'cost_per_unit' => 10, 'is_active' => false,
+        ]);
+        $inactiveOutletStock = Ingredient::create([
+            'code' => 'RM-ALERT-OUTLET', 'name' => 'Item Outlet Nonaktif', 'category' => 'Bahan baku',
+            'unit' => 'unit', 'cost_per_unit' => 10, 'is_active' => true,
+        ]);
+
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $lowStock->id, 'current_stock' => 2]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $emptyStock->id, 'current_stock' => 0]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $inactiveStock->id, 'current_stock' => 0]);
+        IngredientStock::create(['outlet_id' => $this->outletB->id, 'ingredient_id' => $inactiveOutletStock->id, 'current_stock' => 0]);
+        StockThreshold::create([
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $lowStock->id, 'min_qty' => 5, 'par_qty' => 10,
+        ]);
+        $this->outletB->update(['is_active' => false]);
+
+        $this->actingAs($admin);
+
+        $alerts = Livewire::test(PantauStok::class)->instance()->getLowStockAlerts();
+
+        $this->assertSame(['habis', 'menipis'], array_column($alerts, 'status'));
+        $this->assertSame($emptyStock->id, $alerts[0]['ingredient_id']);
+        $this->assertNull($alerts[0]['minimum']);
+        $this->assertSame($lowStock->id, $alerts[1]['ingredient_id']);
+        $this->assertSame(5.0, $alerts[1]['minimum']);
+    }
+
     public function test_low_stock_restock_updates_inventory_and_prints_order_invoice(): void
     {
         $admin = $this->user('admin_pusat', $this->holding);

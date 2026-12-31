@@ -60,6 +60,10 @@
         }
     }
 
+    function statusRank(status) {
+        return status === 'habis' ? 2 : status === 'menipis' ? 1 : 0;
+    }
+
     function handleLowStock(items) {
         const current = new Map(items.map((item) => [item.key, item]));
         let previous = [];
@@ -71,11 +75,23 @@
             previous = [];
         }
 
-        const priorKeys = new Set(previous);
+        const priorStatuses = new Map();
+        if (Array.isArray(previous)) {
+            for (const key of previous) {
+                priorStatuses.set(key, 'menipis');
+            }
+        } else if (previous && typeof previous === 'object') {
+            for (const [key, status] of Object.entries(previous)) {
+                if (statusRank(status) > 0) {
+                    priorStatuses.set(key, status);
+                }
+            }
+        }
+
         const newAlerts = [];
 
         for (const [key, item] of current) {
-            if (priorKeys.has(key)) {
+            if (statusRank(item.status) <= statusRank(priorStatuses.get(key))) {
                 continue;
             }
 
@@ -83,10 +99,16 @@
         }
 
         for (const { key, item } of newAlerts) {
-            const body = `${item.ingredient} di ${item.outlet}: ${item.stock} ${item.unit} (minimum ${item.minimum} ${item.unit}).`;
+            const title = item.status === 'habis'
+                ? `Stok habis di ${item.outlet}`
+                : `Stok menipis di ${item.outlet}`;
+            const minimum = item.minimum === null
+                ? 'Minimum belum diatur.'
+                : `Minimum ${item.minimum} ${item.unit}.`;
+            const body = `${item.ingredient}: ${item.stock} ${item.unit}. ${minimum}`;
 
             if (permissionState() === 'granted') {
-                new Notification('Peringatan stok outlet', { body, tag: `stock-${key}` });
+                new Notification(title, { body, tag: `stock-${key}` });
             }
         }
 
@@ -94,7 +116,10 @@
             playSound();
         }
 
-        localStorage.setItem(activeAlertsKey, JSON.stringify([...current.keys()]));
+        localStorage.setItem(
+            activeAlertsKey,
+            JSON.stringify(Object.fromEntries([...current].map(([key, item]) => [key, item.status])))
+        );
     }
 
     window.posFoodlabStockAlerts = {
