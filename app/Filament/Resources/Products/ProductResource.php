@@ -7,6 +7,7 @@ use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Filament\Resources\Products\Schemas\ProductForm;
 use App\Filament\Resources\Products\Tables\ProductsTable;
+use App\Filament\Support\AdminPusatAccess;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\Product;
 use BackedEnum;
@@ -51,12 +52,12 @@ class ProductResource extends Resource
 
     public static function canCreate(): bool
     {
-        return CompanyRoleAccess::check(['admin_pusat']);
+        return AdminPusatAccess::check();
     }
 
     public static function canEdit($record): bool
     {
-        return CompanyRoleAccess::check(['admin_pusat']);
+        return AdminPusatAccess::check();
     }
 
     public static function canDelete($record): bool

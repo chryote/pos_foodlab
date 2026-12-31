@@ -152,8 +152,13 @@ class KebutuhanOutletAndExpenseCategoryTest extends TestCase
         ]);
         $this->assertFalse(ExpenseCategoryResource::canDelete($gas));
 
-        // Manager & Owner can view only; SPV Produksi cannot view.
-        foreach ([$this->manager, $this->owner] as $viewer) {
+        $this->actingAs($this->manager);
+        $this->assertTrue(ExpenseCategoryResource::canViewAny());
+        $this->assertTrue(ExpenseCategoryResource::canCreate());
+        $this->assertTrue(ExpenseCategoryResource::canEdit($gas));
+
+        // Owner can view only; SPV Produksi cannot view.
+        foreach ([$this->owner] as $viewer) {
             $this->actingAs($viewer);
             $this->assertTrue(ExpenseCategoryResource::canViewAny());
             $this->assertFalse(ExpenseCategoryResource::canCreate());
@@ -206,7 +211,11 @@ class KebutuhanOutletAndExpenseCategoryTest extends TestCase
             ->callAction(TestAction::make('delete')->table($gunting));
         $this->assertDatabaseMissing('outlet_needs', ['id' => $gunting->id]);
 
-        foreach ([$this->manager, $this->owner] as $viewer) {
+        $this->actingAs($this->manager);
+        $this->assertTrue(OutletNeedResource::canViewAny());
+        $this->assertTrue(OutletNeedResource::canCreate());
+
+        foreach ([$this->owner] as $viewer) {
             $this->actingAs($viewer);
             $this->assertTrue(OutletNeedResource::canViewAny());
             $this->assertFalse(OutletNeedResource::canCreate());

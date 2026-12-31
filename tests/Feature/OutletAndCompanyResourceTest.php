@@ -71,6 +71,15 @@ class OutletAndCompanyResourceTest extends TestCase
         $this->actingAs($manager);
         $this->assertTrue(OutletResource::canViewAny());
         $this->assertFalse(OutletResource::canCreate());
+        $this->assertTrue(OutletResource::canEdit(new Outlet));
+        $this->assertTrue(CompanyResource::canViewAny());
+        $this->assertFalse(CompanyResource::canCreate());
+        $this->assertFalse(CompanyResource::canEdit(new Company));
+
+        $owner = $this->makeUser('owner', 'owner', $this->holding);
+        $this->actingAs($owner);
+        $this->assertTrue(OutletResource::canViewAny());
+        $this->assertFalse(OutletResource::canCreate());
         $this->assertFalse(OutletResource::canEdit(new Outlet));
         $this->assertTrue(CompanyResource::canViewAny());
         $this->assertFalse(CompanyResource::canCreate());

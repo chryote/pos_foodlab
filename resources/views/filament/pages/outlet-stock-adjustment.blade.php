@@ -19,6 +19,24 @@
             {{ $this->getSchema('stockControlsForm') }}
         </x-filament::section>
 
+        @if ($this->requiresHoldingApproval())
+            <div class="rounded-xl border border-warning-300 bg-warning-50 px-4 py-3 text-sm text-warning-900 dark:border-warning-500/40 dark:bg-warning-500/10 dark:text-warning-200">
+                Koreksi / set stok fisik oleh Admin Pusat akan dikirim ke <strong>Manajer Holding</strong> untuk disetujui terlebih dahulu sebelum stok sistem berubah.
+                @if ($this->pendingCorrectionRequestsCount() > 0)
+                    <a href="{{ \App\Filament\Resources\StockCorrectionRequests\StockCorrectionRequestResource::getUrl('index') }}" class="ml-1 font-semibold underline">
+                        Lihat {{ $this->pendingCorrectionRequestsCount() }} pengajuan menunggu di outlet ini
+                    </a>
+                @endif
+            </div>
+        @elseif ($this->pendingCorrectionRequestsCount() > 0)
+            <div class="rounded-xl border border-primary-200 bg-primary-50 px-4 py-3 text-sm text-primary-900 dark:border-primary-500/40 dark:bg-primary-500/10 dark:text-primary-200">
+                Terdapat {{ $this->pendingCorrectionRequestsCount() }} pengajuan koreksi stok yang sedang menunggu persetujuan Holding untuk outlet ini.
+                <a href="{{ \App\Filament\Resources\StockCorrectionRequests\StockCorrectionRequestResource::getUrl('index') }}" class="ml-1 font-semibold underline">
+                    Buka Persetujuan Koreksi Stok
+                </a>
+            </div>
+        @endif
+
         @if ($stockFormData['outlet_id'] !== '')
             @if ($this->isInvoiceScoped())
                 <x-filament::section>

@@ -46,6 +46,7 @@ class KosongkanTransaksi extends Command
         'production_batch_items', 'production_batches',
         'purchase_order_items', 'purchase_orders',
         // riwayat mutasi stok (saldo & lot TIDAK ikut)
+        'stock_correction_request_items', 'stock_correction_requests',
         'stock_movements', 'warehouse_stock_movements',
         // SDM
         'attendance_logs', 'payslip_components', 'payslips', 'payroll_periods',

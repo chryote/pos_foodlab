@@ -2,6 +2,7 @@
 
 namespace App\Filament\Support;
 
+use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 
 /**
@@ -22,6 +23,21 @@ class CompanyRoleAccess
 
         return $user->companyRoles()
             ->whereIn('role', $roles)
+            ->where('is_active', true)
+            ->exists();
+    }
+
+    /** Role Holding (penyetuju koreksi stok admin, dengan akses setara admin). */
+    public static function isHolding(?User $user = null): bool
+    {
+        $user ??= Auth::user();
+
+        if (! $user) {
+            return false;
+        }
+
+        return $user->companyRoles()
+            ->where('role', 'manajer_holding')
             ->where('is_active', true)
             ->exists();
     }

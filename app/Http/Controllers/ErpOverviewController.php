@@ -103,7 +103,7 @@ class ErpOverviewController extends Controller
             ],
             [
                 'title' => 'Manajer Holding / Owner',
-                'features' => ['Ringkasan keuangan konsolidasi & per PT', 'Dashboard penjualan & KPI real-time', 'Akses read-only, tidak bisa ubah data'],
+                'features' => ['Manajer Holding: akses penuh setara Admin Pusat + persetujuan koreksi stok admin', 'Owner: ringkasan keuangan konsolidasi & laporan read-only', 'Dashboard penjualan & KPI real-time'],
                 'url' => $staffLoginUrl,
                 'username' => 'manajerholding',
                 'password' => self::DEMO_PASSWORD,

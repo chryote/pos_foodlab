@@ -107,7 +107,14 @@ class PosChecklistItemTest extends TestCase
         $this->assertTrue(PosChecklistItemResource::canEdit(new PosChecklistItem));
         $this->assertTrue(PosChecklistItemResource::canDelete(new PosChecklistItem));
 
-        foreach ([$this->manager, $this->owner] as $viewer) {
+        $this->actingAs($this->manager);
+        $this->assertTrue(PosChecklistItemResource::shouldRegisterNavigation());
+        $this->assertTrue(PosChecklistItemResource::canViewAny());
+        $this->assertTrue(PosChecklistItemResource::canCreate());
+        $this->assertTrue(PosChecklistItemResource::canEdit(new PosChecklistItem));
+        $this->assertTrue(PosChecklistItemResource::canDelete(new PosChecklistItem));
+
+        foreach ([$this->owner] as $viewer) {
             $this->actingAs($viewer);
             $this->assertTrue(PosChecklistItemResource::shouldRegisterNavigation());
             $this->assertTrue(PosChecklistItemResource::canViewAny());

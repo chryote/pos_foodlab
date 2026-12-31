@@ -199,7 +199,14 @@ class OrderCancellationFlowTest extends TestCase
             'requested_at' => now(),
         ]);
 
-        foreach ([$this->manager, $this->owner] as $readOnlyUser) {
+        $this->actingAs($this->manager);
+        Livewire::test(ListCancellationRequests::class)
+            ->assertCanSeeTableRecords([$cr])
+            ->assertActionVisible('cancelOrder')
+            ->assertTableActionVisible('approve', $cr)
+            ->assertTableActionVisible('reject', $cr);
+
+        foreach ([$this->owner] as $readOnlyUser) {
             $this->actingAs($readOnlyUser);
             Livewire::test(ListCancellationRequests::class)
                 ->assertCanSeeTableRecords([$cr])
