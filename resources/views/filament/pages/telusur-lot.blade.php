@@ -25,7 +25,6 @@
             @php
                 $lot = $r['lot'];
                 $ing = $r['ingredient'];
-                $days = $lot->expiry_date ? (int) now()->startOfDay()->diffInDays($lot->expiry_date, false) : null;
             @endphp
             <x-filament::section>
                 <x-slot name="heading">
@@ -34,13 +33,6 @@
                 <x-slot name="description">
                     {{ $ing->code }} ·
                     @if ($r['batch']) diproduksi {{ ($r['batch']->finished_at ?? $r['batch']->started_at)->translatedFormat('d M Y') }} (batch {{ ['pesanan' => 'pesanan', 'stok' => 'produksi stok', 'dari_stok' => 'dari stok'][$r['batch']->kind] ?? '' }}) @else sumber {{ $lot->source }} @endif
-                    ·
-                    @if ($lot->expiry_date)
-                        kedaluwarsa {{ $lot->expiry_date->translatedFormat('d M Y') }}
-                        ({{ $days < 0 ? 'lewat '.abs($days).' hari' : $days.' hari lagi' }})
-                    @else
-                        tanpa kedaluwarsa
-                    @endif
                 </x-slot>
 
                 <div class="grid grid-cols-2 gap-3 sm:grid-cols-5">

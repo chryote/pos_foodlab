@@ -16,12 +16,12 @@
             <x-filament::section>
                 <x-slot name="heading">Cakupan yang direncanakan</x-slot>
                 <ul class="list-disc space-y-2 pl-5 text-sm text-gray-700 dark:text-gray-300">
-                    <li><strong>Stok bahan mentah</strong> PT Produksi per lot, lengkap dengan kedaluwarsa dan FEFO seperti bahan jadi.</li>
-                    <li><strong>Penerimaan dari pemasok</strong>: nomor dokumen, jumlah, harga beli, dan tanggal kedaluwarsa.</li>
+                    <li><strong>Stok bahan mentah</strong> PT Produksi per lot, lengkap dengan FEFO seperti bahan jadi.</li>
+                    <li><strong>Penerimaan dari pemasok</strong>: nomor dokumen, jumlah, dan harga beli.</li>
                     <li><strong>Pemakaian per batch</strong>: resep produksi (bahan baku per satuan hasil) mengurangi stok bahan mentah otomatis saat batch selesai.</li>
                     <li><strong>HPP produksi</strong> per item dari harga beli bahan, menggantikan "biaya produksi (estimasi)" di Master Item.</li>
                     <li><strong>Hasil dibanding bahan terpakai</strong> (yield) dan selisih pemakaian aktual dengan resep.</li>
-                    <li><strong>Stok minimum &amp; pengadaan</strong> bahan mentah, termasuk peringatan menipis dan kedaluwarsa.</li>
+                    <li><strong>Stok minimum &amp; pengadaan</strong> bahan mentah, termasuk peringatan menipis.</li>
                     <li><strong>Laporan keuangan PT Produksi</strong> yang memuat biaya produksi dan susut bahan baku.</li>
                 </ul>
             </x-filament::section>

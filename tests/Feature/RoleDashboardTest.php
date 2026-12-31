@@ -16,6 +16,7 @@ use App\Filament\Widgets\SalesTodayWidget;
 use App\Filament\Widgets\SalesTrendChart;
 use App\Filament\Widgets\ScmPipelineWidget;
 use App\Filament\Widgets\ShippingQueueWidget;
+use App\Filament\Widgets\StockAlertMonitorWidget;
 use App\Filament\Widgets\TopProductsChart;
 use App\Filament\Widgets\WarehouseStockWidget;
 use App\Filament\Widgets\WeatherVsRevenueWidget;
@@ -74,7 +75,7 @@ class RoleDashboardTest extends TestCase
         $mgmt = [
             SalesTodayWidget::class, WeatherVsRevenueWidget::class, KasRecapWidget::class,
             PeriodKpiWidget::class, SalesTrendChart::class, TopProductsChart::class, PeakHoursChart::class, OutletComparisonChart::class,
-            $quick,
+            StockAlertMonitorWidget::class, $quick,
         ];
 
         return [
@@ -96,7 +97,7 @@ class RoleDashboardTest extends TestCase
             ProductionQueueWidget::class, ProductionTargetWidget::class, WarehouseStockWidget::class,
             PackingQueueWidget::class, ShippingQueueWidget::class, RegionApprovalWidget::class,
             PeriodKpiWidget::class, SalesTrendChart::class, TopProductsChart::class, PeakHoursChart::class, OutletComparisonChart::class,
-            QuickActionsWidget::class,
+            StockAlertMonitorWidget::class, QuickActionsWidget::class,
         ];
 
         $this->actingAs($this->userWithRole($role));
@@ -118,9 +119,24 @@ class RoleDashboardTest extends TestCase
 
         // Manajemen: filter periode & outlet tampil.
         $this->actingAs($this->userWithRole('admin_pusat'));
+        $this->assertContains(StockAlertMonitorWidget::class, Filament::getWidgets());
         Livewire::test(Dashboard::class)
+            ->assertSeeHtml('wire:poll.60s="checkLowStock"')
             ->assertSee('Semua outlet')
             ->assertSee('30 hari terakhir');
+    }
+
+    public function test_stock_alert_monitor_polls_from_the_management_dashboard(): void
+    {
+        Filament::setCurrentPanel('admin');
+        $this->actingAs($this->userWithRole('admin_pusat'));
+
+        $this->assertFalse(StockAlertMonitorWidget::isLazyLoaded());
+
+        Livewire::test(StockAlertMonitorWidget::class)
+            ->assertSeeHtml('wire:poll.60s="checkLowStock"')
+            ->call('checkLowStock')
+            ->assertDispatched('stock-alerts-checked');
     }
 
     public function test_financial_widgets_are_hidden_from_all_operational_roles(): void

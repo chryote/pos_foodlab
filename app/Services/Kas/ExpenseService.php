@@ -120,14 +120,8 @@ class ExpenseService
                 throw new RuntimeException("Jumlah {$ingredient->name} harus lebih dari 0.");
             }
 
-            if ($ingredient->track_expiry) {
-                if (empty($row['expiry_date'])) {
-                    throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} wajib diisi.");
-                }
-
-                if (Carbon::parse($row['expiry_date'])->startOfDay()->lt(today())) {
-                    throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} tidak boleh di masa lalu.");
-                }
+            if ($ingredient->track_expiry && ! empty($row['expiry_date']) && Carbon::parse($row['expiry_date'])->startOfDay()->lt(today())) {
+                throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} tidak boleh di masa lalu.");
             }
         }
 
@@ -147,7 +141,11 @@ class ExpenseService
             foreach ($items as $row) {
                 $ingredient = $ingredients[$row['ingredient_id']];
                 $qty = (float) $row['qty'];
-                $expiry = $ingredient->track_expiry ? Carbon::parse($row['expiry_date'])->startOfDay() : null;
+                $expiry = $ingredient->track_expiry && ! empty($row['expiry_date'])
+                    ? Carbon::parse($row['expiry_date'])->startOfDay()
+                    : ($ingredient->track_expiry && $ingredient->shelf_life_days
+                        ? today()->addDays((int) $ingredient->shelf_life_days)
+                        : null);
 
                 $expense->items()->create(['ingredient_id' => $ingredient->id, 'qty' => $qty, 'expiry_date' => $expiry?->toDateString()]);
 

@@ -31,7 +31,7 @@
         <thead>
             <tr>
                 <th>#</th><th>Kode</th><th>Bahan</th><th>Satuan</th><th class="num">Rencana</th>
-                <th class="num">Hasil (isi manual)</th><th>Kedaluwarsa</th>
+                <th class="num">Hasil (isi manual)</th>
             </tr>
         </thead>
         <tbody>
@@ -43,13 +43,6 @@
                     <td>{{ $row['ingredient']->unit }}</td>
                     <td class="num">{{ $fmt($row['qty']) }}</td>
                     <td class="num" style="width: 90px;">&nbsp;</td>
-                    <td style="width: 90px;">
-                        @if ($row['ingredient']->track_expiry)
-                            <span class="muted" style="font-size: 9px;">default +{{ $row['ingredient']->shelf_life_days ?? '—' }} hari</span>
-                        @else
-                            <span class="muted">—</span>
-                        @endif
-                    </td>
                 </tr>
             @endforeach
         </tbody>

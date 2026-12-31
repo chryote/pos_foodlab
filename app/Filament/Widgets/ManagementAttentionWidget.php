@@ -7,7 +7,6 @@ use App\Filament\Pages\LaporanPacking;
 use App\Filament\Pages\LaporanPengiriman;
 use App\Filament\Pages\LaporanRegion;
 use App\Filament\Pages\PantauScm;
-use App\Filament\Pages\TelusurLot;
 use App\Filament\Resources\CancellationRequests\CancellationRequestResource;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\CashHandover;
@@ -17,8 +16,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * Manajer Holding / Owner — daftar "Perlu perhatian" di dasbor: peringatan (stok kosong, QC gagal, selisih kas besar, lot
- * kedaluwarsa) dan antrean kerja yang TERTAHAN (setoran, penerimaan, tagihan, gaji, PO/retur menunggu SPV Regional).
+ * Manajer Holding / Owner — daftar "Perlu perhatian" di dasbor: peringatan (stok kosong, QC gagal, selisih kas besar) dan
+ * antrean kerja yang TERTAHAN (setoran, penerimaan, tagihan, gaji, PO/retur menunggu SPV Regional).
  * Hanya untuk dilihat: tiap baris menaut ke halaman laporan yang menjelaskannya, bukan ke halaman aksi.
  */
 class ManagementAttentionWidget extends Widget
@@ -44,7 +43,6 @@ class ManagementAttentionWidget extends Widget
             'handover_confirm', 'po_approval', 'return_approval', 'alert_selisih_kas', 'outlet_tanpa_spv' => LaporanRegion::getUrl(),
             'payroll_finalize', 'payroll_pay' => LaporanKeuangan::getUrl(),
             'alert_stok_kosong', 'alert_stok_gudang' => PantauScm::getUrl(),
-            'alert_kedaluwarsa', 'alert_kedaluwarsa_outlet' => TelusurLot::getUrl(),
             'alert_qc_gagal' => LaporanPacking::getUrl(),
             default => null,
         };

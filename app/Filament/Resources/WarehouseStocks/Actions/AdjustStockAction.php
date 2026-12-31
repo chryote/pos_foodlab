@@ -4,10 +4,8 @@ namespace App\Filament\Resources\WarehouseStocks\Actions;
 
 use App\Filament\Support\CompanyRoleAccess;
 use App\Services\Scm\WarehouseStockService;
-use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
-use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -23,13 +21,6 @@ use RuntimeException;
 /** Koreksi stok (stock opname) — dipakai di daftar dan halaman detail Stok Gudang. */
 class AdjustStockAction
 {
-    /** Stok bertambah untuk bahan yang mencatat kedaluwarsa → lot koreksi baru butuh tanggal kedaluwarsa. */
-    private static function needsExpiry($record, Get $get): bool
-    {
-        return (bool) $record->ingredient->track_expiry
-            && (float) ($get('counted') ?? 0) > (float) $record->current_stock + 1e-9;
-    }
-
     /** Rincian konflik cadangan untuk jumlah hitung fisik yang sedang diketik (null bila aman). */
     private static function conflict($record, Get $get): ?array
     {
@@ -65,13 +56,6 @@ class AdjustStockAction
                     ->minValue(0)
                     ->required()
                     ->live(onBlur: true),
-                DatePicker::make('expiry_date')
-                    ->label('Kedaluwarsa stok yang ditambahkan')
-                    ->minDate(now()->startOfDay())
-                    ->default($record->ingredient->shelf_life_days ? now()->addDays($record->ingredient->shelf_life_days)->toDateString() : null)
-                    ->helperText('Terisi dari masa simpan bahan; ubah sesuai tanggal di kemasan.')
-                    ->visible(fn (Get $get) => self::needsExpiry($record, $get))
-                    ->required(fn (Get $get) => self::needsExpiry($record, $get)),
                 Text::make(fn (Get $get) => ($c = self::conflict($record, $get))
                     ? 'Perhatian: stok layak kemas setelah koreksi ('.rtrim(rtrim(number_format($c['after'], 4, ',', '.'), '0'), ',').') lebih kecil dari yang dicadangkan untuk batch yang belum dikemas: '
                         .collect($c['batches'])->map(fn ($b) => $b['batch_no'].' ('.rtrim(rtrim(number_format($b['qty'], 4, ',', '.'), '0'), ',').')')->implode(', ')
@@ -105,7 +89,7 @@ class AdjustStockAction
                         $data['reason'],
                         $data['note'] ?? null,
                         Auth::user(),
-                        ! empty($data['expiry_date']) ? Carbon::parse($data['expiry_date']) : null,
+                        null,
                         (bool) ($data['confirm_reserved'] ?? false),
                         isset($data['expected_current_stock']) && is_numeric($data['expected_current_stock'])
                             ? (float) $data['expected_current_stock']

@@ -8,13 +8,16 @@ use App\Filament\Resources\DeliveryInvoices\DeliveryInvoiceResource;
 use App\Filament\Resources\PackingOrders\PackingOrderResource;
 use App\Filament\Resources\ProductionBatches\ProductionBatchResource;
 use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
+use App\Filament\Resources\Shipments\ShipmentResource;
 use App\Filament\Resources\WarehouseStocks\WarehouseStockResource;
 use App\Filament\Support\AdminPusatAccess;
+use App\Filament\Support\CompanyRoleAccess;
 use App\Models\DeliveryInvoice;
 use App\Models\PackingOrder;
 use App\Models\Payslip;
 use App\Models\ProductionBatch;
 use App\Models\ReturnRequest;
+use App\Models\Shipment;
 use App\Models\WarehouseStockMovement;
 use App\Services\Pdf\DocumentPdf;
 use Carbon\Carbon;
@@ -44,8 +47,9 @@ class Documents
         'package_labels' => ['model' => PackingOrder::class, 'label' => 'Label paket'],
         'packing_destruction' => ['model' => PackingOrder::class, 'label' => 'BA pemusnahan paket'],
         'lot_discard' => ['model' => WarehouseStockMovement::class, 'label' => 'BA pembuangan lot'],
-        'delivery_note' => ['model' => \App\Models\Shipment::class, 'label' => 'Surat jalan'],
+        'delivery_note' => ['model' => Shipment::class, 'label' => 'Surat jalan'],
         'return_note' => ['model' => ReturnRequest::class, 'label' => 'Nota retur'],
+        'outlet_restock' => ['model' => null, 'label' => 'Order dan invoice re-stok outlet'],
     ];
 
     public static function exists(string $doc): bool
@@ -76,8 +80,9 @@ class Documents
             'production_order', 'lot_labels' => $record && ProductionBatchResource::canView($record),
             'packing_list', 'pick_list', 'package_labels', 'packing_destruction' => $record && PackingOrderResource::canView($record),
             'lot_discard' => $record !== null && WarehouseStockResource::canViewAny(),
-            'delivery_note' => $record && \App\Filament\Resources\Shipments\ShipmentResource::canView($record),
+            'delivery_note' => $record && ShipmentResource::canView($record),
             'return_note' => $record && ReturnRequestResource::canView($record),
+            'outlet_restock' => CompanyRoleAccess::management(),
             default => false,
         };
     }
@@ -101,6 +106,10 @@ class Documents
             'lot_discard' => $pdf->lotDiscard($record),
             'delivery_note' => $pdf->deliveryNote($record),
             'return_note' => $pdf->returnNote($record),
+            'outlet_restock' => $pdf->outletRestockOrder(
+                (int) ($params['outlet_id'] ?? 0),
+                (string) ($params['invoice_code'] ?? ''),
+            ),
         };
     }
 

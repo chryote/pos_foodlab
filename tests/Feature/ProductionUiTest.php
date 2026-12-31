@@ -140,16 +140,14 @@ class ProductionUiTest extends TestCase
 
     // ---- Batch ------------------------------------------------------------
 
-    public function test_finish_action_records_lot_with_chosen_expiry(): void
+    public function test_finish_action_records_lot_with_default_shelf_life(): void
     {
         $po = $this->approvedPo(300);
         $batch = app(ProductionBatchService::class)->start($po, $this->spvProduksi);
         $this->actingAs($this->spvProduksi);
-        $expiry = now()->addDays(45)->toDateString();
-
         Livewire::test(ListProductionBatches::class)
             ->callAction(TestAction::make('finish')->table($batch), [
-                'items' => [['ingredient_id' => $this->milk->id, 'track_expiry' => true, 'plan_qty' => 300, 'qty_dihasilkan' => 290, 'expiry_date' => $expiry]],
+                'items' => [['ingredient_id' => $this->milk->id, 'track_expiry' => true, 'plan_qty' => 300, 'qty_dihasilkan' => 290]],
                 'shortfall_reason' => 'kendala_alat',
                 'create_backorder' => true,
             ])
@@ -159,7 +157,7 @@ class ProductionUiTest extends TestCase
 
         $lot = WarehouseStockLot::where('ingredient_id', $this->milk->id)->first();
         $this->assertEquals(290, $lot->qty_remaining);
-        $this->assertSame($expiry, $lot->expiry_date->toDateString());
+        $this->assertSame(now()->addDays(30)->toDateString(), $lot->expiry_date->toDateString());
         $this->assertEquals(300, $batch->items()->first()->qty_rencana);
     }
 
@@ -251,7 +249,7 @@ class ProductionUiTest extends TestCase
 
     // ---- Lonceng, peringatan, laporan ------------------------------------
 
-    public function test_task_inbox_separates_rework_and_warns_about_expiring_lots(): void
+    public function test_task_inbox_separates_rework_without_expiry_alerts(): void
     {
         [, $batch, $packing] = $this->packedFailedPackage();
         $this->approvedPo();                       // order baru biasa
@@ -269,8 +267,7 @@ class ProductionUiTest extends TestCase
         $this->assertSame(1, collect($inbox['tasks'])->firstWhere('key', 'po_rework')['count']);
         $this->assertSame(1, collect($inbox['tasks'])->firstWhere('key', 'po_produksi')['count']);   // rework tidak dihitung dua kali
 
-        $alert = collect($inbox['alerts'])->firstWhere('key', 'alert_kedaluwarsa');
-        $this->assertSame(1, $alert['count']);                                                       // hanya lot ≤ 30 hari
+        $this->assertNotContains('alert_kedaluwarsa', array_column($inbox['alerts'], 'key'));
 
         $packInbox = app(TaskInboxService::class)->forUser($this->spvPacking);
         $this->assertNotContains('qc_failed', array_column($packInbox['tasks'], 'key'));            // sudah dimusnahkan
@@ -284,14 +281,14 @@ class ProductionUiTest extends TestCase
         $this->assertContains('qc_failed', $keys);
     }
 
-    public function test_expiry_widget_only_shows_for_spv_produksi_when_there_are_lots_to_watch(): void
+    public function test_expiry_widget_remains_hidden_even_when_lots_exist(): void
     {
         $this->actingAs($this->spvProduksi);
         $this->assertFalse(ExpiryWatchWidget::canView());
 
         WarehouseStockLot::create(['company_id' => $this->produksi->id, 'ingredient_id' => $this->milk->id, 'lot_no' => 'L1', 'source' => 'produksi',
             'expiry_date' => now()->subDay()->toDateString(), 'qty_received' => 5, 'qty_remaining' => 5, 'received_at' => now()]);
-        $this->assertTrue(ExpiryWatchWidget::canView());
+        $this->assertFalse(ExpiryWatchWidget::canView());
 
         $this->actingAs($this->spvPacking);
         $this->assertFalse(ExpiryWatchWidget::canView());

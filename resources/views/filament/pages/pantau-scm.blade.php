@@ -34,15 +34,11 @@
             </div>
         </x-filament::section>
 
-        <x-filament::section heading="Stok & kedaluwarsa">
-            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <x-filament::section heading="Stok">
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 @foreach ([
                     ['Gudang kosong', $stock['kosong'], $stock['kosong'] > 0],
                     ['Gudang menipis', $stock['menipis'], $stock['menipis'] > 0],
-                    ['Lot gudang lewat', $stock['gudangLewat'], $stock['gudangLewat'] > 0],
-                    ['Lot gudang segera', $stock['gudangSegera'], false],
-                    ['Lot outlet lewat', $stock['outletLewat'], $stock['outletLewat'] > 0],
-                    ['Lot outlet segera', $stock['outletSegera'], false],
                 ] as [$label, $value, $bad])
                     <div class="{{ $card }}">
                         <div class="text-xs text-gray-500 dark:text-gray-400">{{ $label }}</div>
@@ -60,34 +56,6 @@
                 </ul>
             @endif
 
-            @if ($stock['outletLots']->isNotEmpty())
-                <h3 class="mt-4 text-sm font-semibold text-gray-950 dark:text-white">Lot di outlet yang lewat / segera kedaluwarsa</h3>
-                <div class="mt-2 overflow-x-auto">
-                    <table class="w-full text-sm">
-                        <thead>
-                            <tr class="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                                <th class="py-1.5 pr-4 font-medium">Outlet</th>
-                                <th class="py-1.5 pr-4 font-medium">Bahan</th>
-                                <th class="py-1.5 pr-4 font-medium">Lot</th>
-                                <th class="py-1.5 pr-4 text-right font-medium">Sisa</th>
-                                <th class="py-1.5 font-medium">Kedaluwarsa</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                            @foreach ($stock['outletLots'] as $l)
-                                @php $over = $l->expiry_date->isBefore(today()); @endphp
-                                <tr>
-                                    <td class="py-1.5 pr-4">{{ $l->outlet->name }}</td>
-                                    <td class="py-1.5 pr-4">{{ $l->ingredient->name }}</td>
-                                    <td class="py-1.5 pr-4 font-mono text-xs">{{ $l->lot_no }}</td>
-                                    <td class="py-1.5 pr-4 text-right">{{ rtrim(rtrim(number_format((float) $l->qty_remaining, 2, ',', '.'), '0'), ',') }} {{ $l->ingredient->unit }}</td>
-                                    <td class="py-1.5 {{ $over ? 'font-semibold text-danger-600 dark:text-danger-400' : '' }}">{{ $l->expiry_date->translatedFormat('d M Y') }}{{ $over ? ' (lewat)' : '' }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            @endif
         </x-filament::section>
 
         <x-filament::section heading="Mutu & susut — 30 hari terakhir">

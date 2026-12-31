@@ -3,12 +3,16 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Support\AdminPusatAccess;
+use App\Models\DeliveryInvoice;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Outlet;
+use App\Models\StockMovement;
+use App\Models\StockThreshold;
 use App\Models\User;
 use App\Services\Pos\OutletLotService;
 use App\Services\Stk\InventoryLedgerService;
+use App\Support\Documents;
 use Carbon\Carbon;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -22,6 +26,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Locked;
@@ -34,6 +39,14 @@ class OutletStockAdjustment extends Page
     protected static ?string $title = 'Input / Koreksi Stok Outlet';
 
     protected static ?string $slug = 'input-koreksi-stok-outlet';
+
+    public function getBreadcrumbs(): array
+    {
+        return [
+            PantauStok::getUrl() => PantauStok::getNavigationLabel(),
+            static::getUrl() => static::getTitle(),
+        ];
+    }
 
     /** @var array{outlet_id:string,mode:string,reason:string,invoice_code:string,note:string} */
     public array $stockFormData = [
@@ -57,6 +70,28 @@ class OutletStockAdjustment extends Page
     /** @var array<int, string> */
     #[Locked]
     public array $idempotencyKeys = [];
+
+    #[Locked]
+    public bool $isRestockDraft = false;
+
+    #[Locked]
+    public ?int $invoiceScopeId = null;
+
+    #[Locked]
+    public ?string $invoiceScopeCode = null;
+
+    #[Locked]
+    public ?int $invoiceScopeOutletId = null;
+
+    /** @var array<int, int> */
+    #[Locked]
+    public array $invoiceIngredientIds = [];
+
+    #[Locked]
+    public ?string $lastSavedRestockInvoiceCode = null;
+
+    #[Locked]
+    public ?int $lastSavedRestockOutletId = null;
 
     public static function canAccess(): bool
     {
@@ -84,8 +119,69 @@ class OutletStockAdjustment extends Page
             $this->stockFormData['reason'] = $mode === 'set' ? 'stock_opname' : 'stok_awal';
         }
 
+        $reason = request()->query('reason');
+        if (is_string($reason) && array_key_exists($reason, OutletLotService::ADMIN_REASONS)) {
+            $this->stockFormData['reason'] = $reason;
+        }
+
+        if (request()->query('invoice_id') !== null) {
+            $invoiceId = request()->query('invoice_id');
+            abort_unless(is_numeric($invoiceId), 422, 'Invoice penerimaan tidak valid.');
+
+            $invoice = DeliveryInvoice::query()
+                ->where('status', 'disetujui')
+                ->whereNotNull('stock_posted_at')
+                ->with('items:id,delivery_invoice_id,ingredient_id')
+                ->findOrFail((int) $invoiceId);
+            $this->invoiceScopeId = $invoice->id;
+            $this->invoiceIngredientIds = $invoice->items
+                ->pluck('ingredient_id')
+                ->map(fn (int|string $ingredientId): int => (int) $ingredientId)
+                ->unique()
+                ->values()
+                ->all();
+            abort_if($this->invoiceIngredientIds === [], 422, 'Invoice tidak memiliki item untuk dikoreksi.');
+            $this->stockFormData['outlet_id'] = (string) $invoice->outlet_id;
+            $this->stockFormData['mode'] = 'set';
+            $this->stockFormData['reason'] = 'stock_opname';
+
+            abort_if(
+                request()->query('restock') !== null || request()->query('ingredient_id') !== null,
+                422,
+                'Parameter item tambahan tidak diizinkan untuk koreksi invoice.',
+            );
+        }
+
+        if (request()->query('invoice_code') !== null) {
+            abort_if($this->invoiceScopeId !== null, 422, 'Pilih satu sumber invoice untuk koreksi.');
+
+            $invoiceCode = request()->query('invoice_code');
+            abort_unless(is_string($invoiceCode) && trim($invoiceCode) !== '', 422, 'Kode invoice tidak valid.');
+            $outletId = $this->stockFormData['outlet_id'];
+            abort_unless(is_numeric($outletId), 422, 'Outlet invoice tidak valid.');
+
+            $this->invoiceScopeCode = trim($invoiceCode);
+            $this->invoiceScopeOutletId = (int) $outletId;
+            $this->invoiceIngredientIds = $this->invoiceCodeIngredientIds($this->invoiceScopeOutletId, $this->invoiceScopeCode);
+            abort_if($this->invoiceIngredientIds === [], 404, 'Invoice tidak memiliki item stok masuk untuk dikoreksi.');
+            $this->stockFormData['mode'] = 'set';
+            $this->stockFormData['reason'] = 'stock_opname';
+
+            abort_if(request()->query('restock') !== null || request()->query('ingredient_id') !== null, 422, 'Parameter item tambahan tidak diizinkan untuk koreksi invoice.');
+        }
+
         if (filled($this->stockFormData['outlet_id'])) {
             $this->loadOutletRows();
+
+            if ($this->isInvoiceScoped()) {
+                $this->loadInvoiceRows();
+            }
+        }
+
+        $restockItems = request()->query('restock');
+        if ($restockItems !== null) {
+            $this->isRestockDraft = true;
+            $this->loadRestockDraft($restockItems);
         }
 
         $ingredientId = request()->query('ingredient_id');
@@ -108,6 +204,11 @@ class OutletStockAdjustment extends Page
             ->orderBy('name')
             ->pluck('name', 'id')
             ->all();
+    }
+
+    public function isInvoiceScoped(): bool
+    {
+        return $this->invoiceScopeId !== null || $this->invoiceScopeCode !== null;
     }
 
     /** @return Collection<int, Ingredient> */
@@ -153,6 +254,7 @@ class OutletStockAdjustment extends Page
                         ->searchable()
                         ->native(false)
                         ->required()
+                        ->disabled(fn (): bool => $this->isInvoiceScoped())
                         ->live(),
                     Select::make('mode')
                         ->label('Jenis Pembaruan')
@@ -162,17 +264,22 @@ class OutletStockAdjustment extends Page
                         ])
                         ->native(false)
                         ->required()
+                        ->disabled(fn (): bool => $this->isRestockDraft || $this->isInvoiceScoped())
                         ->live(),
                     Select::make('reason')
                         ->label('Alasan')
                         ->options(OutletLotService::ADMIN_REASONS)
                         ->native(false)
                         ->required()
+                        ->disabled(fn (): bool => $this->isRestockDraft || $this->isInvoiceScoped())
                         ->live(),
                     TextInput::make('invoice_code')
                         ->label('Kode Invoice')
                         ->placeholder('Contoh: INV20261230')
-                        ->helperText('Opsional, hanya huruf dan angka (alfanumerik).')
+                        ->helperText(fn (Get $get): string => $get('reason') === 'tambahan_pusat'
+                            ? 'Wajib diisi untuk order re-stok; hanya huruf dan angka (alfanumerik).'
+                            : 'Opsional, hanya huruf dan angka (alfanumerik).')
+                        ->required(fn (Get $get): bool => $get('reason') === 'tambahan_pusat')
                         ->maxLength(64)
                         ->rules(['alpha_num:ascii'])
                         ->extraInputAttributes(['pattern' => '[A-Za-z0-9]*']),
@@ -214,6 +321,12 @@ class OutletStockAdjustment extends Page
 
     public function updatedStockFormData(mixed $value, ?string $key = null): void
     {
+        abort_if($this->isRestockDraft && in_array($key, ['outlet_id', 'mode', 'reason'], true), 422, 'Data utama order re-stok tidak dapat diubah.');
+        abort_if($this->isInvoiceScoped() && in_array($key, ['outlet_id', 'mode', 'reason'], true), 422, 'Data utama koreksi invoice tidak dapat diubah.');
+
+        $this->lastSavedRestockInvoiceCode = null;
+        $this->lastSavedRestockOutletId = null;
+
         if ($key === 'outlet_id') {
             $this->resetValidation();
             $this->rows = [];
@@ -242,6 +355,12 @@ class OutletStockAdjustment extends Page
         }
     }
 
+    public function updatedRows(): void
+    {
+        $this->lastSavedRestockInvoiceCode = null;
+        $this->lastSavedRestockOutletId = null;
+    }
+
     public function updatedIngredientPickerData(mixed $value, ?string $key = null): void
     {
         if ($key !== 'ingredient_id' || ! is_numeric($value)) {
@@ -254,6 +373,8 @@ class OutletStockAdjustment extends Page
 
     public function addIngredient(int $ingredientId): void
     {
+        abort_if($this->isInvoiceScoped(), 422, 'Item pada koreksi invoice tidak dapat diubah.');
+
         if (blank($this->stockFormData['outlet_id']) || ! Outlet::query()->where('is_active', true)->whereKey($this->stockFormData['outlet_id'])->exists()) {
             $this->addError('stockFormData.outlet_id', 'Pilih outlet aktif terlebih dahulu.');
 
@@ -283,6 +404,8 @@ class OutletStockAdjustment extends Page
 
     public function removeIngredient(int $ingredientId): void
     {
+        abort_if($this->isInvoiceScoped(), 422, 'Item pada koreksi invoice tidak dapat diubah.');
+
         unset(
             $this->rows[$ingredientId],
             $this->expectedCurrentStocks[$ingredientId],
@@ -294,15 +417,62 @@ class OutletStockAdjustment extends Page
     {
         abort_unless(self::canAccess(), 403);
 
+        if ($this->invoiceScopeId !== null) {
+            $invoice = DeliveryInvoice::query()
+                ->with('items:id,delivery_invoice_id,ingredient_id')
+                ->whereKey($this->invoiceScopeId)
+                ->where('status', 'disetujui')
+                ->whereNotNull('stock_posted_at')
+                ->firstOrFail();
+            $currentIngredientIds = $invoice->items
+                ->pluck('ingredient_id')
+                ->map(fn (int|string $ingredientId): int => (int) $ingredientId)
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+            $scopedIngredientIds = collect($this->invoiceIngredientIds)->sort()->values()->all();
+
+            abort_unless(
+                (int) $invoice->outlet_id === (int) $this->stockFormData['outlet_id']
+                    && $currentIngredientIds === $scopedIngredientIds,
+                422,
+                'Item invoice berubah. Muat ulang halaman sebelum melanjutkan.',
+            );
+        }
+        if ($this->invoiceScopeCode !== null && $this->invoiceScopeOutletId !== null) {
+            $currentIngredientIds = $this->invoiceCodeIngredientIds($this->invoiceScopeOutletId, $this->invoiceScopeCode);
+            $scopedIngredientIds = collect($this->invoiceIngredientIds)->sort()->values()->all();
+
+            abort_unless(
+                (int) $this->stockFormData['outlet_id'] === $this->invoiceScopeOutletId
+                    && $currentIngredientIds === $scopedIngredientIds,
+                422,
+                'Item invoice berubah. Muat ulang halaman sebelum melanjutkan.',
+            );
+        }
+
+        $ingredientIdRules = [
+            'required',
+            'integer',
+            'distinct',
+            Rule::exists('ingredients', 'id')->where('is_active', true),
+        ];
+        if ($this->isInvoiceScoped()) {
+            $ingredientIdRules[] = Rule::in($this->invoiceIngredientIds);
+        }
+
         $validated = $this->validate([
             'stockFormData.outlet_id' => ['required', 'integer', Rule::exists('outlets', 'id')->where('is_active', true)],
             'stockFormData.mode' => ['required', Rule::in(['add', 'set'])],
             'stockFormData.reason' => ['required', Rule::in(array_keys(OutletLotService::ADMIN_REASONS))],
-            'stockFormData.invoice_code' => ['nullable', 'string', 'max:64', 'alpha_num:ascii'],
+            'stockFormData.invoice_code' => ['required_if:stockFormData.reason,tambahan_pusat', 'nullable', 'string', 'max:64', 'alpha_num:ascii'],
             'stockFormData.note' => ['nullable', 'string', 'max:200', 'required_if:stockFormData.reason,lainnya'],
             'rows' => ['required', 'array', 'min:1'],
-            'rows.*.ingredient_id' => ['required', 'integer', 'distinct', Rule::exists('ingredients', 'id')->where('is_active', true)],
+            'rows.*.ingredient_id' => $ingredientIdRules,
             'rows.*.qty' => ['nullable', 'integer', 'min:0'],
+            'rows.*.min_qty' => ['required', 'numeric', 'min:0', 'max:9999999999.9999'],
+            'rows.*.par_qty' => ['required', 'numeric', 'min:0', 'max:9999999999.9999'],
             'rows.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
             'rows.*.lot_no' => ['nullable', 'string', 'max:50'],
             'rows.*.expiry_date' => ['nullable', 'date', 'after_or_equal:today'],
@@ -316,8 +486,37 @@ class OutletStockAdjustment extends Page
         $mode = $validated['stockFormData']['mode'];
 
         $updates = [];
+        $thresholds = StockThreshold::query()
+            ->where('outlet_id', $outlet->id)
+            ->whereIn('ingredient_id', collect($validated['rows'])->pluck('ingredient_id'))
+            ->get()
+            ->keyBy('ingredient_id');
+        $thresholdUpdates = [];
 
         foreach ($validated['rows'] as $rowKey => $row) {
+            $ingredientId = (int) $row['ingredient_id'];
+
+            if ((int) $rowKey !== $ingredientId || ! array_key_exists($ingredientId, $this->expectedCurrentStocks)) {
+                abort(422, 'Muat ulang halaman sebelum menyimpan perubahan stok.');
+            }
+
+            $minQty = (float) $row['min_qty'];
+            $parQty = (float) $row['par_qty'];
+
+            if ($parQty <= $minQty) {
+                $this->addError("rows.{$ingredientId}.par_qty", 'Stok maksimum harus lebih besar dari stok minimum.');
+
+                return;
+            }
+
+            $existingThreshold = $thresholds->get($ingredientId);
+            if (! $existingThreshold || abs((float) $existingThreshold->min_qty - $minQty) > 1e-9 || abs((float) $existingThreshold->par_qty - $parQty) > 1e-9) {
+                $thresholdUpdates[$ingredientId] = [
+                    'min_qty' => $minQty,
+                    'par_qty' => $parQty,
+                ];
+            }
+
             if ($row['qty'] === null || $row['qty'] === '') {
                 continue;
             }
@@ -332,10 +531,6 @@ class OutletStockAdjustment extends Page
                 ->findOrFail((int) $row['ingredient_id']);
             $ingredientId = (int) $ingredient->id;
 
-            if ((int) $rowKey !== $ingredientId || ! array_key_exists($ingredientId, $this->expectedCurrentStocks)) {
-                abort(422, 'Muat ulang halaman sebelum menyimpan perubahan stok.');
-            }
-
             $expectedCurrentStock = (float) $this->expectedCurrentStocks[$ingredientId];
 
             if ($mode === 'set' && abs($qty - $expectedCurrentStock) < 1e-9) {
@@ -349,12 +544,6 @@ class OutletStockAdjustment extends Page
             }
 
             $willIncrease = $mode === 'add' || $qty > $expectedCurrentStock + 1e-9;
-            if ($ingredient->track_expiry && $willIncrease && blank($row['expiry_date'] ?? null) && ! $ingredient->shelf_life_days) {
-                $this->addError("rows.{$ingredientId}.expiry_date", 'Tanggal kedaluwarsa wajib diisi untuk bahan ini.');
-
-                return;
-            }
-
             $updates[] = [
                 'ingredient' => $ingredient,
                 'qty' => $qty,
@@ -366,8 +555,8 @@ class OutletStockAdjustment extends Page
             ];
         }
 
-        if ($updates === []) {
-            $this->addError('rows', 'Isi jumlah pada minimal satu baris yang akan diperbarui.');
+        if ($updates === [] && $thresholdUpdates === []) {
+            $this->addError('rows', 'Tidak ada perubahan stok atau batas minimum/maksimum untuk disimpan.');
 
             return;
         }
@@ -377,7 +566,14 @@ class OutletStockAdjustment extends Page
             : null;
 
         try {
-            DB::transaction(function () use ($updates, $outlet, $user, $lots, $validated, $mode, $invoiceCode): void {
+            DB::transaction(function () use ($updates, $thresholdUpdates, $outlet, $user, $lots, $validated, $mode, $invoiceCode): void {
+                foreach ($thresholdUpdates as $ingredientId => $threshold) {
+                    StockThreshold::updateOrCreate(
+                        ['outlet_id' => $outlet->id, 'ingredient_id' => $ingredientId],
+                        $threshold,
+                    );
+                }
+
                 foreach ($updates as $update) {
                     $lots->adminUpdateStock(
                         $outlet,
@@ -407,12 +603,36 @@ class OutletStockAdjustment extends Page
             return;
         }
 
+        if ($mode === 'add' && $validated['stockFormData']['reason'] === 'tambahan_pusat' && $invoiceCode !== null) {
+            $this->lastSavedRestockInvoiceCode = $invoiceCode;
+            $this->lastSavedRestockOutletId = $outlet->id;
+
+            Notification::make()
+                ->title('Order re-stok berhasil disimpan. Order dan invoice siap dicetak.')
+                ->success()
+                ->send();
+
+            return;
+        }
+
         Notification::make()
             ->title('Pembaruan stok berhasil disimpan.')
             ->success()
             ->send();
 
         $this->redirect(PantauStok::getUrl(), navigate: true);
+    }
+
+    public function restockPrintUrl(): ?string
+    {
+        if (! $this->lastSavedRestockInvoiceCode || ! $this->lastSavedRestockOutletId) {
+            return null;
+        }
+
+        return Documents::printUrl('outlet_restock', null, [
+            'outlet_id' => $this->lastSavedRestockOutletId,
+            'invoice_code' => $this->lastSavedRestockInvoiceCode,
+        ]);
     }
 
     private function loadOutletRows(): void
@@ -433,7 +653,16 @@ class OutletStockAdjustment extends Page
         $this->rows = [];
         $this->expectedCurrentStocks = [];
         $this->idempotencyKeys = [];
-        $ledgerRows = $this->latestLedgerRows($outlet->id);
+        $ledgerRows = $this->ledgerRows($outlet->id);
+        $latestLedgerRows = $ledgerRows->unique('ingredient_id')->keyBy('ingredient_id');
+        $latestIncomingPrices = $ledgerRows
+            ->filter(fn (array $row): bool => $row['incoming_price'] !== null)
+            ->unique('ingredient_id')
+            ->mapWithKeys(fn (array $row): array => [$row['ingredient_id'] => (float) $row['incoming_price']]);
+        $thresholds = StockThreshold::query()
+            ->where('outlet_id', $outlet->id)
+            ->get()
+            ->keyBy('ingredient_id');
 
         IngredientStock::query()
             ->where('outlet_id', $outlet->id)
@@ -441,28 +670,83 @@ class OutletStockAdjustment extends Page
             ->with('ingredient')
             ->orderBy('ingredient_id')
             ->get()
-            ->each(function (IngredientStock $stock) use ($ledgerRows): void {
+            ->each(function (IngredientStock $stock) use ($latestLedgerRows, $latestIncomingPrices, $thresholds): void {
                 if ($stock->ingredient) {
-                    $ledgerRow = $ledgerRows->get($stock->ingredient_id);
+                    $ledgerRow = $latestLedgerRows->get($stock->ingredient_id);
+                    $threshold = $thresholds->get($stock->ingredient_id);
                     $currentStock = $ledgerRow === null
                         ? (float) $stock->current_stock
                         : (float) $ledgerRow['balance_unit'];
-                    $balancePrice = $ledgerRow['balance_price'] ?? 0;
+                    $balancePrice = $latestIncomingPrices->get($stock->ingredient_id)
+                        ?? $ledgerRow['balance_price']
+                        ?? (float) $stock->ingredient->cost_per_unit;
 
                     $this->appendIngredient(
                         $stock->ingredient,
                         $currentStock,
-                        $balancePrice === null ? 0 : (float) $balancePrice,
+                        (float) $balancePrice,
+                        $threshold,
+                        true,
                     );
                 }
             });
     }
 
-    private function appendIngredient(Ingredient $ingredient, ?float $currentStock = null, ?float $balancePrice = null): void
+    private function loadInvoiceRows(): void
     {
-        $ledgerRow = null;
+        $allowedIds = array_fill_keys($this->invoiceIngredientIds, true);
+        $this->rows = array_intersect_key($this->rows, $allowedIds);
+        $this->expectedCurrentStocks = array_intersect_key($this->expectedCurrentStocks, $allowedIds);
+        $this->idempotencyKeys = array_intersect_key($this->idempotencyKeys, $allowedIds);
+
+        foreach ($this->invoiceIngredientIds as $ingredientId) {
+            if (array_key_exists($ingredientId, $this->rows)) {
+                continue;
+            }
+
+            $ingredient = Ingredient::query()
+                ->where('is_active', true)
+                ->find($ingredientId);
+
+            if ($ingredient) {
+                $this->appendIngredient($ingredient);
+            }
+        }
+    }
+
+    /** @return array<int, int> */
+    private function invoiceCodeIngredientIds(int $outletId, string $invoiceCode): array
+    {
+        return StockMovement::query()
+            ->where('outlet_id', $outletId)
+            ->where('invoice_code', $invoiceCode)
+            ->where('type', 'masuk_manual')
+            ->where('qty', '>', 0)
+            ->distinct()
+            ->orderBy('ingredient_id')
+            ->pluck('ingredient_id')
+            ->map(fn (int|string $ingredientId): int => (int) $ingredientId)
+            ->all();
+    }
+
+    private function appendIngredient(
+        Ingredient $ingredient,
+        ?float $currentStock = null,
+        ?float $balancePrice = null,
+        ?StockThreshold $threshold = null,
+        bool $thresholdResolved = false,
+    ): void {
+        $ledgerRows = collect();
         if ($currentStock === null || $balancePrice === null) {
-            $ledgerRow = $this->latestLedgerRows((int) $this->stockFormData['outlet_id'], (int) $ingredient->id)->first();
+            $ledgerRows = $this->ledgerRows((int) $this->stockFormData['outlet_id'], (int) $ingredient->id);
+        }
+        $ledgerRow = $ledgerRows->first();
+
+        if (! $thresholdResolved) {
+            $threshold = StockThreshold::query()
+                ->where('outlet_id', $this->stockFormData['outlet_id'])
+                ->where('ingredient_id', $ingredient->id)
+                ->first();
         }
 
         $currentStock ??= $ledgerRow !== null
@@ -473,9 +757,10 @@ class OutletStockAdjustment extends Page
                 ->value('current_stock') ?? 0);
 
         if ($balancePrice === null) {
-            $balancePrice = $ledgerRow === null || $ledgerRow['balance_price'] === null
-                ? 0
-                : (float) $ledgerRow['balance_price'];
+            $latestIncomingPrice = $ledgerRows->first(fn (array $row): bool => $row['incoming_price'] !== null);
+            $balancePrice = $latestIncomingPrice['incoming_price']
+                ?? $ledgerRow['balance_price']
+                ?? (float) $ingredient->cost_per_unit;
         }
 
         $unitPrice = rtrim(rtrim(number_format($balancePrice, 2, '.', ''), '0'), '.');
@@ -488,6 +773,8 @@ class OutletStockAdjustment extends Page
             'unit' => $ingredient->unit,
             'track_expiry' => (bool) $ingredient->track_expiry,
             'current_stock' => $currentStock,
+            'min_qty' => $threshold ? $this->formatQuantityInput((float) $threshold->min_qty) : '',
+            'par_qty' => $threshold ? $this->formatQuantityInput((float) $threshold->par_qty) : '',
             'qty' => $this->stockFormData['mode'] === 'set' ? (string) $currentStock : '0',
             'unit_price' => $unitPrice,
             'lot_no' => '',
@@ -499,12 +786,60 @@ class OutletStockAdjustment extends Page
         $this->idempotencyKeys[$ingredient->id] = (string) Str::uuid();
     }
 
-    private function latestLedgerRows(int $outletId, ?int $ingredientId = null): Collection
+    private function formatQuantityInput(float $quantity): string
+    {
+        $formatted = rtrim(rtrim(number_format($quantity, 4, '.', ''), '0'), '.');
+
+        return $formatted === '' ? '0' : $formatted;
+    }
+
+    private function ledgerRows(int $outletId, ?int $ingredientId = null): Collection
     {
         return app(InventoryLedgerService::class)->rows([
             'outlet_id' => $outletId,
             'ingredient_id' => $ingredientId,
             'sort_direction' => 'desc',
-        ])->unique('ingredient_id')->keyBy('ingredient_id');
+        ]);
+    }
+
+    private function loadRestockDraft(mixed $restockItems): void
+    {
+        abort_unless(
+            is_array($restockItems)
+                && $restockItems !== []
+                && $this->stockFormData['mode'] === 'add'
+                && $this->stockFormData['reason'] === 'tambahan_pusat'
+                && filled($this->stockFormData['outlet_id']),
+            422,
+            'Data order re-stok tidak valid.',
+        );
+
+        Validator::make(
+            ['items' => $restockItems],
+            [
+                'items' => ['required', 'array', 'min:1'],
+                'items.*' => ['required', 'numeric', 'gt:0', 'max:9999999999.9999'],
+            ],
+        )->validate();
+
+        foreach ($restockItems as $ingredientId => $quantity) {
+            abort_unless(
+                is_int($ingredientId) || (is_string($ingredientId) && ctype_digit($ingredientId)),
+                422,
+                'Bahan order re-stok tidak valid.',
+            );
+
+            $ingredientId = (int) $ingredientId;
+            $ingredient = Ingredient::query()
+                ->where('is_active', true)
+                ->find($ingredientId);
+            abort_unless($ingredient, 422, 'Bahan order re-stok tidak aktif atau tidak ditemukan.');
+
+            if (! array_key_exists($ingredientId, $this->rows)) {
+                $this->appendIngredient($ingredient);
+            }
+
+            $this->rows[$ingredientId]['qty'] = (string) $quantity;
+        }
     }
 }

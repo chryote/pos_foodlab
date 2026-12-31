@@ -6,15 +6,21 @@ use App\Filament\Support\AdminPusatAccess;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Filament\Support\Idr;
 use App\Filament\Support\TableExporter;
+use App\Models\DeliveryInvoice;
+use App\Models\Ingredient;
 use App\Models\Outlet;
+use App\Models\StockMovement;
+use App\Models\StockThreshold;
 use App\Services\ActivityLogger;
 use App\Services\Dsh\ConsolidatedStockService;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Validator;
 use Livewire\WithPagination;
 
 /**
@@ -45,6 +51,10 @@ class PantauStok extends Page
 
     public string|int|null $outletId = '';
 
+    public string|int|null $stockOutletId = '';
+
+    public string|int|null $invoiceOutletId = '';
+
     public ?string $category = '';
 
     public ?string $status = 'semua';
@@ -52,8 +62,6 @@ class PantauStok extends Page
     public ?string $search = '';
 
     public ?string $movementType = '';
-
-    public ?string $expiryFilter = 'semua';
 
     public bool $onlyLoss = false;
 
@@ -63,16 +71,62 @@ class PantauStok extends Page
 
     public int $perPage = 25;
 
+    /** @var array<int, bool> */
+    public array $restockSelection = [];
+
+    /** @var array<int, int|float|string> */
+    public array $restockQuantities = [];
+
+    public function mount(): void
+    {
+        $requestedOutletId = request()->query('outlet_id');
+
+        if (is_numeric($requestedOutletId) && Outlet::query()->whereKey((int) $requestedOutletId)->exists()) {
+            $this->stockOutletId = (string) $requestedOutletId;
+            $this->invoiceOutletId = $this->stockOutletId;
+
+            return;
+        }
+
+        $this->stockOutletId = (string) (Outlet::query()->orderBy('created_at')->orderBy('id')->value('id') ?? '');
+        $this->invoiceOutletId = $this->stockOutletId;
+    }
+
     public function updatedTab(string $value): void
     {
-        if (! in_array($value, ['stok_outlet', 'mutasi', 'closing'], true)) {
+        if (! in_array($value, ['stok_outlet', 'invoice_outlet', 'mutasi', 'closing'], true)) {
             $this->tab = 'stok_outlet';
+        }
+
+        if ($this->tab !== 'stok_outlet') {
+            $this->restockSelection = [];
+            $this->restockQuantities = [];
+            $this->dispatch('close-modal', id: 'confirm-outlet-restock');
         }
     }
 
     public function updatedOutletId(): void
     {
         $this->resetAllPages();
+    }
+
+    public function updatedStockOutletId(): void
+    {
+        if (! is_numeric($this->stockOutletId) || ! Outlet::query()->whereKey((int) $this->stockOutletId)->exists()) {
+            $this->stockOutletId = (string) (Outlet::query()->orderBy('created_at')->orderBy('id')->value('id') ?? '');
+        }
+
+        $this->restockSelection = [];
+        $this->restockQuantities = [];
+        $this->dispatch('close-modal', id: 'confirm-outlet-restock');
+        $this->resetPage('stokPage');
+    }
+
+    public function updatedInvoiceOutletId(): void
+    {
+        if (! is_numeric($this->invoiceOutletId) || ! Outlet::query()->whereKey((int) $this->invoiceOutletId)->exists()) {
+            $this->invoiceOutletId = (string) (Outlet::query()->orderBy('created_at')->orderBy('id')->value('id') ?? '');
+        }
     }
 
     public function updatedCategory(): void
@@ -132,7 +186,7 @@ class PantauStok extends Page
     /** @return array<int, string> */
     public function outletOptions(): array
     {
-        return Outlet::orderBy('name')->pluck('name', 'id')->all();
+        return Outlet::query()->orderBy('created_at')->orderBy('id')->pluck('name', 'id')->all();
     }
 
     /** @return array<string, mixed> */
@@ -152,6 +206,260 @@ class PantauStok extends Page
         return app(ConsolidatedStockService::class)->outletStocksPaginated($this->outletStockFilters(), $this->resolvedPerPage(), 'stokPage');
     }
 
+    /**
+     * @return Collection<int, array<string, mixed>>
+     */
+    public function getInvoiceOutletSections(): Collection
+    {
+        $invoices = DeliveryInvoice::query()
+            ->where('status', 'disetujui')
+            ->whereNotNull('stock_posted_at')
+            ->whereHas('items')
+            ->when($this->resolvedInvoiceOutletId(), fn ($query, int $outletId) => $query->where('outlet_id', $outletId))
+            ->with('items:id,delivery_invoice_id,ingredient_id,qty_posted,unit_price')
+            ->orderByDesc('stock_posted_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $sections = $invoices->map(fn (DeliveryInvoice $invoice): array => [
+            'key' => 'delivery-'.$invoice->id,
+            'invoice_no' => $invoice->invoice_no,
+            'outlet_id' => (int) $invoice->outlet_id,
+            'date' => $invoice->stock_posted_at,
+            'items' => $invoice->items->map(fn ($item): array => [
+                'ingredient_id' => (int) $item->ingredient_id,
+                'qty' => (float) $item->qty_posted,
+                'unit_price' => (float) $item->unit_price,
+                'total_price' => round((float) $item->qty_posted * (float) $item->unit_price, 2),
+            ]),
+            'invoice_id' => $invoice->id,
+            'invoice_code' => null,
+        ]);
+
+        $manualInvoiceMovements = StockMovement::query()
+            ->where('type', 'masuk_manual')
+            ->where('qty', '>', 0)
+            ->whereNotNull('invoice_code')
+            ->where('invoice_code', '!=', '')
+            ->when($this->resolvedInvoiceOutletId(), fn ($query, int $outletId) => $query->where('outlet_id', $outletId))
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get(['id', 'outlet_id', 'ingredient_id', 'invoice_code', 'qty', 'unit_cost', 'total_cost', 'created_at'])
+            ->groupBy(fn (StockMovement $movement): string => $movement->outlet_id.'|'.$movement->invoice_code)
+            ->map(function (Collection $movements): array {
+                $movement = $movements->first();
+
+                return [
+                    'key' => 'manual-'.$movement->outlet_id.'-'.$movement->invoice_code,
+                    'invoice_no' => $movement->invoice_code,
+                    'outlet_id' => (int) $movement->outlet_id,
+                    'date' => $movements->max('created_at'),
+                    'items' => $movements
+                        ->groupBy('ingredient_id')
+                        ->map(function (Collection $ingredientMovements): array {
+                            $qty = (float) $ingredientMovements->sum(fn (StockMovement $row): float => (float) $row->qty);
+                            $hasPrice = $ingredientMovements->contains(fn (StockMovement $row): bool => $row->total_cost !== null || $row->unit_cost !== null);
+                            $totalPrice = $hasPrice
+                                ? (float) $ingredientMovements->sum(fn (StockMovement $row): float => $row->total_cost !== null
+                                    ? (float) $row->total_cost
+                                    : (float) $row->unit_cost * (float) $row->qty)
+                                : null;
+
+                            return [
+                                'ingredient_id' => (int) $ingredientMovements->first()->ingredient_id,
+                                'qty' => $qty,
+                                'unit_price' => $totalPrice !== null && $qty > 0 ? round($totalPrice / $qty, 4) : null,
+                                'total_price' => $totalPrice,
+                            ];
+                        })
+                        ->values(),
+                    'invoice_id' => null,
+                    'invoice_code' => $movement->invoice_code,
+                ];
+            });
+
+        $sections = $sections->concat($manualInvoiceMovements)
+            ->sortByDesc('date')
+            ->values();
+
+        $ingredientIds = $sections->flatMap(fn (array $section): Collection => collect($section['items'])->pluck('ingredient_id'))->unique();
+        $ingredients = Ingredient::query()
+            ->whereIn('id', $ingredientIds)
+            ->get(['id', 'code', 'name', 'category', 'unit'])
+            ->keyBy('id');
+        $thresholds = StockThreshold::query()
+            ->where('outlet_id', $this->resolvedInvoiceOutletId())
+            ->whereIn('ingredient_id', $ingredientIds)
+            ->get()
+            ->keyBy('ingredient_id');
+
+        return $sections
+            ->map(function (array $section) use ($ingredients, $thresholds): array {
+                $section['rows'] = collect($section['items'])
+                    ->map(function (array $item) use ($section, $ingredients, $thresholds): ?array {
+                        $ingredient = $ingredients->get($item['ingredient_id']);
+                        if (! $ingredient) {
+                            return null;
+                        }
+
+                        $threshold = $thresholds->get($item['ingredient_id']);
+                        if (($this->category && $ingredient->category !== $this->category)
+                            || ($this->search && ! str_contains(mb_strtolower($ingredient->name.' '.$ingredient->code), mb_strtolower(trim($this->search))))) {
+                            return null;
+                        }
+
+                        return [
+                            ...$item,
+                            'outlet_id' => $section['outlet_id'],
+                            'ingredient_id' => (int) $ingredient->id,
+                            'name' => $ingredient->name,
+                            'code' => $ingredient->code,
+                            'category' => $ingredient->category,
+                            'unit' => $ingredient->unit,
+                            'min_qty' => $threshold ? (float) $threshold->min_qty : null,
+                            'par_qty' => $threshold ? (float) $threshold->par_qty : null,
+                        ];
+                    })
+                    ->filter()
+                    ->values();
+
+                return $section;
+            })
+            ->filter(fn (array $section): bool => $section['rows']->isNotEmpty())
+            ->values();
+    }
+
+    /** @return Collection<int, array<string, mixed>> */
+    public function getSelectedRestockRows(): Collection
+    {
+        $outletId = $this->resolvedStockOutletId();
+        $selectedIds = collect($this->restockSelection)
+            ->filter(fn (mixed $selected): bool => $selected === true || $selected === 1 || $selected === '1')
+            ->keys()
+            ->map(fn (string|int $id): int => (int) $id);
+
+        if ($outletId === null || $selectedIds->isEmpty()) {
+            return collect();
+        }
+
+        return app(ConsolidatedStockService::class)
+            ->outletStocks(['outlet_id' => $outletId])
+            ->whereIn('ingredient_id', $selectedIds)
+            ->values();
+    }
+
+    /** @return list<array{key: string, outlet_id: int, outlet: string, ingredient_id: int, ingredient: string, stock: float, minimum: ?float, unit: string, status: 'habis'|'menipis'}> */
+    public function getLowStockAlerts(): array
+    {
+        return app(ConsolidatedStockService::class)->outletStockAlerts();
+    }
+
+    public function checkLowStock(): void
+    {
+        if ($this->tab === 'stok_outlet') {
+            $this->dispatch('stock-alerts-checked', items: $this->getLowStockAlerts());
+        }
+    }
+
+    public function toggleRestockItem(int $ingredientId): void
+    {
+        abort_unless(AdminPusatAccess::check() && $this->tab === 'stok_outlet', 403);
+
+        $outletId = $this->resolvedStockOutletId();
+        if ($outletId === null) {
+            return;
+        }
+
+        $row = app(ConsolidatedStockService::class)
+            ->outletStocks(['outlet_id' => $outletId])
+            ->firstWhere('ingredient_id', $ingredientId);
+
+        if (! $row || ! $row['outlet_active'] || ! $row['ingredient_active'] || $row['min_qty'] === null || $row['par_qty'] === null || (float) $row['par_qty'] <= (float) $row['min_qty']) {
+            return;
+        }
+
+        if (! empty($this->restockSelection[$ingredientId])) {
+            unset($this->restockSelection[$ingredientId], $this->restockQuantities[$ingredientId]);
+        } else {
+            $this->restockSelection[$ingredientId] = true;
+            $this->restockQuantities[$ingredientId] = max(0, round((float) $row['par_qty'] - (float) $row['current_stock'], 4));
+        }
+
+    }
+
+    public function openRestockConfirmation(): void
+    {
+        abort_unless(AdminPusatAccess::check() && $this->tab === 'stok_outlet', 403);
+
+        if ($this->getSelectedRestockRows()->isEmpty()) {
+            Notification::make()->title('Pilih minimal satu bahan untuk re-stok.')->warning()->send();
+
+            return;
+        }
+
+        $this->dispatch('open-modal', id: 'confirm-outlet-restock');
+    }
+
+    public function closeRestockConfirmation(): void
+    {
+        $this->dispatch('close-modal', id: 'confirm-outlet-restock');
+    }
+
+    public function confirmRestock(): void
+    {
+        abort_unless(AdminPusatAccess::check() && $this->tab === 'stok_outlet', 403);
+
+        $outletId = $this->resolvedStockOutletId();
+        $outlet = Outlet::query()->where('is_active', true)->findOrFail($outletId);
+        $selectedIds = collect($this->restockSelection)
+            ->filter(fn (mixed $selected): bool => $selected === true || $selected === 1 || $selected === '1')
+            ->keys()
+            ->map(fn (string|int $id): int => (int) $id);
+
+        if ($selectedIds->isEmpty()) {
+            $this->addError('restockSelection', 'Pilih minimal satu bahan untuk re-stok.');
+
+            return;
+        }
+
+        $rows = app(ConsolidatedStockService::class)
+            ->outletStocks(['outlet_id' => $outlet->id])
+            ->keyBy('ingredient_id');
+        $rules = [
+            'restockSelection' => ['required', 'array', 'min:1'],
+            'restockQuantities' => ['required', 'array'],
+        ];
+
+        foreach ($selectedIds as $ingredientId) {
+            $row = $rows->get($ingredientId);
+
+            if (! $row || ! $row['outlet_active'] || ! $row['ingredient_active'] || $row['min_qty'] === null || $row['par_qty'] === null || (float) $row['par_qty'] <= (float) $row['min_qty']) {
+                abort(422, 'Data bahan atau batas stok sudah berubah. Muat ulang halaman sebelum melanjutkan.');
+            }
+
+            $rules["restockQuantities.{$ingredientId}"] = ['required', 'integer', 'gt:0'];
+        }
+
+        Validator::make([
+            'restockSelection' => $this->restockSelection,
+            'restockQuantities' => $this->restockQuantities,
+        ], $rules)->validate();
+
+        $this->dispatch('close-modal', id: 'confirm-outlet-restock');
+        $restockItems = $selectedIds
+            ->mapWithKeys(fn (int $ingredientId): array => [
+                $ingredientId => $this->restockQuantities[$ingredientId],
+            ])
+            ->all();
+
+        $this->redirect(OutletStockAdjustment::getUrl([
+            'outlet_id' => $outlet->id,
+            'mode' => 'add',
+            'reason' => 'tambahan_pusat',
+            'restock' => $restockItems,
+        ]), navigate: true);
+    }
+
     /** @return Collection<int, array<string, mixed>> */
     public function getOutletMovements(): Collection
     {
@@ -168,7 +476,7 @@ class PantauStok extends Page
     {
         return app(ConsolidatedStockService::class)->outletLots([
             'outlet_id' => $this->resolvedOutletId(),
-            'expiry' => $this->expiryFilter ?: 'semua',
+            'expiry' => 'semua',
             'search' => $this->search,
         ]);
     }
@@ -201,7 +509,6 @@ class PantauStok extends Page
         $this->status = 'semua';
         $this->search = '';
         $this->movementType = '';
-        $this->expiryFilter = 'semua';
         $this->onlyLoss = false;
         $this->from = null;
         $this->to = null;
@@ -224,7 +531,7 @@ class PantauStok extends Page
     private function outletStockFilters(): array
     {
         return [
-            'outlet_id' => $this->resolvedOutletId(),
+            'outlet_id' => $this->resolvedStockOutletId(),
             'category' => $this->category ?: null,
             'status' => $this->status ?: 'semua',
             'search' => $this->search,
@@ -256,15 +563,17 @@ class PantauStok extends Page
 
     protected function getHeaderActions(): array
     {
+        $outletForAdjustment = $this->tab === 'stok_outlet' ? $this->stockOutletId : $this->outletId;
+
         return [
             Action::make('inputStok')
                 ->label('Input / Koreksi Stok Outlet')
                 ->icon(Heroicon::OutlinedPlusCircle)
                 ->color('primary')
                 ->url(fn (): string => OutletStockAdjustment::getUrl(
-                    filled($this->outletId) ? ['outlet_id' => $this->outletId] : [],
+                    filled($outletForAdjustment) ? ['outlet_id' => $outletForAdjustment] : [],
                 ))
-                ->visible(fn () => AdminPusatAccess::check())
+                ->visible(fn () => AdminPusatAccess::check() && $this->tab !== 'invoice_outlet')
                 ->authorize(fn (): bool => AdminPusatAccess::check())
                 ->tooltip('Buka halaman input atau koreksi stok outlet'),
             Action::make('unduhExcel')
@@ -272,6 +581,8 @@ class PantauStok extends Page
                 ->icon(Heroicon::OutlinedArrowDownTray)
                 ->color('gray')
                 ->action(function () {
+                    $outlets = $this->outletOptions();
+
                     [$headers, $rows, $name] = match ($this->tab) {
                         'mutasi' => [
                             ['Waktu', 'Outlet', 'Kode', 'Bahan', 'Jenis', 'Jumlah', 'Satuan', 'Kode Invoice', 'Referensi', 'Catatan'],
@@ -289,12 +600,20 @@ class PantauStok extends Page
                             ]),
                             'closing-stock-outlet',
                         ],
+                        'invoice_outlet' => [
+                            ['Invoice', 'Tanggal', 'Outlet', 'Kode', 'Bahan', 'Kategori', 'Jumlah Invoice', 'Minimum', 'Target (Par)', 'Satuan', 'Harga per Unit', 'Harga Total'],
+                            collect($this->getInvoiceOutletSections())->flatMap(fn (array $section) => $section['rows']->map(fn ($r) => [
+                                $section['invoice_no'], $section['date']?->format('d/m/Y'),
+                                $outlets[$section['outlet_id']] ?? '', $r['code'], $r['name'], $r['category'], $r['qty'],
+                                $r['min_qty'] ?? '', $r['par_qty'] ?? '', $r['unit'], $r['unit_price'] ?? '', $r['total_price'] ?? '',
+                            ])),
+                            'invoice-outlet',
+                        ],
                         default => [
-                            ['Outlet', 'Kode', 'Bahan', 'Kategori', 'Stok Saat Ini', 'Minimum', 'Target (Par)', 'Satuan', 'Status', 'Kedaluwarsa Terdekat', 'Nilai (est.)'],
+                            ['Outlet', 'Kode', 'Bahan', 'Kategori', 'Stok Saat Ini', 'Minimum', 'Target (Par)', 'Satuan', 'Status', 'Nilai (est.)'],
                             $this->getOutletStocks()->map(fn ($r) => [
                                 $r['outlet_name'], $r['code'], $r['name'], $r['category'], $r['current_stock'],
-                                $r['min_qty'] ?? '', $r['par_qty'] ?? '', $r['unit'], $r['status'],
-                                $r['nearest_expiry']?->format('d/m/Y') ?? '', $r['est_value'],
+                                $r['min_qty'] ?? '', $r['par_qty'] ?? '', $r['unit'], $r['status'], $r['est_value'],
                             ]),
                             'stok-outlet',
                         ],
@@ -327,5 +646,15 @@ class PantauStok extends Page
     private function resolvedOutletId(): ?int
     {
         return filled($this->outletId) ? (int) $this->outletId : null;
+    }
+
+    private function resolvedStockOutletId(): ?int
+    {
+        return filled($this->stockOutletId) ? (int) $this->stockOutletId : null;
+    }
+
+    private function resolvedInvoiceOutletId(): ?int
+    {
+        return filled($this->invoiceOutletId) ? (int) $this->invoiceOutletId : null;
     }
 }

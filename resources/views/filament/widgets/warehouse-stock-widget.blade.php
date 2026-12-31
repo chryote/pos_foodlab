@@ -31,9 +31,6 @@
                             <div class="text-xs text-gray-500 dark:text-gray-400">
                                 {{ number_format($row['stock'], 0, ',', '.') }} {{ $row['unit'] }}
                                 · minimum {{ number_format($row['min'], 0, ',', '.') }}
-                                @if (($row['expired'] ?? 0) > 0)
-                                    · <span class="text-danger-600 dark:text-danger-400">{{ number_format($row['expired'], 0, ',', '.') }} kedaluwarsa</span>
-                                @endif
                             </div>
                         </div>
                         <span class="rounded-full px-2 py-1 text-xs font-medium {{ $cls }}">{{ $label }}</span>

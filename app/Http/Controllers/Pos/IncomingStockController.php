@@ -11,6 +11,7 @@ use App\Services\IdempotencyConflictException;
 use App\Services\IdempotencyService;
 use App\Services\Pos\OutletLotService;
 use App\Support\IngredientGroups;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -48,7 +49,13 @@ class IncomingStockController extends Controller
             ->values();
 
         $recentEntries = StockMovement::where('outlet_id', $outlet->id)
-            ->where('ref_type', 'pos_incoming')
+            ->where(function (Builder $query): void {
+                $query->where('ref_type', 'pos_incoming')
+                    ->orWhere(function (Builder $query): void {
+                        $query->where('ref_type', 'admin_adjustment')
+                            ->where('type', 'masuk_manual');
+                    });
+            })
             ->with('ingredient:id,name,unit')
             ->orderByDesc('created_at')
             ->orderByDesc('id')

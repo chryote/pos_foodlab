@@ -39,7 +39,7 @@
     <h2>Isi paket</h2>
     <table>
         <thead>
-            <tr><th>#</th><th>Bahan</th><th>Satuan</th><th class="num">Jumlah</th><th>Kedaluwarsa terdekat</th><th style="width: 70px;">Cek (terima)</th></tr>
+            <tr><th>#</th><th>Bahan</th><th>Satuan</th><th class="num">Jumlah</th><th style="width: 70px;">Cek (terima)</th></tr>
         </thead>
         <tbody>
             @foreach ($pack->items as $n => $item)
@@ -48,7 +48,6 @@
                     <td><strong>{{ $item->ingredient->name }}</strong></td>
                     <td>{{ $item->ingredient->unit }}</td>
                     <td class="num"><strong>{{ $fmt($item->qty_dikemas) }}</strong></td>
-                    <td>{{ $item->earliestExpiry()?->translatedFormat('d M Y') ?? '—' }}</td>
                     <td>&nbsp;</td>
                 </tr>
             @endforeach

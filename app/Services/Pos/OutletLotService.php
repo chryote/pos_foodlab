@@ -395,11 +395,7 @@ class OutletLotService
         $lotExpiry = $expiry?->copy()->startOfDay()
             ?? ($ingredient->shelf_life_days ? now()->startOfDay()->addDays($ingredient->shelf_life_days) : null);
 
-        if (! $lotExpiry) {
-            throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} wajib diisi untuk stok yang ditambahkan.");
-        }
-
-        if ($lotExpiry->lt(now()->startOfDay())) {
+        if ($lotExpiry?->lt(now()->startOfDay())) {
             throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} tidak boleh di masa lalu.");
         }
 

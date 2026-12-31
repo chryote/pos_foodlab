@@ -114,6 +114,65 @@ class IncomingStockTest extends TestCase
         $this->assertEquals(0, $ingredients['Susu UHT']['currentStock']);
     }
 
+    public function test_incoming_stock_history_includes_admin_adds_but_excludes_admin_adjustments_and_other_outlets(): void
+    {
+        $otherOutlet = Outlet::create(['company_id' => $this->penjualan->id, 'name' => 'Seturan']);
+
+        $adminIncoming = StockMovement::create([
+            'outlet_id' => $this->outlet->id,
+            'ingredient_id' => $this->milk->id,
+            'type' => 'masuk_manual',
+            'qty' => 12,
+            'unit_cost' => 20,
+            'total_cost' => 240,
+            'ref_type' => 'admin_adjustment',
+            'ref_id' => $this->kasir->id,
+            'note' => 'Tambahan stok admin',
+            'created_at' => now()->subMinutes(3),
+        ]);
+        $posIncoming = StockMovement::create([
+            'outlet_id' => $this->outlet->id,
+            'ingredient_id' => $this->cup->id,
+            'type' => 'masuk_manual',
+            'qty' => 100,
+            'unit_cost' => 25,
+            'total_cost' => 2500,
+            'ref_type' => 'pos_incoming',
+            'ref_id' => $this->kasir->id,
+            'note' => 'Stok masuk POS',
+            'created_at' => now()->subMinutes(2),
+        ]);
+        StockMovement::create([
+            'outlet_id' => $this->outlet->id,
+            'ingredient_id' => $this->milk->id,
+            'type' => 'penyesuaian_admin',
+            'qty' => 5,
+            'ref_type' => 'admin_adjustment',
+            'ref_id' => $this->kasir->id,
+            'note' => 'Koreksi opname',
+            'created_at' => now()->subMinute(),
+        ]);
+        StockMovement::create([
+            'outlet_id' => $otherOutlet->id,
+            'ingredient_id' => $this->milk->id,
+            'type' => 'masuk_manual',
+            'qty' => 30,
+            'ref_type' => 'admin_adjustment',
+            'ref_id' => $this->kasir->id,
+            'note' => 'Input outlet lain',
+            'created_at' => now(),
+        ]);
+
+        $response = $this->actingAs($this->kasir)->get($this->url('/pos/stok-masuk'));
+        $response->assertOk();
+
+        $entries = $response->viewData('page')['props']['recentEntries'];
+        $this->assertSame([$posIncoming->id, $adminIncoming->id], array_column($entries, 'id'));
+        $this->assertSame('Susu UHT', $entries[1]['ingredientName']);
+        $this->assertSame('Tambahan stok admin', $entries[1]['note']);
+        $this->assertEquals(240, $entries[1]['totalPrice']);
+    }
+
     public function test_cashier_can_record_incoming_stock_and_immediately_increase_outlet_stock(): void
     {
         IngredientStock::create([
@@ -200,13 +259,6 @@ class IncomingStockTest extends TestCase
             ],
         ])->assertSessionHasErrors('items.0.total_price');
 
-        // Tracked item without shelf_life_days requires expiry_date
-        $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
-            'items' => [
-                ['ingredient_id' => $this->syrup->id, 'qty' => 500, 'total_price' => 10000],
-            ],
-        ])->assertSessionHasErrors('items');
-
         // Past expiry_date is rejected
         $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
             'items' => [
@@ -241,5 +293,20 @@ class IncomingStockTest extends TestCase
         $lot = OutletStockLot::where('outlet_id', $this->outlet->id)->where('ingredient_id', $this->milk->id)->first();
         $this->assertNotNull($lot);
         $this->assertSame(now()->addDays(14)->toDateString(), $lot->expiry_date->toDateString());
+    }
+
+    public function test_tracked_item_without_shelf_life_can_be_received_without_expiry_date(): void
+    {
+        $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
+            'items' => [
+                ['ingredient_id' => $this->syrup->id, 'qty' => 500, 'total_price' => 10000],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $lot = OutletStockLot::where('outlet_id', $this->outlet->id)
+            ->where('ingredient_id', $this->syrup->id)
+            ->firstOrFail();
+
+        $this->assertNull($lot->expiry_date);
     }
 }

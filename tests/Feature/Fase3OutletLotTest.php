@@ -246,11 +246,10 @@ class Fase3OutletLotTest extends TestCase
         ]);
     }
 
-    public function test_purchase_requires_a_future_expiry_for_tracked_items_and_creates_a_lot(): void
+    public function test_purchase_rejects_a_past_expiry_and_records_a_supplied_future_date(): void
     {
         $this->milk->update(['outlet_purchasable' => true]);
 
-        $this->buy([['ingredient_id' => $this->milk->id, 'qty' => 500]])->assertSessionHasErrors('purchase');
         $this->buy([['ingredient_id' => $this->milk->id, 'qty' => 500, 'expiry_date' => now()->subDay()->toDateString()]])->assertSessionHasErrors('purchase');
         $this->assertSame(0, OutletStockLot::count());
         $this->assertSame(0, Expense::count(), 'gagal = tidak ada pengeluaran maupun stok yang tercatat');
@@ -262,6 +261,14 @@ class Fase3OutletLotTest extends TestCase
         $this->assertSame('manual', $lot->source);
         $this->assertSame($expiry, $lot->expiry_date->toDateString());
         $this->assertEquals(500, $this->stock($this->milk));
+    }
+
+    public function test_purchase_without_expiry_date_uses_existing_shelf_life_default(): void
+    {
+        $this->buy([['ingredient_id' => $this->milk->id, 'qty' => 500]])->assertSessionHasNoErrors();
+
+        $lot = OutletStockLot::firstOrFail();
+        $this->assertSame(now()->addDays(30)->toDateString(), $lot->expiry_date->toDateString());
     }
 
     public function test_purchase_of_untracked_items_adds_stock_without_a_lot(): void
@@ -406,7 +413,7 @@ class Fase3OutletLotTest extends TestCase
 
     // ---- peringatan & telusur ---------------------------------------------
 
-    public function test_regional_and_management_get_an_outlet_expiry_alert_scoped_to_their_region(): void
+    public function test_regional_and_management_do_not_get_outlet_expiry_alerts(): void
     {
         $regional = $this->companyUser('spv_regional', $this->penjualan);
         UserOutletRole::create(['user_id' => $regional->id, 'outlet_id' => $this->outlet->id, 'role' => 'spv_regional', 'is_active' => true]);
@@ -416,12 +423,11 @@ class Fase3OutletLotTest extends TestCase
         $this->addLot('LEWAT-B', 70, now()->subDays(2)->toDateString(), $this->other);      // di luar region
 
         $svc = app(TaskInboxService::class);
-        $mine = collect($svc->forUser($regional)['alerts'])->firstWhere('key', 'alert_kedaluwarsa_outlet');
-        $all = collect($svc->forUser($this->admin)['alerts'])->firstWhere('key', 'alert_kedaluwarsa_outlet');
+        $mine = array_column($svc->forUser($regional)['alerts'], 'key');
+        $all = array_column($svc->forUser($this->admin)['alerts'], 'key');
 
-        $this->assertSame(2, $mine['count']);                                                 // lot jauh & lot outlet lain tidak ikut
-        $this->assertStringContainsString('1 sudah lewat', $mine['detail']);
-        $this->assertSame(3, $all['count']);
+        $this->assertNotContains('alert_kedaluwarsa_outlet', $mine);
+        $this->assertNotContains('alert_kedaluwarsa_outlet', $all);
     }
 
     public function test_trace_follows_a_warehouse_lot_to_outlets_remaining_stock_and_discards(): void

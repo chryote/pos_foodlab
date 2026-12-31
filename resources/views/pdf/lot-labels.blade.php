@@ -42,13 +42,6 @@
                                     <div class="row"><b>Lot</b> <span class="lot">{{ $batch->batch_no }}</span></div>
                                     <div class="row"><b>Jumlah</b> {{ $fmt($it->qty_dihasilkan) }} {{ $it->ingredient->unit }}</div>
                                     <div class="row"><b>Diproduksi</b> {{ ($batch->finished_at ?? $batch->started_at)->translatedFormat('d M Y') }}</div>
-                                    <div class="row"><b>Kedaluwarsa</b>
-                                        @if ($it->expiry_date)
-                                            <span class="exp">{{ $it->expiry_date->translatedFormat('d M Y') }}</span>
-                                        @else
-                                            <span>—</span>
-                                        @endif
-                                    </div>
                                 </td>
                                 <td class="qrbox">
                                     <img class="qr" src="{{ $label['qr'] }}" alt="QR">

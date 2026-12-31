@@ -16,10 +16,6 @@ function fmtQty(n) {
     return Number(n).toLocaleString('id-ID', { maximumFractionDigits: 4 });
 }
 
-function fmtDate(iso) {
-    return new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
 /** Satu baris per bahan: jumlah diterima; bila beda dari jumlah dikirim muncul alasan selisih. */
 function ReceivingFields({ items, qty, setQty, reasons, setReasons, rules, hasReference, groupOf = null, query = '' }) {
     const q = query.trim().toLowerCase();
@@ -50,9 +46,6 @@ function renderReceivingRows(items, qty, setQty, reasons, setReasons, rules, has
                         {it.name} ({it.unit})
                         {hasReference && (
                             <span className="ml-1 text-[13px] font-normal text-muted-foreground">&middot; dikirim {fmtQty(it.expected)}</span>
-                        )}
-                        {it.expiry && (
-                            <span className="ml-1 text-[13px] font-normal text-muted-foreground">&middot; kedaluwarsa {fmtDate(it.expiry)}</span>
                         )}
                     </Label>
                     <Input
@@ -131,7 +124,7 @@ function problems(errors) {
 
 /** Koreksi invoice yang diminta cek ulang oleh Pusat. */
 function InvoiceCorrection({ invoice, rules, errors, onDone }) {
-    const items = invoice.items.map((it) => ({ ingredientId: it.ingredientId, name: it.ingredientName, unit: it.unit, expected: it.qtyKirim, expiry: null }));
+    const items = invoice.items.map((it) => ({ ingredientId: it.ingredientId, name: it.ingredientName, unit: it.unit, expected: it.qtyKirim }));
     const [qty, setQty] = useState(Object.fromEntries(invoice.items.map((it) => [it.ingredientId, String(it.qtyReal)])));
     const [reasons, setReasons] = useState(Object.fromEntries(invoice.items.map((it) => [it.ingredientId, it.varianceReason ?? ''])));
     const [photos, setPhotos] = useState([]);
@@ -253,8 +246,8 @@ export default function InvoiceTab({ invoices, ingredients, incomingShipments, r
     // Pengiriman dipilih: hanya bahan di kiriman itu (dengan jumlah dikirim sebagai acuan).
     // Input manual (tanpa pengiriman): semua bahan, tanpa acuan.
     const items = hasReference
-        ? selectedShipment.items.map((it) => ({ ingredientId: it.ingredientId, name: it.ingredientName, unit: it.unit, expected: it.qty, expiry: it.expiry }))
-        : ingredients.map((i) => ({ ingredientId: i.id, name: i.name, unit: i.unit, expected: 0, expiry: null }));
+        ? selectedShipment.items.map((it) => ({ ingredientId: it.ingredientId, name: it.ingredientName, unit: it.unit, expected: it.qty }))
+        : ingredients.map((i) => ({ ingredientId: i.id, name: i.name, unit: i.unit, expected: 0 }));
 
     const varied = hasReference ? items.filter((it) => Math.abs(Number(qty[it.ingredientId] || 0) - it.expected) > rules.tolerance + 1e-9) : [];
     const reasonsUsed = varied.map((it) => reasons[it.ingredientId]);

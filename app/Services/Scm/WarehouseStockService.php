@@ -36,8 +36,7 @@ class WarehouseStockService
     ];
 
     /**
-     * @param  ?Carbon  $expiry  kedaluwarsa lot koreksi bila stok BERTAMBAH dan bahan mencatat kedaluwarsa
-     *                           (kosong → masa simpan bahan dari hari ini; tanpa masa simpan → ditolak).
+     * @param  ?Carbon  $expiry  kedaluwarsa lot koreksi bila tersedia; kosong memakai masa simpan bahan bila ada.
      * @param  bool  $confirmReserved  setujui koreksi yang membuat stok layak kemas lebih kecil dari cadangan batch
      *                                 selesai-belum-dikemas (batch itu jadi tak bisa dikemas sampai dilepas).
      */
@@ -103,11 +102,7 @@ class WarehouseStockService
                 $lotExpiry = $expiry?->copy()->startOfDay()
                     ?? ($ingredient->shelf_life_days ? now()->startOfDay()->addDays($ingredient->shelf_life_days) : null);
 
-                if (! $lotExpiry) {
-                    throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} wajib diisi untuk stok yang ditambahkan.");
-                }
-
-                if ($lotExpiry->lt(now()->startOfDay())) {
+                if ($lotExpiry?->lt(now()->startOfDay())) {
                     throw new RuntimeException("Tanggal kedaluwarsa {$ingredient->name} tidak boleh di masa lalu.");
                 }
             }

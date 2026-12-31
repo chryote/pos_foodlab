@@ -136,7 +136,7 @@ class ConsolidatedStockService
 
         $ingredients = Ingredient::query()
             ->when($category, fn ($q) => $q->where('category', $category))
-            ->get(['id', 'code', 'name', 'category', 'unit', 'cost_per_unit', 'transfer_price', 'track_expiry', 'is_active'])
+            ->get(['id', 'code', 'name', 'category', 'unit', 'cost_per_unit', 'transfer_price', 'track_expiry', 'shelf_life_days', 'is_active'])
             ->keyBy('id');
 
         $stocks = IngredientStock::whereIn('outlet_id', $outlets->keys())
@@ -201,10 +201,13 @@ class ConsolidatedStockService
                 'outlet_name' => $outlet->name,
                 'outlet_active' => (bool) $outlet->is_active,
                 'ingredient_id' => $iid,
+                'ingredient_active' => (bool) $ing->is_active,
                 'code' => $ing->code,
                 'name' => $ing->name,
                 'category' => $ing->category,
                 'unit' => $ing->unit,
+                'track_expiry' => (bool) $ing->track_expiry,
+                'shelf_life_days' => $ing->shelf_life_days,
                 'current_stock' => $stock,
                 'expired_qty' => $expiredQty,
                 'usable_stock' => $usable,
@@ -241,6 +244,30 @@ class ConsolidatedStockService
                 fn ($a, $b) => $a['name'] <=> $b['name'],
             ])
             ->values();
+    }
+
+    /**
+     * @return list<array{key: string, outlet_id: int, outlet: string, ingredient_id: int, ingredient: string, stock: float, minimum: ?float, unit: string, status: 'habis'|'menipis'}>
+     */
+    public function outletStockAlerts(): array
+    {
+        return $this->outletStocks(['status' => 'bermasalah'])
+            ->filter(fn (array $row): bool => $row['outlet_active']
+                && $row['ingredient_active']
+                && in_array($row['status'], ['habis', 'menipis'], true))
+            ->map(fn (array $row): array => [
+                'key' => $row['outlet_id'].':'.$row['ingredient_id'],
+                'outlet_id' => $row['outlet_id'],
+                'outlet' => $row['outlet_name'],
+                'ingredient_id' => $row['ingredient_id'],
+                'ingredient' => $row['name'],
+                'stock' => $row['current_stock'],
+                'minimum' => $row['min_qty'] === null ? null : (float) $row['min_qty'],
+                'unit' => $row['unit'],
+                'status' => $row['status'],
+            ])
+            ->values()
+            ->all();
     }
 
     /**

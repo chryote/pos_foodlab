@@ -141,12 +141,22 @@ class BelanjaBahanTest extends TestCase
         $this->buy([['ingredient_id' => $this->ice->id, 'qty' => 0]], 10000)->assertSessionHasErrors('items.0.qty');
         $this->buy([['ingredient_id' => $this->sugar->id, 'qty' => 100]], 10000)->assertSessionHasErrors('purchase');   // bukan bahan yang boleh dibeli outlet
         $this->buy([['ingredient_id' => $this->ice->id, 'qty' => 100], ['ingredient_id' => $this->ice->id, 'qty' => 50]], 10000)->assertSessionHasErrors('purchase');
-        $this->buy([['ingredient_id' => $this->milk->id, 'qty' => 100]], 10000)->assertSessionHasErrors('purchase');            // kedaluwarsa wajib
         $this->buy([['ingredient_id' => $this->milk->id, 'qty' => 100, 'expiry_date' => now()->subDay()->toDateString()]], 10000)->assertSessionHasErrors('purchase');
 
         $this->assertSame(0, Expense::count());
         $this->assertSame(0, StockMovement::count());
         $this->assertSame([], Storage::disk('local')->allFiles('expenses'), 'foto dibuang bila gagal');
+    }
+
+    public function test_purchase_of_tracked_item_does_not_require_expiry_date(): void
+    {
+        $this->buy([['ingredient_id' => $this->milk->id, 'qty' => 100]], 10000)->assertSessionHasNoErrors();
+
+        $lot = OutletStockLot::where('outlet_id', $this->outlet->id)
+            ->where('ingredient_id', $this->milk->id)
+            ->firstOrFail();
+
+        $this->assertNull($lot->expiry_date);
     }
 
     public function test_purchase_counts_toward_the_per_receipt_and_per_shift_limits(): void

@@ -29,7 +29,7 @@ export default function StokMasuk({ outlet, recentEntries = [] }) {
                 <section className="flex flex-col gap-3">
                     <h1 className="text-base font-semibold">Riwayat Stok Masuk Terbaru</h1>
                     {recentEntries.length === 0 && (
-                        <p className="text-sm text-muted-foreground">Belum ada catatan stok masuk dari POS.</p>
+                        <p className="text-sm text-muted-foreground">Belum ada catatan stok masuk.</p>
                     )}
                     <div className="flex flex-col gap-2">
                         {recentEntries.map((r) => (

@@ -58,7 +58,6 @@
             <tr><td>Tanggal</td><td><strong>{{ $movement->created_at->translatedFormat('d F Y H:i') }}</strong></td></tr>
             <tr><td>Bahan</td><td>{{ $movement->ingredient->name }} ({{ $movement->ingredient->code }})</td></tr>
             <tr><td>Lot</td><td>{{ $lot?->lot_no ?? '—' }}</td></tr>
-            <tr><td>Kedaluwarsa lot</td><td>{{ $lot?->expiry_date?->translatedFormat('d F Y') ?? '—' }}</td></tr>
             <tr><td>Jumlah dibuang</td><td><strong>{{ $fmt(abs($movement->qty)) }} {{ $movement->ingredient->unit }}</strong></td></tr>
             <tr><td>Alasan</td><td>{{ $movement->note }}</td></tr>
             <tr><td>Dibuang oleh</td><td>{{ $movement->createdBy?->name ?? '—' }}</td></tr>

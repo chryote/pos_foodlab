@@ -35,7 +35,7 @@
     <h2>Isi paket</h2>
     <table>
         <thead>
-            <tr><th>#</th><th>Bahan</th><th>Satuan</th><th class="num">Dipesan</th><th class="num">Dikemas</th><th>Lot</th><th class="num">Dari lot</th><th>Kedaluwarsa</th></tr>
+            <tr><th>#</th><th>Bahan</th><th>Satuan</th><th class="num">Dipesan</th><th class="num">Dikemas</th><th>Lot</th><th class="num">Dari lot</th></tr>
         </thead>
         <tbody>
             @php $n = 0; @endphp
@@ -52,7 +52,6 @@
                         @endif
                         <td>{{ $alloc?->lot?->lot_no ?? '—' }}</td>
                         <td class="num">{{ $alloc ? $fmt($alloc->qty) : '—' }}</td>
-                        <td>{{ $alloc?->expiry_date ? $alloc->expiry_date->translatedFormat('d M Y') : '—' }}</td>
                     </tr>
                 @endforeach
             @endforeach
@@ -65,7 +64,7 @@
                         <td>{{ $first->ingredient->unit }}</td>
                         <td class="num">{{ $ordered->has($ingredientId) ? $fmt($ordered[$ingredientId]) : '—' }}</td>
                         <td class="num"><strong>0</strong></td>
-                        <td colspan="3" class="muted">tidak dikemas</td>
+                        <td colspan="2" class="muted">tidak dikemas</td>
                     </tr>
                 @endforeach
             @endif

@@ -2,8 +2,6 @@
 
 namespace App\Filament\Resources\PackingOrders\Schemas;
 
-use App\Models\Company;
-use App\Models\WarehouseStockLot;
 use App\Services\Dsh\PoTimelineService;
 use App\Services\Scm\PackingOrderService;
 use App\Support\PackingStatus;
@@ -14,7 +12,6 @@ use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Components\ViewEntry;
 use Filament\Schemas\Schema;
-use Illuminate\Support\Carbon;
 
 class PackingOrderInfolist
 {
@@ -68,10 +65,9 @@ class PackingOrderInfolist
                         TextEntry::make('ordered')->label('Dipesan (PO)'),
                         TextEntry::make('produced')->label('Hasil batch'),
                         TextEntry::make('packed')->label('Dikemas'),
-                        TextEntry::make('expiry')->label('Kedaluwarsa'),
                         TextEntry::make('lots')->label('Lot terpakai'),
                     ])
-                    ->columns(6)
+                    ->columns(5)
                     ->columnSpanFull(),
                 TextEntry::make('qc_checklist')
                     ->label('Daftar periksa QC')
@@ -109,7 +105,7 @@ class PackingOrderInfolist
             ]);
     }
 
-    /** Per bahan: dipesan di PO, hasil batch, sudah dikemas, dan kedaluwarsa (lot terpakai, atau lot terdekat yang tersedia). */
+    /** Per bahan: dipesan di PO, hasil batch, sudah dikemas, dan rincian lot. */
     public static function toPack($record): array
     {
         $fmt = fn ($v) => rtrim(rtrim(number_format((float) $v, 4, ',', '.'), '0'), ',');
@@ -120,24 +116,18 @@ class PackingOrderInfolist
         $pick = $record->status === 'menunggu'
             ? collect(app(PackingOrderService::class)->pickList($record))->keyBy('ingredient_id')
             : collect();
-        $produksi = Company::idForOperationalRole('produksi');
 
-        return $batch->items->groupBy('ingredient_id')->map(function ($rows) use ($ordered, $packed, $fmt, $produksi, $pick) {
+        return $batch->items->groupBy('ingredient_id')->map(function ($rows) use ($ordered, $packed, $fmt, $pick) {
             $first = $rows->first();
             $unit = $first->ingredient->unit;
             $item = $packed->get($first->ingredient_id);
             $plan = $pick->get($first->ingredient_id);
-            $expiry = $item
-                ? $item->earliestExpiry()
-                : ($plan && $plan['lots'] ? collect($plan['lots'])->pluck('expiry')->filter()->min() : null) ?? WarehouseStockLot::where('company_id', $produksi)->where('ingredient_id', $first->ingredient_id)
-                    ->where('qty_remaining', '>', 0)->whereNotNull('expiry_date')->where('expiry_date', '>=', now()->toDateString())->min('expiry_date');
 
             return [
                 'name' => $first->ingredient->name,
                 'ordered' => $ordered && $ordered->has($first->ingredient_id) ? $fmt($ordered[$first->ingredient_id]).' '.$unit : '—',
                 'produced' => $fmt($rows->sum('qty_dihasilkan')).' '.$unit,
                 'packed' => $item ? $fmt($item->qty_dikemas).' '.$unit : '—',
-                'expiry' => $expiry ? Carbon::parse($expiry)->format('d M Y') : '—',
                 'lots' => $item && $item->lots->isNotEmpty()
                     ? $item->lots->map(fn ($l) => ($l->lot?->lot_no ?? 'lot').' × '.$fmt($l->qty))->implode(', ')
                     : ($plan && $plan['lots']
