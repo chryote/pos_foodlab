@@ -42,6 +42,7 @@ class OrderController extends Controller
     public function index(Request $request, ShiftService $shiftService)
     {
         $outlet = $this->currentOutlet();
+        $outlet->loadMissing('brand');
 
         $shift = Shift::where('outlet_id', $outlet->id)
             ->where('kasir_id', Auth::id())
@@ -57,7 +58,15 @@ class OrderController extends Controller
         $availability = app(StockDeductionService::class)->availability($outlet->id);
         $scheduleMap = MenuSchedule::activeMap(now());
 
-        $categories = ProductCategory::with(['products' => fn ($q) => $q->where('is_active', true)->with('documents')->orderBy('name')])
+        $categories = ProductCategory::with(['products' => fn ($q) => $q
+            ->where('is_active', true)
+            ->when(
+                $outlet->brand_id !== null,
+                fn ($query) => $query->where('brand_id', $outlet->brand_id),
+                fn ($query) => $query->whereNull('brand_id')
+            )
+            ->with('documents')
+            ->orderBy('name')])
             ->get()
             ->filter(fn ($c) => $c->products->isNotEmpty())
             ->map(fn ($c) => [
@@ -146,7 +155,13 @@ class OrderController extends Controller
         $kasirShift = UserOutletRole::shiftForOutletUser((int) Auth::id(), $outlet->id);
 
         return Inertia::render('Pos/Transaksi', [
-            'outlet' => ['id' => $outlet->id, 'name' => $outlet->name, 'address' => $outlet->address, 'initials' => OutletInitials::for($outlet->name)],
+            'outlet' => [
+                'id' => $outlet->id,
+                'name' => $outlet->name,
+                'brandName' => $outlet->brand?->name,
+                'address' => $outlet->address,
+                'initials' => OutletInitials::for($outlet->name),
+            ],
             'kasir' => Auth::user()->only(['id', 'name']),
             'kasirShift' => $kasirShift,
             'requiresClosingStock' => $kasirShift !== 1,
@@ -231,6 +246,14 @@ class OrderController extends Controller
 
         if ($products->count() !== $productIds->count()) {
             return back()->withErrors(['items' => 'Ada menu yang sudah tidak aktif. Muat ulang halaman kasir.']);
+        }
+
+        $brandMismatch = $products->contains(fn (Product $product): bool => $outlet->brand_id !== null
+            ? (int) $product->brand_id !== (int) $outlet->brand_id
+            : $product->brand_id !== null);
+
+        if ($brandMismatch) {
+            return back()->withErrors(['items' => 'Ada menu yang tidak sesuai dengan brand outlet.']);
         }
 
         $unavailableNames = MenuSchedule::unavailableProductNames($productIds->all(), now());

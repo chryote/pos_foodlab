@@ -7,6 +7,7 @@ use App\Filament\Resources\Ingredients\Pages\CreateIngredient;
 use App\Filament\Resources\Ingredients\Pages\EditIngredient;
 use App\Filament\Resources\Ingredients\Pages\ListIngredients;
 use App\Filament\Resources\Ingredients\Schemas\IngredientForm;
+use App\Models\Brand;
 use App\Models\Company;
 use App\Models\DeviceProvisioning;
 use App\Models\Ingredient;
@@ -151,6 +152,9 @@ class ItemMasterTest extends TestCase
 
     public function test_spv_produksi_can_list_and_edit_item_and_edit_is_logged(): void
     {
+        $ossitea = Brand::create(['erp_id' => 1, 'name' => 'Ossitea', 'is_active' => true]);
+        $kopiko = Brand::create(['erp_id' => 2, 'name' => 'Kopiko', 'is_active' => true]);
+
         $this->seed(ItemMasterSeeder::class);
         $item = Ingredient::where('code', 'RM-DAI-001')->first();
         $napkin = Ingredient::where('code', 'PK-NAP-001')->first();
@@ -172,25 +176,40 @@ class ItemMasterTest extends TestCase
             ->assertCanNotSeeTableRecords([$item]);
 
         Livewire::test(EditIngredient::class, ['record' => $item->getRouteKey()])
+            ->assertFormFieldIsVisible('brand_id')
             ->assertFormFieldIsVisible('cost_group')
             ->assertFormFieldIsVisible('outlet_purchasable')
             ->assertFormFieldIsHidden('unit')
             ->assertFormFieldIsHidden('shelf_life_days')
             ->assertFormFieldIsHidden('transfer_price')
-            ->fillForm(['name' => 'Susu UHT Full Cream', 'item_form' => 'Kotak 1L', 'cost_group' => 'biaya_operasional', 'outlet_purchasable' => true])
+            ->fillForm(['brand_id' => $ossitea->id, 'name' => 'Susu UHT Full Cream', 'item_form' => 'Kotak 1L', 'cost_group' => 'biaya_operasional', 'outlet_purchasable' => true])
             ->call('save')
             ->assertHasNoFormErrors()
             ->assertRedirect(IngredientResource::getUrl('index'));
 
         $item->refresh();
+        $this->assertSame($ossitea->id, $item->brand_id);
         $this->assertSame('Susu UHT Full Cream', $item->name);
         $this->assertSame('Kotak 1L', $item->item_form);
         $this->assertSame('biaya_operasional', $item->cost_group);
         $this->assertTrue($item->outlet_purchasable);
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.item_updated']);
 
+        // Creating an item without brand_id fails validation
         Livewire::test(CreateIngredient::class)
             ->fillForm([
+                'code' => 'OP-ELC-000',
+                'name' => 'Tanpa Brand',
+                'category' => 'Operasional',
+                'cost_group' => 'biaya_operasional',
+                'is_active' => true,
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['brand_id']);
+
+        Livewire::test(CreateIngredient::class)
+            ->fillForm([
+                'brand_id' => $kopiko->id,
                 'code' => 'OP-ELC-001',
                 'name' => 'Token Listrik',
                 'category' => 'Operasional',
@@ -203,6 +222,7 @@ class ItemMasterTest extends TestCase
             ->assertRedirect(IngredientResource::getUrl('index'));
 
         $created = Ingredient::where('code', 'OP-ELC-001')->firstOrFail();
+        $this->assertSame($kopiko->id, $created->brand_id);
         $this->assertSame('unit', $created->unit);
         $this->assertSame('biaya_operasional', $created->cost_group);
 

@@ -7,7 +7,7 @@ use App\Services\DocumentService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
-#[Fillable(['category_id', 'name', 'price', 'is_active', 'photo_path'])]
+#[Fillable(['category_id', 'brand_id', 'name', 'price', 'is_active', 'photo_path'])]
 class Product extends Model
 {
     use HasDocuments;
@@ -15,9 +15,15 @@ class Product extends Model
     protected function casts(): array
     {
         return [
+            'brand_id' => 'integer',
             'price' => 'decimal:2',
             'is_active' => 'boolean',
         ];
+    }
+
+    public function brand()
+    {
+        return $this->belongsTo(Brand::class);
     }
 
     public function category()

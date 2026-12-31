@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 #[Fillable([
-    'code', 'name', 'category', 'cost_group', 'item_form', 'unit', 'purchase_uom', 'purchase_conversion', 'net_content',
+    'brand_id', 'code', 'name', 'category', 'cost_group', 'item_form', 'unit', 'purchase_uom', 'purchase_conversion', 'net_content',
     'net_content_uom', 'track_batch', 'track_expiry', 'shelf_life_days', 'outlet_purchasable', 'is_active',
     'needs_confirmation', 'notes', 'cost_per_unit', 'transfer_price',
 ])]
@@ -21,6 +21,7 @@ class Ingredient extends Model
     protected function casts(): array
     {
         return [
+            'brand_id' => 'integer',
             'cost_per_unit' => 'decimal:2',
             'transfer_price' => 'decimal:2',
             'purchase_conversion' => 'decimal:4',
@@ -31,6 +32,11 @@ class Ingredient extends Model
             'is_active' => 'boolean',
             'needs_confirmation' => 'boolean',
         ];
+    }
+
+    public function brand()
+    {
+        return $this->belongsTo(Brand::class);
     }
 
     public function productIngredients()

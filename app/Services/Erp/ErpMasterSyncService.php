@@ -2,6 +2,7 @@
 
 namespace App\Services\Erp;
 
+use App\Models\Brand;
 use App\Models\Company;
 use App\Models\Employee;
 use App\Models\Outlet;
@@ -18,19 +19,25 @@ use RuntimeException;
 class ErpMasterSyncService
 {
     /**
-     * @param  array{companies?: array<int, array<string, mixed>>, outlets?: array<int, array<string, mixed>>, employees?: array<int, array<string, mixed>>}  $payload
-     * @return array{companies: int, outlets: int, employees: int}
+     * @param  array{companies?: array<int, array<string, mixed>>, brands?: array<int, array<string, mixed>>, outlets?: array<int, array<string, mixed>>, employees?: array<int, array<string, mixed>>}  $payload
+     * @return array{companies: int, brands: int, outlets: int, employees: int}
      */
     public function applyBatch(array $payload, bool $deactivateUnlinked = false): array
     {
         return DB::transaction(function () use ($payload, $deactivateUnlinked): array {
             $companyErpIds = [];
+            $brandErpIds = [];
             $outletErpIds = [];
             $employeeErpIds = [];
 
             foreach ($payload['companies'] ?? [] as $row) {
                 $company = $this->upsertCompany($row);
                 $companyErpIds[] = (int) $company->erp_id;
+            }
+
+            foreach ($payload['brands'] ?? [] as $row) {
+                $brand = $this->upsertBrand($row);
+                $brandErpIds[] = (int) $brand->erp_id;
             }
 
             foreach ($payload['outlets'] ?? [] as $row) {
@@ -48,6 +55,10 @@ class ErpMasterSyncService
                     ->where(fn ($q) => $q->whereNull('erp_id')->orWhereNotIn('erp_id', $companyErpIds))
                     ->update(['is_active' => false]);
 
+                Brand::query()
+                    ->where(fn ($q) => $q->whereNull('erp_id')->orWhereNotIn('erp_id', $brandErpIds))
+                    ->update(['is_active' => false]);
+
                 Outlet::query()
                     ->where(fn ($q) => $q->whereNull('erp_id')->orWhereNotIn('erp_id', $outletErpIds))
                     ->update(['is_active' => false]);
@@ -59,6 +70,7 @@ class ErpMasterSyncService
 
             return [
                 'companies' => count($companyErpIds),
+                'brands' => count($brandErpIds),
                 'outlets' => count($outletErpIds),
                 'employees' => count($employeeErpIds),
             ];
@@ -68,7 +80,7 @@ class ErpMasterSyncService
     /**
      * Tarik snapshot penuh data master dari erp_foodlab menggunakan endpoint HMAC-signed.
      *
-     * @return array{companies: int, outlets: int, employees: int}
+     * @return array{companies: int, brands: int, outlets: int, employees: int}
      */
     public function pullFromErp(bool $deactivateUnlinked = false): array
     {
@@ -155,6 +167,35 @@ class ErpMasterSyncService
     /**
      * @param  array<string, mixed>  $row
      */
+    private function upsertBrand(array $row): Brand
+    {
+        $erpId = (int) $row['erp_id'];
+        $name = trim((string) $row['name']);
+        $isActive = (bool) ($row['is_active'] ?? true);
+
+        $brand = Brand::where('erp_id', $erpId)->first()
+            ?? Brand::whereNull('erp_id')->where('name', $name)->first();
+
+        if ($brand) {
+            $brand->forceFill([
+                'erp_id' => $erpId,
+                'name' => $name,
+                'is_active' => $isActive,
+            ])->save();
+
+            return $brand;
+        }
+
+        return Brand::create([
+            'erp_id' => $erpId,
+            'name' => $name,
+            'is_active' => $isActive,
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
     private function upsertOutlet(array $row): Outlet
     {
         $erpId = (int) $row['erp_id'];
@@ -176,11 +217,26 @@ class ErpMasterSyncService
         $outlet = Outlet::where('erp_id', $erpId)->first()
             ?? Outlet::whereNull('erp_id')->where('name', $name)->first();
 
+        $brandId = $outlet?->brand_id;
+        if (array_key_exists('brand_erp_id', $row)) {
+            if ($row['brand_erp_id'] === null) {
+                $brandId = null;
+            } else {
+                $brandErpId = (int) $row['brand_erp_id'];
+                $brand = Brand::where('erp_id', $brandErpId)->first();
+                if (! $brand) {
+                    throw new RuntimeException("Brand ERP #{$brandErpId} belum tersinkronisasi untuk outlet #{$erpId}.");
+                }
+                $brandId = $brand->id;
+            }
+        }
+
         if ($outlet) {
             // Jangan menimpa kolom khusus POS: modal_awal, pin_hash/encrypted, shared_username/password.
             $outlet->forceFill([
                 'erp_id' => $erpId,
                 'company_id' => $company->id,
+                'brand_id' => $brandId,
                 'code' => $code,
                 'name' => $name,
                 'address' => $address,
@@ -196,6 +252,7 @@ class ErpMasterSyncService
         return Outlet::create([
             'erp_id' => $erpId,
             'company_id' => $company->id,
+            'brand_id' => $brandId,
             'code' => $code,
             'name' => $name,
             'address' => $address,

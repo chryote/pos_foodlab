@@ -6,6 +6,7 @@ use App\Filament\Resources\Products\Pages\CreateProduct;
 use App\Filament\Resources\Products\Pages\EditProduct;
 use App\Filament\Resources\Products\Pages\ListProducts;
 use App\Filament\Resources\Products\ProductResource;
+use App\Models\Brand;
 use App\Models\Company;
 use App\Models\DeviceProvisioning;
 use App\Models\Document;
@@ -76,17 +77,17 @@ class MenuResepTest extends TestCase
         return $u;
     }
 
-    private function ingredient(string $name, float $cost = 10, string $unit = 'unit'): Ingredient
+    private function ingredient(string $name, float $cost = 10, string $unit = 'unit', ?int $brandId = null): Ingredient
     {
-        return Ingredient::create(['code' => 'T-'.strtoupper(substr(md5($name), 0, 6)), 'name' => $name, 'category' => 'bahan', 'item_form' => 'curah', 'unit' => $unit, 'cost_per_unit' => $cost, 'transfer_price' => 0, 'is_active' => true]);
+        return Ingredient::create(['brand_id' => $brandId, 'code' => 'T-'.strtoupper(substr(md5($name), 0, 6)), 'name' => $name, 'category' => 'bahan', 'item_form' => 'curah', 'unit' => $unit, 'cost_per_unit' => $cost, 'transfer_price' => 0, 'is_active' => true]);
     }
 
     /** Menu uji dengan resep [bahan => takaran]; stok outlet diisi [bahan => stok]. */
-    private function menu(string $name, float $price, array $recipe, array $stock = []): Product
+    private function menu(string $name, float $price, array $recipe, array $stock = [], ?int $brandId = null): Product
     {
-        $product = Product::create(['category_id' => ProductCategory::firstOrCreate(['name' => 'Kopi'])->id, 'name' => $name, 'price' => $price, 'is_active' => true]);
+        $product = Product::create(['brand_id' => $brandId, 'category_id' => ProductCategory::firstOrCreate(['name' => 'Kopi'])->id, 'name' => $name, 'price' => $price, 'is_active' => true]);
         foreach ($recipe as $ingredientName => $qty) {
-            $ing = Ingredient::where('name', $ingredientName)->first() ?? $this->ingredient($ingredientName);
+            $ing = Ingredient::where('name', $ingredientName)->first() ?? $this->ingredient($ingredientName, 10, 'unit', $brandId);
             ProductIngredient::create(['product_id' => $product->id, 'ingredient_id' => $ing->id, 'qty_per_unit' => $qty]);
         }
         foreach ($stock as $ingredientName => $qty) {
@@ -146,17 +147,19 @@ class MenuResepTest extends TestCase
 
     public function test_admin_creates_and_edits_a_menu_with_its_recipe_and_it_is_logged(): void
     {
-        $milk = $this->ingredient('Susu', 20);
-        $coffee = $this->ingredient('Kopi', 100, 'unit');
+        $brand = Brand::create(['erp_id' => 1, 'name' => 'Kopiko', 'is_active' => true]);
+        $milk = $this->ingredient('Susu', 20, 'unit', $brand->id);
+        $coffee = $this->ingredient('Kopi', 100, 'unit', $brand->id);
         $category = ProductCategory::create(['name' => 'Kopi']);
         $this->actingAs($this->admin);
 
         Livewire::test(CreateProduct::class)
-            ->fillForm(['name' => 'Latte Uji', 'category_id' => $category->id, 'price' => 20000, 'is_active' => true,
+            ->fillForm(['brand_id' => $brand->id, 'name' => 'Latte Uji', 'category_id' => $category->id, 'price' => 20000, 'is_active' => true,
                 'ingredients' => [['ingredient_id' => $milk->id, 'qty_per_unit' => 120], ['ingredient_id' => $coffee->id, 'qty_per_unit' => 8]]])
             ->call('create')->assertHasNoFormErrors();
 
         $product = Product::where('name', 'Latte Uji')->first();
+        $this->assertSame($brand->id, $product->brand_id);
         $this->assertCount(2, $product->ingredients);
         $this->assertDatabaseHas('activity_logs', ['action' => 'menu.created']);
 
@@ -171,14 +174,16 @@ class MenuResepTest extends TestCase
         Storage::fake('local');
         PrivateFileUrl::install();
 
-        $milk = $this->ingredient('Susu', 20);
+        $brand = Brand::create(['erp_id' => 1, 'name' => 'Ossitea', 'is_active' => true]);
+        $milk = $this->ingredient('Susu', 20, 'unit', $brand->id);
         $category = ProductCategory::create(['name' => 'Kopi']);
-        $this->menu('Tanpa Foto', 10000, ['Susu' => 50]);
+        $this->menu('Tanpa Foto', 10000, ['Susu' => 50], [], $brand->id);
 
         $this->actingAs($this->admin);
 
         Livewire::test(CreateProduct::class)
             ->fillForm([
+                'brand_id' => $brand->id,
                 'name' => 'Matcha Foto',
                 'category_id' => $category->id,
                 'price' => 18000,
@@ -190,6 +195,7 @@ class MenuResepTest extends TestCase
             ->assertHasNoFormErrors();
 
         $product = Product::where('name', 'Matcha Foto')->firstOrFail();
+        $this->outlet->update(['brand_id' => $brand->id]);
         $this->assertNotNull($product->photo_path);
         $this->assertStringEndsWith('.jpg', $product->photo_path);
         Storage::disk('local')->assertExists($product->photo_path);
@@ -243,16 +249,17 @@ class MenuResepTest extends TestCase
 
     public function test_a_menu_needs_at_least_one_recipe_line_and_a_unique_name(): void
     {
+        $brand = Brand::create(['erp_id' => 1, 'name' => 'Ossitea', 'is_active' => true]);
         $category = ProductCategory::create(['name' => 'Kopi']);
-        $this->menu('Sudah Ada', 10000, ['Susu' => 10]);
+        $this->menu('Sudah Ada', 10000, ['Susu' => 10], [], $brand->id);
         $this->actingAs($this->admin);
 
         Livewire::test(CreateProduct::class)
-            ->fillForm(['name' => 'Tanpa Resep', 'category_id' => $category->id, 'price' => 10000, 'ingredients' => []])
+            ->fillForm(['brand_id' => $brand->id, 'name' => 'Tanpa Resep', 'category_id' => $category->id, 'price' => 10000, 'ingredients' => []])
             ->call('create')->assertHasFormErrors(['ingredients']);
 
         Livewire::test(CreateProduct::class)
-            ->fillForm(['name' => 'Sudah Ada', 'category_id' => $category->id, 'price' => 10000, 'ingredients' => [['ingredient_id' => Ingredient::first()->id, 'qty_per_unit' => 5]]])
+            ->fillForm(['brand_id' => $brand->id, 'name' => 'Sudah Ada', 'category_id' => $category->id, 'price' => 10000, 'ingredients' => [['ingredient_id' => Ingredient::first()->id, 'qty_per_unit' => 5]]])
             ->call('create')->assertHasFormErrors(['name']);
         $this->assertSame(0, Product::where('name', 'Tanpa Resep')->count());
     }
@@ -357,5 +364,117 @@ class MenuResepTest extends TestCase
 
         $this->order([['product_id' => $latte->id, 'qty' => 1]])->assertSessionHasErrors(['items' => 'Ada menu yang sudah tidak aktif. Muat ulang halaman kasir.']);
         $this->assertSame(0, Order::count());
+    }
+
+    public function test_resep_can_only_pick_items_with_the_same_brand_and_kasir_only_sees_outlet_brand_menus(): void
+    {
+        $ossitea = Brand::create(['erp_id' => 1, 'name' => 'Ossitea', 'is_active' => true]);
+        $kopiko = Brand::create(['erp_id' => 2, 'name' => 'Kopiko', 'is_active' => true]);
+
+        $teaLeaf = $this->ingredient('Daun Teh Ossitea', 20, 'unit', $ossitea->id);
+        $coffeeBean = $this->ingredient('Biji Kopi Kopiko', 30, 'unit', $kopiko->id);
+        $catTea = ProductCategory::create(['name' => 'Teh']);
+
+        $this->actingAs($this->admin);
+
+        // Creating a recipe without brand_id fails validation
+        Livewire::test(CreateProduct::class)
+            ->fillForm([
+                'name' => 'Menu Tanpa Brand',
+                'category_id' => $catTea->id,
+                'price' => 15000,
+                'is_active' => true,
+                'ingredients' => [['ingredient_id' => $teaLeaf->id, 'qty_per_unit' => 1]],
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['brand_id']);
+
+        // Creating an Ossitea recipe with a Kopiko item fails validation
+        Livewire::test(CreateProduct::class)
+            ->fillForm([
+                'brand_id' => $ossitea->id,
+                'name' => 'Ossitea Salah Bahan',
+                'category_id' => $catTea->id,
+                'price' => 15000,
+                'is_active' => true,
+                'ingredients' => [['ingredient_id' => $coffeeBean->id, 'qty_per_unit' => 1]],
+            ])
+            ->call('create')
+            ->assertHasFormErrors();
+
+        $this->assertSame(0, Product::where('name', 'Ossitea Salah Bahan')->count());
+
+        // Creating an Ossitea recipe with an Ossitea item succeeds
+        Livewire::test(CreateProduct::class)
+            ->fillForm([
+                'brand_id' => $ossitea->id,
+                'name' => 'Ossitea Original',
+                'category_id' => $catTea->id,
+                'price' => 15000,
+                'is_active' => true,
+                'ingredients' => [['ingredient_id' => $teaLeaf->id, 'qty_per_unit' => 1]],
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $ossiteaMenu = Product::where('name', 'Ossitea Original')->firstOrFail();
+
+        // Editing an existing unbranded menu without ingredients to assign brand + matching ingredient succeeds
+        $legacyMenu = Product::create([
+            'category_id' => $catTea->id,
+            'name' => 'Milktea Legacy',
+            'price' => 10000,
+            'is_active' => true,
+        ]);
+
+        Livewire::test(EditProduct::class, ['record' => $legacyMenu->getRouteKey()])
+            ->fillForm([
+                'brand_id' => $ossitea->id,
+                'ingredients' => [['ingredient_id' => $teaLeaf->id, 'qty_per_unit' => 1]],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $legacyMenu->refresh();
+        $this->assertSame($ossitea->id, $legacyMenu->brand_id);
+        $this->assertSame([$teaLeaf->id], $legacyMenu->ingredients()->pluck('ingredient_id')->all());
+
+        // Switching an existing menu's brand + ingredient also saves cleanly
+        Livewire::test(EditProduct::class, ['record' => $legacyMenu->getRouteKey()])
+            ->fillForm([
+                'brand_id' => $kopiko->id,
+                'ingredients' => [['ingredient_id' => $coffeeBean->id, 'qty_per_unit' => 2]],
+            ])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $legacyMenu->refresh();
+        $this->assertSame($kopiko->id, $legacyMenu->brand_id);
+        $this->assertSame([$coffeeBean->id], $legacyMenu->ingredients()->pluck('ingredient_id')->all());
+
+        $legacyMenu->delete();
+
+        $kopikoMenu = $this->menu('Kopiko Espresso', 18000, ['Biji Kopi Kopiko' => 1], ['Biji Kopi Kopiko' => 50], $kopiko->id);
+
+        // Unbranded outlet sees neither Ossitea nor Kopiko menu
+        $propsUnbranded = $this->actingAs($this->kasir)->get('/pos?device_token='.$this->token)->viewData('page')['props'];
+        $namesUnbranded = collect($propsUnbranded['categories'])->flatMap(fn ($c) => $c['products'])->pluck('name')->all();
+        $this->assertNotContains('Ossitea Original', $namesUnbranded);
+        $this->assertNotContains('Kopiko Espresso', $namesUnbranded);
+
+        // Configure outlet to Ossitea: kasir only sees Ossitea menu and cannot order Kopiko menu
+        $this->outlet->update(['brand_id' => $ossitea->id]);
+        IngredientStock::updateOrCreate(['outlet_id' => $this->outlet->id, 'ingredient_id' => $teaLeaf->id], ['current_stock' => 50]);
+
+        $propsOssitea = $this->actingAs($this->kasir)->get('/pos?device_token='.$this->token)->viewData('page')['props'];
+        $namesOssitea = collect($propsOssitea['categories'])->flatMap(fn ($c) => $c['products'])->pluck('name')->all();
+        $this->assertSame(['Ossitea Original'], $namesOssitea);
+
+        $this->order([['product_id' => $kopikoMenu->id, 'qty' => 1]])
+            ->assertSessionHasErrors(['items' => 'Ada menu yang tidak sesuai dengan brand outlet.']);
+
+        $this->order([['product_id' => $ossiteaMenu->id, 'qty' => 1]])
+            ->assertSessionHasNoErrors();
+        $this->assertSame(1, Order::count());
     }
 }

@@ -17,10 +17,12 @@ class IngredientsTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(fn ($query) => $query->with('brand'))
             ->defaultSort('code')
             ->columns([
                 TextColumn::make('code')->label('Kode')->searchable()->sortable(),
                 TextColumn::make('name')->label('Nama')->searchable()->sortable()->wrap(),
+                TextColumn::make('brand.name')->label('Brand')->badge()->color('info')->placeholder('—')->sortable(),
                 TextColumn::make('category')->label('Kategori')->badge()->sortable(),
                 TextColumn::make('cost_group')->label('Kelompok biaya')->badge()
                     ->formatStateUsing(fn (?string $state) => IngredientForm::COST_GROUPS[$state] ?? 'HPP')
@@ -44,6 +46,8 @@ class IngredientsTable
                 IconColumn::make('is_active')->label('Aktif')->boolean(),
             ])
             ->filters([
+                SelectFilter::make('brand_id')->label('Brand')
+                    ->relationship('brand', 'name'),
                 SelectFilter::make('category')->label('Kategori')
                     ->options(array_combine(IngredientForm::CATEGORIES, IngredientForm::CATEGORIES)),
                 SelectFilter::make('cost_group')->label('Kelompok biaya')
