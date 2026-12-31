@@ -200,13 +200,6 @@ class IncomingStockTest extends TestCase
             ],
         ])->assertSessionHasErrors('items.0.total_price');
 
-        // Tracked item without shelf_life_days requires expiry_date
-        $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
-            'items' => [
-                ['ingredient_id' => $this->syrup->id, 'qty' => 500, 'total_price' => 10000],
-            ],
-        ])->assertSessionHasErrors('items');
-
         // Past expiry_date is rejected
         $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
             'items' => [
@@ -241,5 +234,20 @@ class IncomingStockTest extends TestCase
         $lot = OutletStockLot::where('outlet_id', $this->outlet->id)->where('ingredient_id', $this->milk->id)->first();
         $this->assertNotNull($lot);
         $this->assertSame(now()->addDays(14)->toDateString(), $lot->expiry_date->toDateString());
+    }
+
+    public function test_tracked_item_without_shelf_life_can_be_received_without_expiry_date(): void
+    {
+        $this->actingAs($this->kasir)->post($this->url('/pos/stok-masuk'), [
+            'items' => [
+                ['ingredient_id' => $this->syrup->id, 'qty' => 500, 'total_price' => 10000],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $lot = OutletStockLot::where('outlet_id', $this->outlet->id)
+            ->where('ingredient_id', $this->syrup->id)
+            ->firstOrFail();
+
+        $this->assertNull($lot->expiry_date);
     }
 }

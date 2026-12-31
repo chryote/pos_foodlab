@@ -2,9 +2,12 @@
 
 namespace App\Filament\Resources\Shipments\Schemas;
 
+use App\Services\Dsh\PoTimelineService;
+use App\Support\QcPhotos;
 use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Infolists\Components\ViewEntry;
 use Filament\Schemas\Schema;
 
 class ShipmentInfolist
@@ -49,30 +52,28 @@ class ShipmentInfolist
                     ->visible(fn ($record) => $record->packingOrder?->handover_note !== null),
                 ImageEntry::make('packingOrder.qc_photo_paths')
                     ->label('Foto paket saat QC (kondisi saat diserahkan)')
-                    ->disk(\App\Support\QcPhotos::DISK)
+                    ->disk(QcPhotos::DISK)
                     ->visibility('private')
                     ->imageHeight(120)
                     ->columnSpanFull()
                     ->visible(fn ($record) => ! empty($record->packingOrder?->qc_photo_paths)),
                 RepeatableEntry::make('isi_paket')
-                    ->label('Isi paket & kedaluwarsa')
+                    ->label('Isi paket')
                     ->columnSpanFull()
                     ->state(fn ($record) => $record->packingOrder->items->load('ingredient', 'lots')->map(fn ($i) => [
                         'bahan' => $i->ingredient->name,
                         'qty' => rtrim(rtrim(number_format((float) $i->qty_dikemas, 4, ',', '.'), '0'), ',').' '.$i->ingredient->unit,
-                        'expiry' => $i->earliestExpiry()?->format('d M Y') ?? '—',
                     ])->all())
                     ->schema([
                         TextEntry::make('bahan')->label('Bahan'),
                         TextEntry::make('qty')->label('Qty'),
-                        TextEntry::make('expiry')->label('Kedaluwarsa terdekat'),
                     ])
-                    ->columns(3),
-                \Filament\Infolists\Components\ViewEntry::make('kendala_view')
+                    ->columns(2),
+                ViewEntry::make('kendala_view')
                     ->label('')
                     ->view('filament.infolists.shipment-incidents')
                     ->columnSpanFull(),
-                \App\Services\Dsh\PoTimelineService::entry(fn ($record) => $record->packingOrder->productionBatch->purchaseOrder),
+                PoTimelineService::entry(fn ($record) => $record->packingOrder->productionBatch->purchaseOrder),
             ]);
     }
 }

@@ -19,7 +19,6 @@ use App\Models\CashHandover;
 use App\Models\ClosingStock;
 use App\Models\DeliveryInvoice;
 use App\Models\Feedback;
-use App\Models\OutletStockLot;
 use App\Models\PackingOrder;
 use App\Models\ProductionBatch;
 use App\Models\PurchaseOrder;
@@ -29,7 +28,6 @@ use App\Models\Shift;
 use App\Models\Shipment;
 use App\Models\TaskRead;
 use App\Models\User;
-use App\Models\WarehouseStockLot;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -244,55 +242,6 @@ class TaskInboxService
     // Peringatan (bukan tugas eksekusi)
     // ------------------------------------------------------------------
 
-    /** Lot gudang yang sudah lewat / segera kedaluwarsa (sisa > 0). */
-    private function expiryAlert(?string $url): Collection
-    {
-        $lots = WarehouseStockLot::where('qty_remaining', '>', 0)->whereNotNull('expiry_date')
-            ->where('expiry_date', '<=', now()->addDays((int) config('tasks.expiry_warning_days'))->toDateString());
-
-        $count = (clone $lots)->count();
-
-        if ($count === 0) {
-            return collect();
-        }
-
-        $expired = (clone $lots)->where('expiry_date', '<', now()->toDateString())->count();
-
-        return collect([[
-            'key' => 'alert_kedaluwarsa',
-            'label' => 'Lot gudang segera kedaluwarsa',
-            'count' => $count,
-            'detail' => $expired.' sudah lewat, '.($count - $expired).' ≤ '.config('tasks.expiry_warning_days').' hari',
-            'icon' => 'clock',
-            'url' => $url,
-        ]]);
-    }
-
-    /** Lot di OUTLET yang sudah lewat / segera kedaluwarsa (null = semua outlet). */
-    private function outletExpiryAlert($outletIds): Collection
-    {
-        $lots = OutletStockLot::where('qty_remaining', '>', 0)->whereNotNull('expiry_date')
-            ->where('expiry_date', '<=', now()->addDays((int) config('tasks.outlet_expiry_warning_days'))->toDateString())
-            ->when($outletIds !== null, fn ($q) => $q->whereIn('outlet_id', collect($outletIds)->all()));
-
-        $count = (clone $lots)->count();
-
-        if ($count === 0) {
-            return collect();
-        }
-
-        $expired = (clone $lots)->where('expiry_date', '<', now()->toDateString())->count();
-
-        return collect([[
-            'key' => 'alert_kedaluwarsa_outlet',
-            'label' => 'Lot outlet segera kedaluwarsa',
-            'count' => $count,
-            'detail' => $expired.' sudah lewat, '.($count - $expired).' ≤ '.config('tasks.outlet_expiry_warning_days').' hari',
-            'icon' => 'clock',
-            'url' => null,
-        ]]);
-    }
-
     /** Closing stock outlet yang mencatat stok kurang (kerugian) dalam beberapa hari terakhir (null = semua outlet). */
     private function closingLossAlert($outletIds): Collection
     {
@@ -320,23 +269,22 @@ class TaskInboxService
 
     private function warehouseAlert(): Collection
     {
-        $expiry = $this->expiryAlert(WarehouseStockResource::getUrl('index').'?filters[segera_kedaluwarsa][value]=1');
         $bad = collect(app(ScmInsightsService::class)->warehouseStock())->where('status', '!=', 'aman');
 
         if ($bad->isEmpty()) {
-            return $expiry;
+            return collect();
         }
 
         $kosong = $bad->where('status', 'kosong')->count();
 
-        return $expiry->merge(collect([[
+        return collect([[
             'key' => 'alert_stok_gudang',
             'label' => 'Stok gudang kosong/menipis',
             'count' => $bad->count(),
             'detail' => $kosong.' kosong, '.($bad->count() - $kosong).' menipis',
             'icon' => 'cube',
             'url' => WarehouseStockResource::getUrl('index'),
-        ]]));
+        ]]);
     }
 
     private function managementAlerts(): Collection
@@ -348,7 +296,7 @@ class TaskInboxService
             $alerts->push(['key' => 'alert_stok_kosong', 'label' => 'Stok gudang produksi kosong', 'count' => $kosong, 'detail' => 'bahan perlu diproduksi', 'icon' => 'cube', 'url' => null]);
         }
 
-        $alerts = $alerts->merge($this->expiryAlert(null))->merge($this->outletExpiryAlert(null))->merge($this->closingLossAlert(null));
+        $alerts = $alerts->merge($this->closingLossAlert(null));
 
         $qcFailed = PackingOrder::where('status', 'qc_gagal')->count();
         if ($qcFailed > 0) {

@@ -2,10 +2,13 @@
 
 namespace App\Filament\Resources\ProductionBatches\Schemas;
 
+use App\Filament\Resources\PackingOrders\Tables\PackingOrdersTable;
 use App\Filament\Resources\ProductionBatches\Tables\ProductionBatchesTable;
 use App\Filament\Support\BatchStage;
 use App\Services\Scm\PackingOrderService;
 use App\Services\Scm\ProductionBatchService;
+use App\Support\QcPhotos;
+use Filament\Infolists\Components\ImageEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
@@ -72,9 +75,8 @@ class ProductionBatchInfolist
                                 TextEntry::make('selisih')->label('Capaian')
                                     ->state(fn ($record) => (float) $record->qty_rencana > 0 ? round((float) $record->qty_dihasilkan / (float) $record->qty_rencana * 100).'%' : '—')
                                     ->color(fn ($record) => (float) $record->qty_rencana > 0 && (float) $record->qty_dihasilkan < (float) $record->qty_rencana * 0.95 ? 'danger' : null),
-                                TextEntry::make('expiry_date')->label('Kedaluwarsa')->date('d M Y')->placeholder('—'),
                             ])
-                            ->columns(5),
+                            ->columns(4),
                     ]),
 
                 Section::make('Packing & QC')
@@ -82,16 +84,16 @@ class ProductionBatchInfolist
                     ->visible(fn ($record) => $record->packingOrder !== null)
                     ->schema([
                         TextEntry::make('packingOrder.status')->label('Status packing')->badge()
-                            ->formatStateUsing(fn ($state) => \App\Filament\Resources\PackingOrders\Tables\PackingOrdersTable::STATUS_LABELS[$state] ?? $state),
+                            ->formatStateUsing(fn ($state) => PackingOrdersTable::STATUS_LABELS[$state] ?? $state),
                         TextEntry::make('packingOrder.repack_count')->label('Kemas ulang')->suffix('×'),
                         TextEntry::make('packingOrder.qc_fail_reason')->label('Alasan QC gagal')
                             ->formatStateUsing(fn ($state) => PackingOrderService::QC_FAIL_REASONS[$state] ?? $state)
                             ->placeholder('—'),
                         TextEntry::make('packingOrder.qc_note')->label('Catatan QC')->columnSpanFull()
                             ->visible(fn ($record) => filled($record->packingOrder?->qc_note) && $record->packingOrder->status !== 'handover_pengiriman'),
-                        \Filament\Infolists\Components\ImageEntry::make('packingOrder.qc_fail_photo_paths')
+                        ImageEntry::make('packingOrder.qc_fail_photo_paths')
                             ->label('Foto bukti QC gagal')
-                            ->disk(\App\Support\QcPhotos::DISK)
+                            ->disk(QcPhotos::DISK)
                             ->visibility('private')
                             ->imageHeight(120)
                             ->columnSpanFull()

@@ -9,7 +9,6 @@ use App\Models\ReturnRequest;
 use App\Services\Scm\ReturnRequestService;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
-use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
@@ -295,14 +294,9 @@ class ReturnRequestsTable
                     ->label('Hasil pemeriksaan')
                     ->schema([
                         Hidden::make('id'),
-                        Hidden::make('track_expiry'),
                         TextInput::make('name')->label('Bahan')->disabled()->dehydrated(false),
                         TextInput::make('qty_retur')->label('Diretur')->disabled()->dehydrated(false),
                         TextInput::make('qty_layak')->label('Layak masuk gudang')->numeric()->minValue(0)->step(0.01)->required(),
-                        DatePicker::make('expiry_date')
-                            ->label('Kedaluwarsa')
-                            ->minDate(now()->startOfDay())
-                            ->visible(fn (Get $get) => (bool) $get('track_expiry')),
                     ])
                     ->columns(4)
                     ->addable(false)
@@ -310,18 +304,16 @@ class ReturnRequestsTable
                     ->reorderable(false)
                     ->default($record->items->load('ingredient')->map(fn ($i) => [
                         'id' => $i->id,
-                        'track_expiry' => $i->ingredient->track_expiry,
                         'name' => $i->ingredient->name,
                         'qty_retur' => self::qty($i->qty).' '.$i->ingredient->unit,
                         'qty_layak' => (float) $i->qty,
-                        'expiry_date' => null,
                     ])->all()),
                 Textarea::make('note')->label('Catatan pemeriksaan (opsional)')->maxLength(255),
             ])
             ->action(function (array $data, $record, ReturnRequestService $service) {
                 try {
                     $inspection = collect($data['items'])->mapWithKeys(fn ($r) => [
-                        (int) $r['id'] => ['qty_layak' => $r['qty_layak'], 'expiry_date' => $r['expiry_date'] ?? null],
+                        (int) $r['id'] => ['qty_layak' => $r['qty_layak']],
                     ])->all();
                     $service->inspectSurplus($record, Auth::user(), $inspection, $data['note'] ?? null);
                 } catch (RuntimeException $e) {

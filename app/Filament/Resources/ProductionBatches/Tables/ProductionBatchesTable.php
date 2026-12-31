@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\ProductionBatches\Tables;
 
 use App\Filament\Support\BatchStage;
+use App\Filament\Support\DocumentActions;
 use App\Models\Ingredient;
 use App\Models\Outlet;
 use App\Services\Scm\ProductionBatchService;
@@ -46,8 +47,8 @@ class ProductionBatchesTable
     private static function documentGroup(bool $print): ActionGroup
     {
         $make = fn (string $name, string $doc, string $label, array $schema = [], ?\Closure $params = null) => $print
-            ? \App\Filament\Support\DocumentActions::print('print'.$name, $doc, $label, $params, $schema)
-            : \App\Filament\Support\DocumentActions::download('download'.$name, $doc, $label, $params, $schema);
+            ? DocumentActions::print('print'.$name, $doc, $label, $params, $schema)
+            : DocumentActions::download('download'.$name, $doc, $label, $params, $schema);
 
         return ActionGroup::make([
             $make('Spp', 'production_order', 'Surat Perintah Produksi'),
@@ -163,7 +164,7 @@ class ProductionBatchesTable
             ->color('success')
             ->visible(fn ($record) => $record->status === 'diproses')
             ->modalHeading('Selesaikan Produksi')
-            ->modalDescription('Isi jumlah yang benar-benar dihasilkan (boleh beda dari rencana). Tanggal kedaluwarsa terisi otomatis dari masa simpan bahan, boleh diubah.')
+            ->modalDescription('Isi jumlah yang benar-benar dihasilkan (boleh beda dari rencana).')
             ->modalWidth('3xl')
             ->modalSubmitActionLabel('Selesaikan')
             ->modalCancelActionLabel('Batal')
@@ -173,15 +174,10 @@ class ProductionBatchesTable
                     ->live()
                     ->schema([
                         Hidden::make('ingredient_id'),
-                        Hidden::make('track_expiry'),
                         Hidden::make('plan_qty'),
                         TextInput::make('ingredient_name')->label('Bahan')->disabled()->dehydrated(false),
                         TextInput::make('plan')->label('Rencana')->disabled()->dehydrated(false),
                         TextInput::make('qty_dihasilkan')->label('Qty Dihasilkan')->numeric()->minValue(0)->step(0.01)->required()->live(onBlur: true),
-                        DatePicker::make('expiry_date')
-                            ->label('Kedaluwarsa')
-                            ->minDate(now()->startOfDay())
-                            ->visible(fn (Get $get) => (bool) $get('track_expiry')),
                     ])
                     ->columns(4)
                     ->addable(false)
@@ -197,14 +193,10 @@ class ProductionBatchesTable
 
                             return [
                                 'ingredient_id' => $id,
-                                'track_expiry' => $ing->track_expiry,
                                 'plan_qty' => $qty,
                                 'ingredient_name' => $ing->name.' ('.$ing->unit.')',
                                 'plan' => rtrim(rtrim(number_format($qty, 4, ',', '.'), '0'), ','),
                                 'qty_dihasilkan' => $qty,
-                                'expiry_date' => $ing->track_expiry && $ing->shelf_life_days
-                                    ? now()->addDays($ing->shelf_life_days)->toDateString()
-                                    : null,
                             ];
                         })->values()->all();
                     }),
@@ -230,7 +222,7 @@ class ProductionBatchesTable
                     $service->finish($record, collect($data['items'])->map(fn ($item) => [
                         'ingredient_id' => $item['ingredient_id'],
                         'qty_dihasilkan' => $item['qty_dihasilkan'],
-                        'expiry_date' => $item['expiry_date'] ?? null,
+                        'expiry_date' => null,
                     ])->all(), $data['shortfall_reason'] ?? null, (bool) ($data['create_backorder'] ?? true), $data['shortfall_note'] ?? null);
                 } catch (RuntimeException $e) {
                     Notification::make()->title($e->getMessage())->danger()->send();

@@ -413,15 +413,13 @@ class ProduksiPerbaikanTest extends TestCase
         $this->expectFailure(fn () => $svc->adjust($this->milk, 90, 'stock_opname', null, $this->spv, now()->subDay()), 'masa lalu');
     }
 
-    public function test_adjustment_adding_an_expiring_item_without_shelf_life_requires_a_date(): void
+    public function test_adjustment_adding_an_expiring_item_without_shelf_life_needs_no_date(): void
     {
         $tanpaMasaSimpan = Ingredient::create(['name' => 'Aneh', 'unit' => 'unit', 'track_expiry' => true]);
 
-        $this->expectFailure(fn () => app(WarehouseStockService::class)->adjust($tanpaMasaSimpan, 10, 'stock_opname', null, $this->spv), 'wajib diisi');
-        $this->assertSame(0, WarehouseStockLot::where('ingredient_id', $tanpaMasaSimpan->id)->count());
-
-        app(WarehouseStockService::class)->adjust($tanpaMasaSimpan, 10, 'stock_opname', null, $this->spv, now()->addDays(5));
-        $this->assertSame(1, WarehouseStockLot::where('ingredient_id', $tanpaMasaSimpan->id)->whereNotNull('expiry_date')->count());
+        app(WarehouseStockService::class)->adjust($tanpaMasaSimpan, 10, 'stock_opname', null, $this->spv);
+        $this->assertSame(1, WarehouseStockLot::where('ingredient_id', $tanpaMasaSimpan->id)->count());
+        $this->assertNull(WarehouseStockLot::where('ingredient_id', $tanpaMasaSimpan->id)->value('expiry_date'));
     }
 
     public function test_adjustment_adding_a_non_expiring_item_stays_without_expiry(): void

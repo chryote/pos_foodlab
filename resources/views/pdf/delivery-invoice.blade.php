@@ -35,7 +35,7 @@
     <h2>Rincian barang</h2>
     <table>
         <thead>
-            <tr><th>#</th><th>Bahan</th><th>Satuan</th><th class="num">Qty dikirim</th><th class="num">Qty diterima</th><th class="num">Selisih</th>@if (! empty($expiry))<th>Kedaluwarsa</th>@endif<th class="num">Harga</th><th class="num">Subtotal</th></tr>
+            <tr><th>#</th><th>Bahan</th><th>Satuan</th><th class="num">Qty dikirim</th><th class="num">Qty diterima</th><th class="num">Selisih</th><th class="num">Harga</th><th class="num">Subtotal</th></tr>
         </thead>
         <tbody>
             @foreach ($invoice->items as $i => $item)
@@ -47,14 +47,13 @@
                     <td class="num">{{ $fmt($item->qty_kirim) }}</td>
                     <td class="num">{{ $fmt($item->qty_real) }}</td>
                     <td class="num" @if ($diff < 0) style="color:#b91c1c" @endif>{{ $diff == 0 ? '—' : ($diff > 0 ? '+' : '').$fmt($diff) }}</td>
-                    @if (! empty($expiry))<td>{{ isset($expiry[$item->ingredient_id]) ? $expiry[$item->ingredient_id]->translatedFormat('d M Y') : '—' }}</td>@endif
                     <td class="num">{{ (float) $item->unit_price > 0 ? 'Rp'.number_format((float) $item->unit_price, 0, ',', '.') : 'Rp0' }}</td>
                     <td class="num">Rp{{ number_format($item->subtotal(), 0, ',', '.') }}</td>
                 </tr>
             @endforeach
         </tbody>
         <tfoot>
-            <tr class="total"><td colspan="{{ empty($expiry) ? 7 : 8 }}" class="num">Total tagihan (harga serah × jumlah diterima)</td><td class="num">Rp{{ number_format($invoice->total(), 0, ',', '.') }}</td></tr>
+            <tr class="total"><td colspan="7" class="num">Total tagihan (harga serah × jumlah diterima)</td><td class="num">Rp{{ number_format($invoice->total(), 0, ',', '.') }}</td></tr>
         </tfoot>
     </table>
 

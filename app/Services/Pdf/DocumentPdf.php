@@ -3,16 +3,23 @@
 namespace App\Services\Pdf;
 
 use App\Models\DeliveryInvoice;
+use App\Models\Ingredient;
+use App\Models\Outlet;
 use App\Models\PackingOrder;
+use App\Models\Payslip;
 use App\Models\ProductionBatch;
 use App\Models\ReturnRequest;
-use App\Models\WarehouseStockMovement;
-use App\Services\Dsh\ProductionReportService;
-use App\Support\Qr;
-use App\Models\Payslip;
+use App\Models\Shipment;
+use App\Models\StockMovement;
 use App\Models\User;
+use App\Models\WarehouseStockLot;
+use App\Models\WarehouseStockMovement;
 use App\Services\ActivityLogger;
+use App\Services\Dsh\ProductionReportService;
 use App\Services\Keu\KeuReportService;
+use App\Services\Scm\PackingOrderService;
+use App\Services\Scm\ProductionBatchService;
+use App\Support\Qr;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Support\Str;
@@ -68,6 +75,44 @@ class DocumentPdf
         ], 'invoice-pengiriman-'.Str::slug($invoice->invoice_no).'.pdf');
     }
 
+    public function outletRestockOrder(int $outletId, string $invoiceCode): StreamedResponse
+    {
+        abort_unless(preg_match('/^[A-Za-z0-9]{1,64}$/', $invoiceCode) === 1, 422, 'Kode invoice re-stok tidak valid.');
+
+        $outlet = Outlet::query()->findOrFail($outletId);
+        $movements = StockMovement::query()
+            ->where('outlet_id', $outlet->id)
+            ->where('invoice_code', $invoiceCode)
+            ->where('type', 'masuk_manual')
+            ->with('ingredient')
+            ->orderBy('id')
+            ->get();
+
+        abort_if($movements->isEmpty(), 404, 'Dokumen re-stok tidak ditemukan.');
+
+        $issuedAt = $movements->first()->created_at;
+        $items = $movements->map(fn (StockMovement $movement): array => [
+            'ingredient' => $movement->ingredient,
+            'qty' => (float) $movement->qty,
+            'unit_price' => (float) ($movement->unit_cost ?? 0),
+            'total' => (float) ($movement->total_cost ?? 0),
+        ]);
+        $total = (float) $movements->sum('total_cost');
+
+        ActivityLogger::log('export.pdf', "Mencetak order dan invoice re-stok {$invoiceCode}", null, [
+            'outlet' => $outlet->name,
+            'invoice_code' => $invoiceCode,
+        ]);
+
+        return $this->stream('pdf.outlet-restock', [
+            'outlet' => $outlet,
+            'invoiceCode' => $invoiceCode,
+            'issuedAt' => $issuedAt,
+            'items' => $items,
+            'total' => $total,
+        ], 'order-invoice-restok-'.Str::slug($outlet->name).'-'.Str::lower($invoiceCode).'.pdf');
+    }
+
     public function financialReport(string $periodMonth): StreamedResponse
     {
         $report = app(KeuReportService::class)->buildConsolidated($periodMonth);
@@ -85,8 +130,8 @@ class DocumentPdf
     public function productionOrder(ProductionBatch $batch): StreamedResponse
     {
         $batch->loadMissing('purchaseOrder.outlet', 'purchaseOrder.items.ingredient', 'producedBy');
-        $planned = app(\App\Services\Scm\ProductionBatchService::class)->plannedQuantities($batch);
-        $ingredients = \App\Models\Ingredient::whereIn('id', array_keys($planned))->get()->keyBy('id');
+        $planned = app(ProductionBatchService::class)->plannedQuantities($batch);
+        $ingredients = Ingredient::whereIn('id', array_keys($planned))->get()->keyBy('id');
 
         ActivityLogger::log('export.pdf', "Mencetak Surat Perintah Produksi {$batch->batch_no}", $batch);
 
@@ -135,7 +180,7 @@ class DocumentPdf
 
         return $this->stream('pdf.pick-list', [
             'packing' => $packing,
-            'rows' => app(\App\Services\Scm\PackingOrderService::class)->pickList($packing),
+            'rows' => app(PackingOrderService::class)->pickList($packing),
         ], 'daftar-ambil-'.Str::slug($packing->productionBatch->batch_no).'.pdf');
     }
 
@@ -163,7 +208,7 @@ class DocumentPdf
     }
 
     /** Surat jalan: bukti serah terima paket (Packing → kurir → outlet), dengan tanda tangan tiga pihak. */
-    public function deliveryNote(\App\Models\Shipment $shipment): StreamedResponse
+    public function deliveryNote(Shipment $shipment): StreamedResponse
     {
         $shipment->loadMissing('outlet', 'shippedBy', 'packingOrder.productionBatch.purchaseOrder', 'packingOrder.packedBy', 'packingOrder.qcBy', 'packingOrder.items.ingredient', 'packingOrder.items.lots');
         $batch = $shipment->packingOrder->productionBatch;
@@ -191,7 +236,7 @@ class DocumentPdf
     public function lotDiscard(WarehouseStockMovement $movement): StreamedResponse
     {
         $movement->loadMissing('ingredient', 'createdBy');
-        $lot = \App\Models\WarehouseStockLot::find($movement->ref_id);
+        $lot = WarehouseStockLot::find($movement->ref_id);
 
         ActivityLogger::log('export.pdf', 'Mencetak berita acara pembuangan lot '.($lot?->lot_no ?? '#'.$movement->ref_id), $movement);
 

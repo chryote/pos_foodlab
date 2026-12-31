@@ -27,8 +27,7 @@ class ExpenseInfolist
                 ->schema([
                     TextEntry::make('ingredient.name')->label('Bahan'),
                     TextEntry::make('qty')->label('Jumlah')->formatStateUsing(fn ($state, $record) => rtrim(rtrim(number_format((float) $state, 2, ',', '.'), '0'), ',').' '.$record->ingredient->unit),
-                    TextEntry::make('expiry_date')->label('Kedaluwarsa')->date('d M Y')->placeholder('—'),
-                ])->columns(3),
+                ])->columns(2),
             RepeatableEntry::make('outletNeeds')->label('Kebutuhan outlet (non-stok)')->columnSpanFull()
                 ->visible(fn ($record) => $record->outletNeeds->isNotEmpty())
                 ->schema([

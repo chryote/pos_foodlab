@@ -352,7 +352,7 @@ class ReturnRequestService
 
     /**
      * Periksa retur kelebihan stok yang sudah diambil PT Pengiriman: bagian yang layak masuk kembali ke
-     * gudang sebagai lot baru (kedaluwarsa wajib bila bahan mencatat kedaluwarsa), sisanya tidak layak.
+     * gudang sebagai lot baru, sisanya tidak layak.
      *
      * @param  array<int, array{qty_layak: float|int|string, expiry_date?: ?string}>  $inspection  [item id => hasil]
      */
@@ -392,13 +392,8 @@ class ReturnRequestService
 
                 $expiry = null;
 
-                if ($layak > 0 && $item->ingredient->track_expiry) {
+                if ($layak > 0 && $item->ingredient->track_expiry && ! empty($inspection[$item->id]['expiry_date'])) {
                     $given = $inspection[$item->id]['expiry_date'] ?? null;
-
-                    if (! $given) {
-                        throw new RuntimeException("Tanggal kedaluwarsa {$item->ingredient->name} wajib diisi.");
-                    }
-
                     $expiry = Carbon::parse($given)->startOfDay();
 
                     if ($expiry->lt(now()->startOfDay())) {

@@ -136,7 +136,7 @@ class ConsolidatedStockService
 
         $ingredients = Ingredient::query()
             ->when($category, fn ($q) => $q->where('category', $category))
-            ->get(['id', 'code', 'name', 'category', 'unit', 'cost_per_unit', 'transfer_price', 'track_expiry', 'is_active'])
+            ->get(['id', 'code', 'name', 'category', 'unit', 'cost_per_unit', 'transfer_price', 'track_expiry', 'shelf_life_days', 'is_active'])
             ->keyBy('id');
 
         $stocks = IngredientStock::whereIn('outlet_id', $outlets->keys())
@@ -201,10 +201,13 @@ class ConsolidatedStockService
                 'outlet_name' => $outlet->name,
                 'outlet_active' => (bool) $outlet->is_active,
                 'ingredient_id' => $iid,
+                'ingredient_active' => (bool) $ing->is_active,
                 'code' => $ing->code,
                 'name' => $ing->name,
                 'category' => $ing->category,
                 'unit' => $ing->unit,
+                'track_expiry' => (bool) $ing->track_expiry,
+                'shelf_life_days' => $ing->shelf_life_days,
                 'current_stock' => $stock,
                 'expired_qty' => $expiredQty,
                 'usable_stock' => $usable,

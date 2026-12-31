@@ -2,10 +2,9 @@
 
 namespace App\Filament\Widgets;
 
-use App\Filament\Resources\WarehouseStocks\WarehouseStockResource;
-use App\Filament\Support\CompanyRoleAccess;
 use App\Models\WarehouseStockLot;
 use Filament\Widgets\Widget;
+use Illuminate\Support\Collection;
 
 /** SPV Produksi — lot gudang yang sudah lewat atau segera kedaluwarsa. Tersembunyi bila tidak ada. */
 class ExpiryWatchWidget extends Widget
@@ -20,7 +19,7 @@ class ExpiryWatchWidget extends Widget
 
     public static function canView(): bool
     {
-        return CompanyRoleAccess::check(['spv_produksi']) && self::query()->exists();
+        return false;
     }
 
     private static function query()
@@ -31,7 +30,7 @@ class ExpiryWatchWidget extends Widget
             ->where('expiry_date', '<=', now()->addDays((int) config('tasks.expiry_warning_days'))->toDateString());
     }
 
-    /** @return \Illuminate\Support\Collection<int, WarehouseStockLot> */
+    /** @return Collection<int, WarehouseStockLot> */
     public function getLots()
     {
         return self::query()->orderBy('expiry_date')->limit(8)->get();
@@ -40,10 +39,5 @@ class ExpiryWatchWidget extends Widget
     public function getTotal(): int
     {
         return self::query()->count();
-    }
-
-    public function getUrl(): string
-    {
-        return WarehouseStockResource::getUrl('index').'?filters[segera_kedaluwarsa][value]=1';
     }
 }

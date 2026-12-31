@@ -11,7 +11,6 @@
             ['label' => 'Setoran menunggu', 'value' => $t['handoverWaiting'], 'hint' => 'shift ditutup, kas belum diambil', 'accent' => $t['handoverWaiting'] > 0 ? 'warning' : 'gray'],
             ['label' => 'Kerugian stok', 'value' => $idr($t['stockLoss']), 'hint' => 'stok kurang saat closing (perkiraan)', 'accent' => $t['stockLoss'] > 0 ? 'danger' : 'gray'],
             ['label' => 'Stok kritis', 'value' => $t['criticalStock'], 'hint' => 'bahan di bawah minimum (sekarang)', 'accent' => $t['criticalStock'] > 0 ? 'danger' : 'gray'],
-            ['label' => 'Segera kedaluwarsa', 'value' => $t['expiringLots'], 'hint' => 'lot ≤ '.$report['warnDays'].' hari atau lewat', 'accent' => $t['expiringLots'] > 0 ? 'warning' : 'gray'],
             ['label' => 'PO menunggu', 'value' => $t['poWaiting'], 'hint' => 'menunggu persetujuan Anda', 'accent' => $t['poWaiting'] > 0 ? 'warning' : 'gray'],
             ['label' => 'Retur menunggu', 'value' => $t['returWaiting'], 'hint' => 'menunggu persetujuan Anda', 'accent' => $t['returWaiting'] > 0 ? 'warning' : 'gray'],
         ];
@@ -70,7 +69,7 @@
 
         <x-filament::section>
             <x-slot name="heading">Per outlet</x-slot>
-            <x-slot name="description">Penjualan, pembatalan, dan kas mengikuti periode; stok kritis, kedaluwarsa, dan antrean adalah kondisi sekarang.</x-slot>
+            <x-slot name="description">Penjualan, pembatalan, dan kas mengikuti periode; stok kritis dan antrean adalah kondisi sekarang.</x-slot>
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm">
                     <thead class="text-xs text-gray-500 dark:text-gray-400">
@@ -83,7 +82,6 @@
                             <th class="py-1 pr-4 text-right">Setoran menunggu</th>
                             <th class="py-1 pr-4 text-right">Kerugian stok</th>
                             <th class="py-1 pr-4 text-right">Stok kritis</th>
-                            <th class="py-1 pr-4 text-right">Segera kedaluwarsa</th>
                             <th class="py-1 pr-4 text-right">PO (menunggu / ditolak)</th>
                             <th class="py-1 text-right">Retur menunggu</th>
                         </tr>
@@ -99,7 +97,6 @@
                                 <td class="py-1.5 pr-4 text-right {{ $r['handoverWaiting'] ? 'font-semibold text-warning-600 dark:text-warning-400' : '' }}">{{ $r['handoverWaiting'] }}</td>
                                 <td class="py-1.5 pr-4 text-right {{ $r['stockLoss'] > 0 ? 'font-semibold text-danger-600 dark:text-danger-400' : '' }}">{{ $idr($r['stockLoss']) }}</td>
                                 <td class="py-1.5 pr-4 text-right {{ $r['criticalStock'] ? 'font-semibold text-danger-600 dark:text-danger-400' : '' }}">{{ $r['criticalStock'] }}</td>
-                                <td class="py-1.5 pr-4 text-right {{ $r['expiringLots'] ? 'font-semibold text-warning-600 dark:text-warning-400' : '' }}">{{ $r['expiringLots'] }}</td>
                                 <td class="py-1.5 pr-4 text-right">{{ $r['poWaiting'] }} / {{ $r['poRejected'] }}</td>
                                 <td class="py-1.5 text-right {{ $r['returWaiting'] ? 'font-semibold text-warning-600 dark:text-warning-400' : '' }}">{{ $r['returWaiting'] }}</td>
                             </tr>

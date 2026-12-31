@@ -51,13 +51,6 @@ function RequiredMark() {
     return <span aria-hidden="true" className="text-destructive">*</span>;
 }
 
-function defaultExpiry(shelfLifeDays) {
-    const d = new Date();
-    d.setDate(d.getDate() + (shelfLifeDays || 0));
-
-    return d.toISOString().slice(0, 10);
-}
-
 function FileField({ id, label, hint, file, onChange }) {
     return (
         <div className="flex flex-col gap-1">
@@ -72,7 +65,7 @@ function FileField({ id, label, hint, file, onChange }) {
 
 /** Belanja bahan: satu nota, satu nominal total, beberapa bahan; stok outlet bertambah dan pengeluaran tercatat sekaligus. */
 function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
-    const emptyRow = () => ({ ingredient_id: '', qty: '', expiry_date: '' });
+    const emptyRow = () => ({ ingredient_id: '', qty: '' });
     const [rows, setRows] = useState([emptyRow()]);
     const [nominal, setNominal] = useState('');
     const [note, setNote] = useState('');
@@ -88,7 +81,7 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
 
     const byId = useMemo(() => Object.fromEntries(purchasable.map((i) => [String(i.id), i])), [purchasable]);
     const used = rows.map((r) => r.ingredient_id).filter(Boolean);
-    const rowValid = (r) => r.ingredient_id && Number(r.qty) > 0 && (!byId[r.ingredient_id]?.trackExpiry || r.expiry_date);
+    const rowValid = (r) => r.ingredient_id && Number(r.qty) > 0;
     const valid = rows.every(rowValid) && Number(nominal) > 0 && notaFile && goodsFile;
 
     function setRow(idx, patch) {
@@ -96,8 +89,7 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
     }
 
     function pick(idx, id) {
-        const ing = byId[id];
-        setRow(idx, { ingredient_id: id, expiry_date: ing?.trackExpiry ? defaultExpiry(ing.shelfLifeDays) : '' });
+        setRow(idx, { ingredient_id: id });
     }
 
     function submit(e) {
@@ -107,7 +99,7 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
             route('pos.dashboard.purchases.store'),
             {
                 idempotency_key: idempotencyKeyRef.current,
-                items: rows.map((r) => ({ ingredient_id: r.ingredient_id, qty: r.qty, expiry_date: byId[r.ingredient_id]?.trackExpiry ? r.expiry_date : null })),
+                items: rows.map((r) => ({ ingredient_id: r.ingredient_id, qty: r.qty })),
                 nominal,
                 note,
                 photo_nota: notaFile,
@@ -174,14 +166,6 @@ function PurchaseForm({ purchasable, expenseRules, hasOpenShift, errors }) {
                                         onChange={(e) => setRow(idx, { qty: e.target.value.replace(/[^0-9.]/g, '') })}
                                     />
                                 </div>
-                                {ing?.trackExpiry && (
-                                    <div className="flex flex-col gap-1">
-                                        <Label htmlFor={`purchase-expiry-${idx}`}>
-                                            Kedaluwarsa <RequiredMark />
-                                        </Label>
-                                        <Input id={`purchase-expiry-${idx}`} type="date" className="w-44" aria-label={`Kedaluwarsa ${ing.name}`} value={r.expiry_date} onChange={(e) => setRow(idx, { expiry_date: e.target.value })} />
-                                    </div>
-                                )}
                             </div>
                         </div>
                     );
@@ -569,7 +553,6 @@ function StokOutletTab({ stockList }) {
                                     <div className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[13px] text-muted-foreground">
                                         {i.min !== null && <span>Min {fmtQty(i.min)}</span>}
                                         {i.par !== null && <span>Par {fmtQty(i.par)}</span>}
-                                        {i.nearestExpiry && <span>Kedaluwarsa terdekat {new Date(i.nearestExpiry).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })}</span>}
                                     </div>
                                     {i.purchasable && <div className="mt-1.5 text-[13px] font-medium text-primary">Boleh dibeli outlet</div>}
                                 </div>

@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Auth;
 
 /**
  * Laporan Region (2026-10-04): ringkasan tiap outlet di region SPV Regional — penjualan, pembatalan, kas (selisih dan
- * setoran tertunda), stok kritis, kedaluwarsa, antrean PO dan retur. Read-only; hanya untuk SPV Regional (outlet region-nya).
+ * setoran tertunda), stok kritis, antrean PO dan retur. Read-only; hanya untuk SPV Regional (outlet region-nya).
  */
 class LaporanRegion extends Page
 {
@@ -113,13 +113,13 @@ class LaporanRegion extends Page
 
                     $rows = collect($report['rows'])->map(fn ($r) => [
                         $r['outlet'], $r['sales'], $r['transactions'], $r['cancelled'], $r['cancelWaiting'], $r['cashVariance'], $r['handoverWaiting'],
-                        $r['stockLoss'], $r['criticalStock'], $r['expiringLots'], $r['poWaiting'], $r['poRejected'], $r['returWaiting'],
+                        $r['stockLoss'], $r['criticalStock'], $r['poWaiting'], $r['poRejected'], $r['returWaiting'],
                     ]);
 
                     ActivityLogger::log('export.table', 'Mengekspor Laporan Region '.$from->format('d/m/Y').' - '.$to->format('d/m/Y').' (XLSX)', null, ['format' => 'xlsx']);
 
                     return response()->streamDownload(
-                        fn () => TableExporter::write('xlsx', ['Outlet', 'Penjualan', 'Transaksi', 'Dibatalkan', 'Pembatalan menunggu', 'Selisih kas', 'Setoran menunggu', 'Kerugian stok', 'Stok kritis', 'Lot segera kedaluwarsa', 'PO menunggu', 'PO ditolak', 'Retur menunggu'], $rows),
+                        fn () => TableExporter::write('xlsx', ['Outlet', 'Penjualan', 'Transaksi', 'Dibatalkan', 'Pembatalan menunggu', 'Selisih kas', 'Setoran menunggu', 'Kerugian stok', 'Stok kritis', 'PO menunggu', 'PO ditolak', 'Retur menunggu'], $rows),
                         'laporan-region-'.$from->format('Ymd').'-'.$to->format('Ymd').'.xlsx',
                     );
                 }),

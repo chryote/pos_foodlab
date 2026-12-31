@@ -11,19 +11,16 @@ use App\Models\ExpenseCategory;
 use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\OutletNeed;
-use App\Models\OutletStockLot;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
 use App\Models\Shift;
 use App\Models\Shipment;
 use App\Models\StockThreshold;
 use App\Services\Pos\DeliveryInvoiceService;
-use App\Services\Pos\OutletLotService;
 use App\Services\Scm\ReturnRequestService;
 use App\Support\IngredientGroups;
 use App\Support\OutletStockScope;
 use App\Support\PoStatus;
-use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
@@ -66,10 +63,7 @@ class DashboardController extends Controller
         $stockLevels = IngredientStock::where('outlet_id', $outlet->id)->pluck('current_stock', 'ingredient_id');
 
         $thresholds = StockThreshold::where('outlet_id', $outlet->id)->get()->keyBy('ingredient_id');
-        $nearestExpiry = OutletStockLot::where('outlet_id', $outlet->id)->where('qty_remaining', '>', 0)->whereNotNull('expiry_date')
-            ->selectRaw('ingredient_id, min(expiry_date) as nearest')->groupBy('ingredient_id')->pluck('nearest', 'ingredient_id');
-
-        $stockList = OutletStockScope::ingredients($outlet->id)->map(function ($i) use ($stockLevels, $thresholds, $nearestExpiry) {
+        $stockList = OutletStockScope::ingredients($outlet->id)->map(function ($i) use ($stockLevels, $thresholds) {
             $stock = (float) ($stockLevels[$i->id] ?? 0);
             $th = $thresholds->get($i->id);   // bahan tanpa batas minimum: tidak ada barisnya
             $min = $th?->min_qty;
@@ -84,7 +78,6 @@ class DashboardController extends Controller
                 'par' => $th?->par_qty !== null ? (float) $th->par_qty : null,
                 'status' => $status,
                 'purchasable' => (bool) $i->outlet_purchasable,
-                'nearestExpiry' => isset($nearestExpiry[$i->id]) ? Carbon::parse($nearestExpiry[$i->id])->toDateString() : null,
                 'group' => IngredientGroups::for($i->code),
             ];
         })->sortBy(fn ($r) => [$r['group']['order'], $r['name']])->values();
@@ -94,8 +87,6 @@ class DashboardController extends Controller
             'name' => $i->name,
             'unit' => $i->unit,
             'outletPurchasable' => (bool) $i->outlet_purchasable,
-            'trackExpiry' => (bool) $i->track_expiry,
-            'shelfLifeDays' => $i->shelf_life_days,
             'currentStock' => (float) ($stockLevels[$i->id] ?? 0),
             'group' => IngredientGroups::for($i->code),
         ]);
@@ -144,7 +135,6 @@ class DashboardController extends Controller
                     'ingredientName' => $item->ingredient->name,
                     'unit' => $item->ingredient->unit,
                     'qty' => (float) $item->qty_dikemas,
-                    'expiry' => $item->earliestExpiry()?->toDateString(),
                 ]),
             ]);
 
@@ -160,21 +150,6 @@ class DashboardController extends Controller
                 'replacementPo' => $r->replacementPo?->po_no,
                 'summary' => $r->itemsSummary(),
                 'createdAt' => $r->created_at->toDateString(),
-            ]);
-
-        $warn = (int) config('tasks.outlet_expiry_warning_days');
-        $expiryLots = OutletStockLot::with('ingredient')
-            ->where('outlet_id', $outlet->id)->where('qty_remaining', '>', 0)->whereNotNull('expiry_date')
-            ->orderBy('expiry_date')->limit(150)->get()
-            ->map(fn ($l) => [
-                'id' => $l->id,
-                'name' => $l->ingredient->name,
-                'unit' => $l->ingredient->unit,
-                'lotNo' => $l->lot_no,
-                'qty' => (float) $l->qty_remaining,
-                'expiry' => $l->expiry_date->toDateString(),
-                'days' => $l->daysToExpiry(),
-                'status' => $l->daysToExpiry() < 0 ? 'lewat' : ($l->daysToExpiry() <= $warn ? 'segera' : 'aman'),
             ]);
 
         return Inertia::render('Pos/Dashboard', [
@@ -216,8 +191,6 @@ class DashboardController extends Controller
             ],
             'returnRules' => ['reasons' => ReturnRequestService::RUSAK_REASONS, 'maxPhotos' => ReturnRequestService::MAX_PHOTOS],
             'returns' => $returns,
-            'expiryLots' => $expiryLots,
-            'expiryReasons' => OutletLotService::DISCARD_REASONS,
         ]);
     }
 }

@@ -19,7 +19,7 @@
             ['label' => 'Nilai nota kredit', 'value' => \App\Filament\Support\Idr::format($k['nilaiKredit']), 'hint' => 'retur barang rusak dikreditkan', 'accent' => $k['nilaiKredit'] > 0 ? 'warning' : 'gray'],
             ['label' => 'Tagihan selisih (kurang)', 'value' => \App\Filament\Support\Idr::format($report['receiving']['kurangNilai']), 'hint' => $report['receiving']['kurangJumlah'].' penerimaan · belum diselesaikan '.\App\Filament\Support\Idr::format($report['receiving']['tagihanBukaNilai']).' ('.$report['receiving']['tagihanBukaJumlah'].')', 'accent' => $report['receiving']['tagihanBukaNilai'] > 0 ? 'warning' : 'gray'],
             ['label' => 'Kelebihan diterima', 'value' => $report['receiving']['lebihJumlah'], 'hint' => 'penerimaan, nilai '.\App\Filament\Support\Idr::format($report['receiving']['lebihNilai']).' (info)', 'accent' => 'gray'],
-            ['label' => 'Lot dibuang', 'value' => $k['lotDibuang'], 'hint' => 'kedaluwarsa / rusak (susut gudang)', 'accent' => $k['lotDibuang'] > 0 ? 'danger' : 'gray'],
+            ['label' => 'Lot dibuang', 'value' => $k['lotDibuang'], 'hint' => 'susut gudang', 'accent' => $k['lotDibuang'] > 0 ? 'danger' : 'gray'],
             ['label' => 'Retur barang rusak', 'value' => $k['returRusak'], 'hint' => $k['returGanti'].' ganti baru · '.$k['returKredit'].' kredit · '.$k['returTolak'].' ditolak', 'accent' => $k['returRusak'] > 0 ? 'warning' : 'gray'],
             ['label' => 'Retur kelebihan stok', 'value' => $k['returKelebihan'], 'hint' => $k['returKembali'].' diterima kembali ke gudang', 'accent' => 'gray'],
         ];

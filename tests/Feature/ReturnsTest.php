@@ -336,22 +336,29 @@ class ReturnsTest extends TestCase
         $this->assertEquals(250, $milkItem->fresh()->qty_diterima);
     }
 
-    public function test_inspection_requires_future_expiry_for_expiring_items(): void
+    public function test_inspection_does_not_require_expiry_and_still_rejects_a_past_date(): void
     {
         $r = $this->pickedUpSurplus();
         $milkItem = $r->items->firstWhere('ingredient_id', $this->milk->id);
         $cupItem = $r->items->firstWhere('ingredient_id', $this->cup->id);
 
-        foreach ([null, now()->subDay()->toDateString()] as $bad) {
-            try {
-                $this->svc()->inspectSurplus($r, $this->spvProduksi, [$milkItem->id => ['qty_layak' => 100, 'expiry_date' => $bad], $cupItem->id => ['qty_layak' => 0]]);
-                $this->fail('Kedaluwarsa wajib & tidak boleh lewat');
-            } catch (RuntimeException) {
-            }
-        }
+        $done = $this->svc()->inspectSurplus($r, $this->spvProduksi, [
+            $milkItem->id => ['qty_layak' => 100],
+            $cupItem->id => ['qty_layak' => 0],
+        ]);
 
-        $this->assertSame('diambil_pengiriman', $r->fresh()->status);
-        $this->assertSame(0, WarehouseStockLot::count());
+        $this->assertSame('selesai', $done->status);
+        $this->assertNull(WarehouseStockLot::where('ingredient_id', $this->milk->id)->value('expiry_date'));
+
+        $pastDateRequest = $this->pickedUpSurplus();
+        $pastDateMilkItem = $pastDateRequest->items->firstWhere('ingredient_id', $this->milk->id);
+        $pastDateCupItem = $pastDateRequest->items->firstWhere('ingredient_id', $this->cup->id);
+
+        $this->expectException(RuntimeException::class);
+        $this->svc()->inspectSurplus($pastDateRequest, $this->spvProduksi, [
+            $pastDateMilkItem->id => ['qty_layak' => 100, 'expiry_date' => now()->subDay()->toDateString()],
+            $pastDateCupItem->id => ['qty_layak' => 0],
+        ]);
     }
 
     public function test_inspection_only_after_pickup(): void

@@ -51,7 +51,6 @@ class IngredientsTable
                 TernaryFilter::make('is_active')->label('Aktif'),
                 TernaryFilter::make('outlet_purchasable')->label('Boleh dibeli outlet'),
                 TernaryFilter::make('needs_confirmation')->label('Perlu konfirmasi'),
-                TernaryFilter::make('track_expiry')->label('Catat kedaluwarsa'),
             ])
             ->recordActions([EditAction::make()], position: RecordActionsPosition::BeforeCells)
             ->recordActionsAlignment('start')

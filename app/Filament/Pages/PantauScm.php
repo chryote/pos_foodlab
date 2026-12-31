@@ -5,14 +5,12 @@ namespace App\Filament\Pages;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\DeliveryInvoice;
 use App\Models\Ingredient;
-use App\Models\OutletStockLot;
 use App\Models\PackingOrder;
 use App\Models\ProductionBatch;
 use App\Models\PurchaseOrder;
 use App\Models\ReceivingClaim;
 use App\Models\ReturnRequest;
 use App\Models\Shipment;
-use App\Models\WarehouseStockLot;
 use App\Services\Dsh\ProductionReportService;
 use App\Services\Dsh\ScmInsightsService;
 use BackedEnum;
@@ -82,22 +80,11 @@ class PantauScm extends Page
     public function getStock(): array
     {
         $gudang = app(ScmInsightsService::class)->warehouseStock();
-        $soon = now()->addDays((int) config('tasks.expiry_warning_days'))->toDateString();
-        $outletSoon = now()->addDays((int) config('tasks.outlet_expiry_warning_days'))->toDateString();
-
-        $wh = WarehouseStockLot::where('qty_remaining', '>', 0)->whereNotNull('expiry_date');
-        $ou = OutletStockLot::where('qty_remaining', '>', 0)->whereNotNull('expiry_date');
 
         return [
             'kosong' => collect($gudang)->where('status', 'kosong')->count(),
             'menipis' => collect($gudang)->where('status', 'menipis')->count(),
-            'gudangLewat' => (clone $wh)->where('expiry_date', '<', now()->toDateString())->count(),
-            'gudangSegera' => (clone $wh)->whereBetween('expiry_date', [now()->toDateString(), $soon])->count(),
-            'outletLewat' => (clone $ou)->where('expiry_date', '<', now()->toDateString())->count(),
-            'outletSegera' => (clone $ou)->whereBetween('expiry_date', [now()->toDateString(), $outletSoon])->count(),
             'bermasalah' => collect($gudang)->whereIn('status', ['kosong', 'menipis'])->values()->all(),
-            'outletLots' => OutletStockLot::with(['outlet', 'ingredient'])->where('qty_remaining', '>', 0)->whereNotNull('expiry_date')
-                ->where('expiry_date', '<=', $outletSoon)->orderBy('expiry_date')->limit(15)->get(),
         ];
     }
 

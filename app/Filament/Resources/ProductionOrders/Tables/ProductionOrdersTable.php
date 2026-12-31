@@ -118,7 +118,7 @@ class ProductionOrdersTable
                     ->visible(fn (PurchaseOrder $record) => self::stockEnough($record))
                     ->requiresConfirmation()
                     ->modalHeading(fn (PurchaseOrder $record) => 'Penuhi '.$record->po_no.' dari stok gudang?')
-                    ->modalDescription('Stok layak kemas sudah cukup, jadi tidak perlu memproduksi lagi. Pesanan langsung siap dikemas (stok keluar saat dikemas, lot terdekat kedaluwarsa dulu).')
+                    ->modalDescription('Stok layak kemas sudah cukup, jadi tidak perlu memproduksi lagi. Pesanan langsung siap dikemas dari stok gudang.')
                     ->modalSubmitActionLabel('Ya, Penuhi dari Stok')
                     ->action(function (PurchaseOrder $record, ProductionBatchService $service) {
                         try {

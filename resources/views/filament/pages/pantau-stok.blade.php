@@ -8,26 +8,14 @@
             [
                 'label' => 'Stok outlet habis',
                 'value' => $summary['outletHabis'],
-                'hint' => $summary['outletMenipis'].' item menipis di bawah minimum',
-                'accent' => $summary['outletHabis'] > 0 ? 'danger' : ($summary['outletMenipis'] > 0 ? 'warning' : 'success'),
+                'hint' => 'bahan dengan stok kosong',
+                'accent' => $summary['outletHabis'] > 0 ? 'danger' : 'success',
             ],
             [
-                'label' => 'Lot outlet kedaluwarsa',
-                'value' => $summary['outletExpiredLots'],
-                'hint' => $summary['outletSoonLots'].' lot segera kedaluwarsa (≤ '.config('tasks.outlet_expiry_warning_days').' hari)',
-                'accent' => $summary['outletExpiredLots'] > 0 ? 'danger' : ($summary['outletSoonLots'] > 0 ? 'warning' : 'gray'),
-            ],
-            [
-                'label' => 'Stok gudang kosong',
-                'value' => $summary['warehouseKosong'],
-                'hint' => $summary['warehouseMenipis'].' bahan gudang menipis',
-                'accent' => $summary['warehouseKosong'] > 0 ? 'danger' : ($summary['warehouseMenipis'] > 0 ? 'warning' : 'success'),
-            ],
-            [
-                'label' => 'Lot gudang segera ED',
-                'value' => $summary['warehouseExpiringLots'],
-                'hint' => 'lewat atau ≤ '.config('tasks.expiry_warning_days').' hari',
-                'accent' => $summary['warehouseExpiringLots'] > 0 ? 'warning' : 'gray',
+                'label' => 'Stok outlet menipis',
+                'value' => $summary['outletMenipis'],
+                'hint' => 'bahan di bawah stok minimum',
+                'accent' => $summary['outletMenipis'] > 0 ? 'warning' : 'success',
             ],
             [
                 'label' => 'Kerugian closing (30 hari)',
@@ -46,18 +34,27 @@
         $tabs = [
             'stok_outlet' => 'Stok Outlet',
             'mutasi' => 'Mutasi Stok Outlet',
-            'closing' => 'Closing Stock',
+            'closing' => 'Plus Minus Stok',
         ];
-        $inputClass = 'fi-input block rounded-lg border-gray-300 text-sm shadow-sm dark:border-gray-600 dark:bg-gray-800';
     @endphp
 
     <div class="flex flex-col gap-6">
-        <p class="text-sm text-gray-500 dark:text-gray-400">
-            Pantau ketersediaan stok bahan di seluruh outlet dan gudang pusat, mutasi penjualan kasir/penerimaan/penyesuaian, lot kedaluwarsa, serta selisih closing stock.
-        </p>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <p class="text-sm text-gray-500 dark:text-gray-400">
+                Pantau ketersediaan stok bahan di outlet dan gudang pusat, mutasi penjualan kasir/penerimaan/penyesuaian, serta selisih closing stock.
+            </p>
+            <x-filament::button
+                tag="a"
+                href="{{ \App\Filament\Pages\StockAlertSettings::getUrl() }}"
+                color="gray"
+                outlined
+            >
+                Pengaturan notifikasi
+            </x-filament::button>
+        </div>
 
         {{-- Ringkasan KPI --}}
-        <div class="grid grid-cols-2 gap-4 md:grid-cols-5">
+        <div class="grid grid-cols-2 gap-4 md:grid-cols-3">
             @foreach ($tiles as $tile)
                 <div class="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900">
                     <div class="text-xs text-gray-500 dark:text-gray-400">{{ $tile['label'] }}</div>
@@ -68,83 +65,81 @@
         </div>
 
         {{-- Navigasi Tab --}}
-        <div class="flex flex-wrap items-center gap-2 border-b border-gray-200 pb-3 dark:border-gray-700">
+        <x-filament::tabs label="Navigasi pantau stok">
             @foreach ($tabs as $key => $label)
-                <button
-                    type="button"
+                <x-filament::tabs.item
+                    :active="$tab === $key"
                     wire:key="tab-btn-{{ $key }}"
                     wire:click="$set('tab', '{{ $key }}')"
-                    class="rounded-lg px-3.5 py-2 text-sm font-medium transition-colors {{ $tab === $key
-                        ? 'bg-primary-600 text-white shadow-sm'
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700' }}"
                 >
                     {{ $label }}
-                </button>
+                </x-filament::tabs.item>
             @endforeach
-        </div>
+        </x-filament::tabs>
 
         {{-- Filter Kontekstual --}}
         <div class="flex flex-wrap items-end gap-3">
-            <div wire:key="filter-outlet">
-                <label for="filter-outlet" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Outlet</label>
-                <select id="filter-outlet" wire:model.live="outletId" class="{{ $inputClass }}">
-                    <option value="">Semua outlet</option>
-                    @foreach ($outlets as $id => $name)
-                        <option value="{{ $id }}">{{ $name }}</option>
-                    @endforeach
-                </select>
-            </div>
+            @if ($tab !== 'stok_outlet')
+                <div wire:key="filter-outlet">
+                    <label for="filter-outlet" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Outlet</label>
+                    <x-filament::input.select id="filter-outlet" wire:model.live="outletId">
+                        <option value="">Semua outlet</option>
+                        @foreach ($outlets as $id => $name)
+                            <option value="{{ $id }}">{{ $name }}</option>
+                        @endforeach
+                    </x-filament::input.select>
+                </div>
+            @endif
 
             @if ($tab === 'stok_outlet')
                 <div wire:key="filter-cat">
                     <label for="filter-cat" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Kategori</label>
-                    <select id="filter-cat" wire:model.live="category" class="{{ $inputClass }}">
+                    <x-filament::input.select id="filter-cat" wire:model.live="category">
                         <option value="">Semua kategori</option>
                         @foreach (\App\Filament\Resources\Ingredients\Schemas\IngredientForm::CATEGORIES as $cat)
                             <option value="{{ $cat }}">{{ $cat }}</option>
                         @endforeach
-                    </select>
+                    </x-filament::input.select>
                 </div>
 
                 <div wire:key="filter-status">
                     <label for="filter-status" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Status</label>
-                    <select id="filter-status" wire:model.live="status" class="{{ $inputClass }}">
+                    <x-filament::input.select id="filter-status" wire:model.live="status">
                         <option value="semua">Semua status</option>
                         <option value="bermasalah">Habis &amp; menipis</option>
                         <option value="habis">Habis / kosong</option>
                         <option value="menipis">Menipis (&lt; min)</option>
                         <option value="aman">Aman</option>
-                        <option value="kedaluwarsa">Segera / lewat ED</option>
-                    </select>
+                    </x-filament::input.select>
                 </div>
             @endif
 
             @if ($tab === 'mutasi')
                 <div wire:key="filter-type">
                     <label for="filter-type" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Jenis mutasi</label>
-                    <select id="filter-type" wire:model.live="movementType" class="{{ $inputClass }}">
+                    <x-filament::input.select id="filter-type" wire:model.live="movementType">
                         <option value="">Semua jenis</option>
                         @foreach (\App\Services\Dsh\ConsolidatedStockService::MOVEMENT_LABELS as $k => $v)
                             <option value="{{ $k }}">{{ $v }}</option>
                         @endforeach
-                    </select>
+                    </x-filament::input.select>
                 </div>
             @endif
 
             @if (in_array($tab, ['mutasi', 'closing'], true))
                 <div wire:key="filter-from">
                     <label for="filter-from" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Dari</label>
-                    <input type="date" id="filter-from" wire:model.live="from" class="{{ $inputClass }}" />
+                    <x-filament::input id="filter-from" type="date" wire:model.live="from" />
                 </div>
                 <div wire:key="filter-to">
                     <label for="filter-to" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Sampai</label>
-                    <input type="date" id="filter-to" wire:model.live="to" class="{{ $inputClass }}" />
+                    <x-filament::input id="filter-to" type="date" wire:model.live="to" />
                 </div>
             @endif
 
             @if ($tab === 'closing')
                 <label wire:key="filter-only-loss" class="flex items-center gap-2 pb-2 text-sm text-gray-700 dark:text-gray-300">
-                    <input type="checkbox" wire:model.live="onlyLoss" class="rounded border-gray-300 text-primary-600 focus:ring-primary-500" />
+                    <x-filament::input.checkbox wire:model.live="onlyLoss" />
                     Hanya yang ada selisih kurang
                 </label>
             @endif
@@ -152,26 +147,44 @@
             @if ($tab !== 'closing')
                 <div wire:key="filter-search" class="min-w-[220px] flex-1">
                     <label for="filter-search" class="mb-1 block text-xs font-medium text-gray-700 dark:text-gray-300">Cari bahan / kode</label>
-                    <input id="filter-search" type="search" wire:model.live.debounce.350ms="search" placeholder="Ketik nama atau kode item..." class="{{ $inputClass }} w-full max-w-xs" />
+                    <x-filament::input id="filter-search" type="search" wire:model.live.debounce.350ms="search" placeholder="Ketik nama atau kode item..." class="w-full max-w-xs" />
                 </div>
             @endif
 
-            <button
-                type="button"
+            <x-filament::button
+                size="sm"
+                color="gray"
+                outlined
                 wire:key="filter-reset"
                 wire:click="resetFilters"
-                class="rounded-lg border border-gray-300 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800"
             >
                 Reset filter
-            </button>
+            </x-filament::button>
         </div>
 
         {{-- TAB 1: STOK OUTLET --}}
         @if ($tab === 'stok_outlet')
             @php $rows = $this->getOutletStocksPaginated(); @endphp
-            <x-filament::section wire:key="tab-panel-stok-outlet">
-                <x-slot name="heading">Ketersediaan stok per outlet ({{ $rows->total() }} baris)</x-slot>
-                <x-slot name="description">Menampilkan saldo stok terkini (`ingredient_stocks`), batas minimum/par, kedaluwarsa terdekat, dan mutasi terakhir.</x-slot>
+            <x-filament::tabs label="Pilih outlet">
+                @foreach ($outlets as $id => $name)
+                    <x-filament::tabs.item
+                        :active="(string) $stockOutletId === (string) $id"
+                        wire:key="stock-outlet-tab-{{ $id }}"
+                        wire:click="$set('stockOutletId', '{{ $id }}')"
+                    >
+                        {{ $name }}
+                    </x-filament::tabs.item>
+                @endforeach
+            </x-filament::tabs>
+
+            <x-filament::section wire:key="tab-panel-stok-outlet" wire:poll.60s="checkLowStock">
+                <x-slot name="heading">Ketersediaan stok {{ $outlets[$stockOutletId] ?? 'outlet' }} ({{ $rows->total() }} bahan)</x-slot>
+                <x-slot name="description">
+                    Checklist ada di kolom Stok. Order default dihitung dari Max dikurangi stok.
+                    @if (\App\Filament\Support\AdminPusatAccess::check())
+                        Isi Min dan Max melalui form input stok jika checklist belum aktif.
+                    @endif
+                </x-slot>
 
                 @if ($rows->isEmpty())
                     <p class="text-sm text-gray-500 dark:text-gray-400">Tidak ada data stok outlet yang cocok dengan filter.</p>
@@ -180,17 +193,14 @@
                         <table class="w-full text-left text-sm">
                             <thead class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
                                 <tr>
-                                    <th class="py-2 pr-4 font-medium">Outlet</th>
                                     <th class="py-2 pr-4 font-medium">Bahan</th>
+                                    <th class="py-2 pr-4 font-medium">Kode</th>
                                     <th class="py-2 pr-4 font-medium">Kategori</th>
-                                    <th class="py-2 pr-4 text-right font-medium">Stok Saat Ini</th>
-                                    <th class="py-2 pr-4 text-right font-medium">Min / Par</th>
+                                    <th class="py-2 pr-4 text-right font-medium">Stok</th>
+                                    <th class="py-2 pr-4 text-right font-medium">Min</th>
+                                    <th class="py-2 pr-4 text-right font-medium">Max</th>
+                                    <th class="py-2 pr-4 text-right font-medium">Order</th>
                                     <th class="py-2 pr-4 font-medium">Status</th>
-                                    <th class="py-2 pr-4 font-medium">Kedaluwarsa Terdekat</th>
-                                    <th class="py-2 {{ \App\Filament\Support\AdminPusatAccess::check() ? 'pr-4' : '' }} font-medium">Mutasi Terakhir</th>
-                                    @if (\App\Filament\Support\AdminPusatAccess::check())
-                                        <th class="py-2 text-right font-medium">Aksi</th>
-                                    @endif
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
@@ -202,77 +212,70 @@
                                             default => 'bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400',
                                         };
                                         $statusLabel = ['habis' => 'Habis', 'menipis' => 'Menipis', 'aman' => 'Aman'][$r['status']];
+                                        $defaultOrderQty = $r['par_qty'] === null
+                                            ? ''
+                                            : max(0, round((float) $r['par_qty'] - (float) $r['current_stock'], 4));
+                                        $ingredientId = $r['ingredient_id'];
+                                        $isRestockSelected = ! empty($restockSelection[$ingredientId]);
+                                        $canRestock = $r['outlet_active'] && $r['ingredient_active'] && $r['min_qty'] !== null && $r['par_qty'] !== null && (float) $r['par_qty'] > (float) $r['min_qty'];
                                     @endphp
-                                    <tr>
-                                        <td class="py-2 pr-4 font-medium text-gray-950 dark:text-white">{{ $r['outlet_name'] }}</td>
-                                        <td class="py-2 pr-4">
-                                            <div class="font-medium text-gray-950 dark:text-white">{{ $r['name'] }}</div>
-                                            <div class="font-mono text-xs text-gray-500 dark:text-gray-400">{{ $r['code'] }}</div>
-                                        </td>
+                                    <tr wire:key="stock-row-{{ $r['outlet_id'] }}-{{ $ingredientId }}">
+                                        <td class="py-2 pr-4 font-medium text-gray-950 dark:text-white">{{ $r['name'] }}</td>
+                                        <td class="py-2 pr-4 font-mono text-xs text-gray-600 dark:text-gray-300">{{ $r['code'] }}</td>
                                         <td class="py-2 pr-4 text-gray-600 dark:text-gray-300">{{ $r['category'] }}</td>
                                         <td class="py-2 pr-4 text-right">
-                                            <div class="font-semibold {{ $r['current_stock'] <= 0 ? 'text-danger-600 dark:text-danger-400' : 'text-gray-950 dark:text-white' }}">
-                                                {{ $fmt($r['current_stock']) }} {{ $r['unit'] }}
-                                            </div>
-                                            @if ($r['expired_qty'] > 0)
-                                                <div class="text-xs text-danger-600 dark:text-danger-400">
-                                                    {{ $fmt($r['expired_qty']) }} {{ $r['unit'] }} lewat ED
-                                                </div>
-                                            @endif
+                                            <label class="inline-flex items-center gap-2">
+                                                @if (\App\Filament\Support\AdminPusatAccess::check())
+                                                    <x-filament::input.checkbox
+                                                        aria-label="Pilih {{ $r['name'] }} untuk re-stok"
+                                                        wire:click="toggleRestockItem({{ $ingredientId }})"
+                                                        :checked="$isRestockSelected"
+                                                        :disabled="! $canRestock"
+                                                        title="{{ $r['min_qty'] === null || $r['par_qty'] === null ? 'Isi Min dan Max melalui Input / Koreksi Stok Outlet terlebih dahulu.' : 'Pilih bahan untuk re-stok.' }}"
+                                                    />
+                                                @endif
+                                                <span class="font-semibold {{ $r['current_stock'] <= 0 ? 'text-danger-600 dark:text-danger-400' : 'text-gray-950 dark:text-white' }}">
+                                                    {{ $fmt($r['current_stock']) }} {{ $r['unit'] }}
+                                                </span>
+                                            </label>
                                         </td>
-                                        <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">
-                                            @if ($r['min_qty'] !== null)
-                                                {{ $fmt($r['min_qty']) }} / {{ $fmt($r['par_qty']) }} {{ $r['unit'] }}
-                                            @else
-                                                —
-                                            @endif
+                                        <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['min_qty'] === null ? '—' : $fmt($r['min_qty']).' '.$r['unit'] }}</td>
+                                        <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['par_qty'] === null ? '—' : $fmt($r['par_qty']).' '.$r['unit'] }}</td>
+                                        <td class="py-2 pr-4 text-right">
+                                            <x-filament::input.wrapper class="ml-auto w-28">
+                                                <x-filament::input
+                                                    type="number"
+                                                    min="0"
+                                                    step="1"
+                                                    inputmode="numeric"
+                                                    aria-label="Jumlah order {{ $r['name'] }}"
+                                                    value="{{ $restockQuantities[$ingredientId] ?? $defaultOrderQty }}"
+                                                    wire:model.live.debounce.250ms="restockQuantities.{{ $ingredientId }}"
+                                                    :disabled="! $isRestockSelected || ! \App\Filament\Support\AdminPusatAccess::check()"
+                                                    class="w-full text-right"
+                                                />
+                                            </x-filament::input.wrapper>
                                         </td>
                                         <td class="py-2 pr-4">
                                             <span class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium {{ $badgeColor }}">{{ $statusLabel }}</span>
                                         </td>
-                                        <td class="py-2 pr-4">
-                                            @if ($r['nearest_expiry'])
-                                                <div class="{{ $r['days_to_expiry'] < 0 ? 'font-semibold text-danger-600 dark:text-danger-400' : ($r['expiry_warning'] ? 'font-semibold text-warning-600 dark:text-warning-400' : 'text-gray-700 dark:text-gray-300') }}">
-                                                    {{ $r['nearest_expiry']->translatedFormat('d M Y') }}
-                                                </div>
-                                                <div class="text-xs text-gray-500 dark:text-gray-400">
-                                                    {{ $r['days_to_expiry'] < 0 ? 'Lewat '.abs($r['days_to_expiry']).' hari' : $r['days_to_expiry'].' hari lagi' }} · {{ $r['lot_count'] }} lot
-                                                </div>
-                                            @else
-                                                <span class="text-gray-400">—</span>
-                                            @endif
-                                        </td>
-                                        <td class="py-2 {{ \App\Filament\Support\AdminPusatAccess::check() ? 'pr-4' : '' }} text-xs text-gray-500 dark:text-gray-400">
-                                            @if ($r['last_movement_at'])
-                                                <div class="text-gray-700 dark:text-gray-300">
-                                                    {{ \App\Services\Dsh\ConsolidatedStockService::MOVEMENT_LABELS[$r['last_movement_type']] ?? $r['last_movement_type'] }}
-                                                    ({{ $r['last_movement_qty'] > 0 ? '+' : '' }}{{ $fmt($r['last_movement_qty']) }})
-                                                </div>
-                                                @if (filled($r['last_movement_invoice_code'] ?? null))
-                                                    <div class="font-mono text-gray-600 dark:text-gray-300">
-                                                        {{ $r['last_movement_invoice_code'] }}
-                                                    </div>
-                                                @endif
-                                                <div>{{ $r['last_movement_at']->format('d M Y H:i') }}</div>
-                                            @else
-                                                —
-                                            @endif
-                                        </td>
-                                        @if (\App\Filament\Support\AdminPusatAccess::check())
-                                            <td class="py-2 text-right">
-                                                <a
-                                                    href="{{ \App\Filament\Pages\OutletStockAdjustment::getUrl(['outlet_id' => $r['outlet_id'], 'ingredient_id' => $r['ingredient_id'], 'mode' => 'set']) }}"
-                                                    class="rounded-md border border-gray-300 px-2.5 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
-                                                >
-                                                    Koreksi
-                                                </a>
-                                            </td>
-                                        @endif
                                     </tr>
                                 @endforeach
                             </tbody>
                         </table>
                     </div>
+
+                    @if (\App\Filament\Support\AdminPusatAccess::check())
+                        @php $hasRestockSelection = collect($restockSelection)->filter()->isNotEmpty(); @endphp
+                        <div class="mt-4 flex flex-wrap items-center justify-end gap-3 border-t border-gray-200 pt-4 dark:border-gray-700">
+                            <x-filament::button
+                                wire:click="openRestockConfirmation"
+                                :disabled="! $hasRestockSelection"
+                            >
+                                Simpan re-stok
+                            </x-filament::button>
+                        </div>
+                    @endif
 
                     <div class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-700">
                         <x-filament::pagination
@@ -283,6 +286,44 @@
                     </div>
                 @endif
             </x-filament::section>
+
+            @php $selectedRestockRows = $this->getSelectedRestockRows(); @endphp
+            <x-filament::modal
+                id="confirm-outlet-restock"
+                width="2xl"
+                heading="Konfirmasi re-stok"
+                :description="'Stok akan langsung ditambahkan ke '.($outlets[$stockOutletId] ?? 'outlet terpilih').' dan nomor invoice baru dibuat.'"
+            >
+                @error('restockSelection') <p class="mb-3 text-sm text-danger-600">{{ $message }}</p> @enderror
+                <div class="max-h-72 overflow-y-auto">
+                    <table class="w-full text-left text-sm">
+                        <thead class="text-xs uppercase text-gray-500 dark:text-gray-400">
+                            <tr><th class="py-2 pr-3">Bahan</th><th class="py-2 pr-3 text-right">Order</th></tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                            @foreach ($selectedRestockRows as $restockRow)
+                                @php $restockIngredientId = $restockRow['ingredient_id']; @endphp
+                                <tr>
+                                    <td class="py-2 pr-3">{{ $restockRow['name'] }}</td>
+                                    <td class="py-2 pr-3 text-right">{{ $fmt($restockQuantities[$restockIngredientId] ?? 0) }} {{ $restockRow['unit'] }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+                <x-slot name="footer">
+                    <div class="flex justify-end gap-3">
+                        <x-filament::button wire:click="closeRestockConfirmation" color="gray" outlined>
+                            Batal
+                        </x-filament::button>
+                        <x-filament::button wire:click="confirmRestock" wire:loading.attr="disabled" wire:target="confirmRestock">
+                            <span wire:loading.remove wire:target="confirmRestock">Lanjutkan ke input stok</span>
+                            <span wire:loading wire:target="confirmRestock">Membuka input stok...</span>
+                        </x-filament::button>
+                    </div>
+                </x-slot>
+            </x-filament::modal>
+
 
         {{-- TAB 2: MUTASI STOK OUTLET --}}
         @elseif ($tab === 'mutasi')
@@ -428,4 +469,16 @@
             </x-filament::section>
         @endif
     </div>
+    @assets
+        <script src="{{ asset('js/stock-alerts.js') }}"></script>
+    @endassets
+
+    @script
+        <script>
+            window.posFoodlabStockAlerts.handleLowStock(@js($this->getLowStockAlerts()));
+            $wire.on('stock-alerts-checked', (event) => {
+                window.posFoodlabStockAlerts.handleLowStock(event.detail?.items ?? event.items ?? []);
+            });
+        </script>
+    @endscript
 </x-filament-panels::page>

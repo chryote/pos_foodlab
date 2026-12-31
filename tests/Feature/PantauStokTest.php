@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\OutletStockAdjustment;
 use App\Filament\Pages\PantauStok;
+use App\Filament\Pages\StockAlertSettings;
 use App\Models\ClosingStock;
 use App\Models\ClosingStockItem;
 use App\Models\Company;
@@ -72,6 +73,7 @@ class PantauStokTest extends TestCase
             $this->actingAs($this->user($role, $this->holding));
             $this->assertTrue(PantauStok::canAccess(), $role);
             $this->assertTrue(PantauStok::shouldRegisterNavigation(), $role);
+            $this->assertTrue(StockAlertSettings::canAccess(), $role);
         }
 
         foreach ([
@@ -81,7 +83,14 @@ class PantauStokTest extends TestCase
             $this->actingAs($this->user($role, $company));
             $this->assertFalse(PantauStok::canAccess(), $role);
             $this->assertFalse(PantauStok::shouldRegisterNavigation(), $role);
+            $this->assertFalse(StockAlertSettings::canAccess(), $role);
         }
+
+        $this->actingAs($this->user('admin_pusat', $this->holding));
+        $this->get(StockAlertSettings::getUrl())
+            ->assertOk()
+            ->assertSee('Minta izin notifikasi')
+            ->assertSee('Aktifkan suara alert stok');
     }
 
     public function test_consolidated_stock_tabs_show_outlet_stocks_movements_lots_warehouse_and_closing(): void
@@ -123,22 +132,28 @@ class PantauStokTest extends TestCase
         $component = Livewire::test(PantauStok::class)
             ->assertSuccessful()
             ->assertDontSee('Lot & Kedaluwarsa')
+            ->assertDontSee('Lot outlet kedaluwarsa')
+            ->assertDontSee('Lot gudang segera ED')
+            ->assertDontSee('Segera / lewat ED')
             ->assertDontSee('Stok Gudang Pusat')
+            ->assertSee('Stok outlet habis')
+            ->assertSee('Stok outlet menipis')
+            ->assertSee('Kerugian closing (30 hari)')
+            ->assertDontSee('Stok gudang kosong')
             ->assertSee('Outlet Alpha')
             ->assertSee('Susu UHT')
             ->assertSee('Outlet Beta')
-            ->assertSee('Cup 12 oz')
-            ->set('outletId', (string) $this->outletA->id)
-            ->assertSee('Susu UHT')
+            ->assertSet('stockOutletId', (string) $this->outletA->id)
             ->assertDontSee('Cup 12 oz')
-            ->set('outletId', '')
-            ->set('category', 'Kemasan')
+            ->set('stockOutletId', (string) $this->outletB->id)
             ->assertSee('Cup 12 oz')
             ->assertDontSee('Susu UHT')
+            ->set('category', 'Kemasan')
+            ->assertSee('Cup 12 oz')
             ->set('category', '')
             ->set('status', 'habis')
             ->assertSee('Cup 12 oz')
-            ->assertDontSee('Susu UHT')
+            ->set('stockOutletId', (string) $this->outletA->id)
             ->set('status', 'menipis')
             ->assertSee('Susu UHT')
             ->assertDontSee('Cup 12 oz')
@@ -148,7 +163,7 @@ class PantauStokTest extends TestCase
             ->assertDontSee('Cup 12 oz')
             ->call('resetFilters')
             ->assertSee('Susu UHT')
-            ->assertSee('Cup 12 oz');
+            ->assertDontSee('Cup 12 oz');
 
         // Hidden tabs fall back to stok_outlet
         $component->set('tab', 'lot_outlet')
@@ -223,6 +238,8 @@ class PantauStokTest extends TestCase
             ->assertSee('Outlet Alpha')
             ->call('addIngredient', $syrup->id)
             ->assertSee('Sirup Caramel')
+            ->set("rows.{$syrup->id}.min_qty", '500')
+            ->set("rows.{$syrup->id}.par_qty", '2000')
             ->set("rows.{$syrup->id}.qty", '1500')
             ->set("rows.{$syrup->id}.unit_price", '30')
             ->set("rows.{$syrup->id}.lot_no", 'AWAL-01')
@@ -236,6 +253,9 @@ class PantauStokTest extends TestCase
             ->assertRedirect(PantauStok::getUrl());
 
         $this->assertEquals(1500.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
+        $this->assertDatabaseHas('stock_thresholds', [
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id, 'min_qty' => 500, 'par_qty' => 2000,
+        ]);
         $this->assertDatabaseHas('outlet_stock_lots', [
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
             'lot_no' => 'AWAL-01', 'source' => 'stok_awal', 'qty_remaining' => 1500,
@@ -261,6 +281,8 @@ class PantauStokTest extends TestCase
         $this->assertSame('1500', $correction->get("rows.{$syrup->id}.qty"));
 
         $correction
+            ->set("rows.{$syrup->id}.min_qty", '400')
+            ->set("rows.{$syrup->id}.par_qty", '1800')
             ->set("rows.{$syrup->id}.qty", '1100')
             ->set('stockFormData.note', 'Opname mingguan')
             ->call('save')
@@ -268,6 +290,9 @@ class PantauStokTest extends TestCase
             ->assertRedirect(PantauStok::getUrl());
 
         $this->assertEquals(1100.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
+        $this->assertDatabaseHas('stock_thresholds', [
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id, 'min_qty' => 400, 'par_qty' => 1800,
+        ]);
         $this->assertEquals(1100.0, (float) OutletStockLot::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->sum('qty_remaining'));
         $this->assertDatabaseHas('stock_movements', [
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
@@ -275,9 +300,9 @@ class PantauStokTest extends TestCase
             'invoice_code' => 'INVKOREKSI01',
         ]);
 
-        // Tab stok_outlet menampilkan kode invoice mutasi terakhir & tab mutasi menampilkan + memfilter invoice_code
+        // Tab stok_outlet hanya menampilkan kolom ringkas; tab mutasi menampilkan + memfilter invoice_code.
         Livewire::test(PantauStok::class)
-            ->assertSee('INVKOREKSI01')
+            ->assertDontSee('INVKOREKSI01')
             ->set('tab', 'mutasi')
             ->assertSee('Penyesuaian Admin')
             ->assertSee('Admin: admin_pusat')
@@ -286,6 +311,168 @@ class PantauStokTest extends TestCase
             ->set('search', 'INVADD20261230')
             ->assertSee('INVADD20261230')
             ->assertDontSee('INVKOREKSI01');
+    }
+
+    public function test_stock_thresholds_can_be_updated_without_changing_quantity_and_require_max_above_min(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $ingredient = Ingredient::create([
+            'code' => 'RM-THR-001', 'name' => 'Biji Kopi', 'category' => 'Bahan baku',
+            'unit' => 'kg', 'cost_per_unit' => 100, 'is_active' => true,
+        ]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'current_stock' => 80]);
+        StockThreshold::create([
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'min_qty' => 10, 'par_qty' => 100,
+        ]);
+
+        $this->actingAs($admin);
+
+        $defaults = Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id);
+        $this->assertSame(10.0, (float) $defaults->get("rows.{$ingredient->id}.min_qty"));
+        $this->assertSame(100.0, (float) $defaults->get("rows.{$ingredient->id}.par_qty"));
+        $defaults->set('stockFormData.mode', 'add')
+            ->set('stockFormData.mode', 'set');
+        $this->assertSame(10.0, (float) $defaults->get("rows.{$ingredient->id}.min_qty"));
+        $this->assertSame(100.0, (float) $defaults->get("rows.{$ingredient->id}.par_qty"));
+
+        Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->set('stockFormData.mode', 'set')
+            ->set("rows.{$ingredient->id}.min_qty", '20')
+            ->set("rows.{$ingredient->id}.par_qty", '120')
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertRedirect(PantauStok::getUrl());
+
+        $this->assertSame(80.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $ingredient->id)->value('current_stock'));
+        $this->assertDatabaseHas('stock_thresholds', [
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'min_qty' => 20, 'par_qty' => 120,
+        ]);
+
+        Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->set('stockFormData.mode', 'set')
+            ->set("rows.{$ingredient->id}.min_qty", '120')
+            ->set("rows.{$ingredient->id}.par_qty", '100')
+            ->call('save')
+            ->assertHasErrors(["rows.{$ingredient->id}.par_qty"]);
+
+        $unconfigured = Ingredient::create([
+            'code' => 'RM-THR-002', 'name' => 'Cokelat Bubuk', 'category' => 'Bahan baku',
+            'unit' => 'kg', 'cost_per_unit' => 80, 'is_active' => true,
+        ]);
+
+        Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->call('addIngredient', $unconfigured->id)
+            ->set("rows.{$unconfigured->id}.qty", '5')
+            ->set("rows.{$unconfigured->id}.unit_price", '80')
+            ->call('save')
+            ->assertHasErrors([
+                "rows.{$unconfigured->id}.min_qty",
+                "rows.{$unconfigured->id}.par_qty",
+            ]);
+    }
+
+    public function test_low_stock_restock_updates_inventory_and_prints_order_invoice(): void
+    {
+        $admin = $this->user('admin_pusat', $this->holding);
+        $ingredient = Ingredient::create([
+            'code' => 'RM-RESTOCK-01', 'name' => 'Kopi Arabika', 'category' => 'Bahan baku',
+            'unit' => 'kg', 'cost_per_unit' => 25, 'is_active' => true,
+        ]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'current_stock' => 25]);
+        StockThreshold::create([
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'min_qty' => 50, 'par_qty' => 100,
+        ]);
+        StockMovement::create([
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'type' => 'masuk_manual',
+            'qty' => 10, 'unit_cost' => 15, 'total_cost' => 150, 'ref_type' => 'admin_adjustment',
+            'ref_id' => 1, 'created_at' => now()->subDay(),
+        ]);
+        StockMovement::create([
+            'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'type' => 'masuk_manual',
+            'qty' => 15, 'unit_cost' => 20, 'total_cost' => 300, 'ref_type' => 'admin_adjustment',
+            'ref_id' => 1, 'created_at' => now()->subHour(),
+        ]);
+
+        $this->actingAs($admin);
+
+        $component = Livewire::test(PantauStok::class)
+            ->assertSet('stockOutletId', (string) $this->outletA->id)
+            ->assertSee('Bahan')
+            ->assertSee('Kode')
+            ->assertSee('Kategori')
+            ->assertSee('Stok')
+            ->assertSee('Min')
+            ->assertSee('Max')
+            ->assertSee('Order')
+            ->assertSee('Status')
+            ->assertSee('Kopi Arabika')
+            ->assertSeeHtml('aria-label="Pilih Kopi Arabika untuk re-stok"')
+            ->assertSeeHtml('fi-checkbox-input')
+            ->assertSeeHtml('aria-label="Jumlah order Kopi Arabika"')
+            ->assertSeeHtml('value="75"');
+        $component->assertDontSee('Print order &amp; invoice');
+        $component->assertSeeHtmlInOrder([
+            'aria-label="Jumlah order Kopi Arabika"',
+            'value="75"',
+            'disabled',
+        ]);
+
+        $this->assertCount(1, $component->instance()->getLowStockAlerts());
+
+        $component->call('checkLowStock')
+            ->assertDispatched('stock-alerts-checked')
+            ->call('toggleRestockItem', $ingredient->id)
+            ->assertSet("restockQuantities.{$ingredient->id}", 75)
+            ->call('openRestockConfirmation')
+            ->assertDispatched('open-modal')
+            ->call('confirmRestock')
+            ->assertRedirect(OutletStockAdjustment::getUrl([
+                'outlet_id' => $this->outletA->id,
+                'mode' => 'add',
+                'reason' => 'tambahan_pusat',
+                'restock' => [$ingredient->id => 75],
+            ]));
+
+        $this->assertSame(25.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $ingredient->id)->value('current_stock'));
+        $this->assertCount(1, $component->instance()->getLowStockAlerts());
+
+        $order = Livewire::withQueryParams([
+            'outlet_id' => $this->outletA->id,
+            'mode' => 'add',
+            'reason' => 'tambahan_pusat',
+            'restock' => [$ingredient->id => 75],
+        ])->test(OutletStockAdjustment::class)
+            ->assertSet("rows.{$ingredient->id}.qty", '75')
+            ->assertSet("rows.{$ingredient->id}.unit_price", '20')
+            ->set("rows.{$ingredient->id}.expiry_date", now()->addDays(30)->toDateString());
+        $this->assertSame(50.0, (float) $order->get("rows.{$ingredient->id}.min_qty"));
+        $this->assertSame(100.0, (float) $order->get("rows.{$ingredient->id}.par_qty"));
+        $order->call('save')->assertHasErrors(['stockFormData.invoice_code']);
+        $order->set('stockFormData.invoice_code', 'OUTLET20261231');
+        $order->call('save')
+            ->assertHasNoErrors()
+            ->assertSet('lastSavedRestockInvoiceCode', 'OUTLET20261231');
+
+        $this->assertSame(100.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $ingredient->id)->value('current_stock'));
+        $this->assertCount(0, $component->instance()->getLowStockAlerts());
+        $this->assertDatabaseHas('stock_movements', [
+            'outlet_id' => $this->outletA->id,
+            'ingredient_id' => $ingredient->id,
+            'invoice_code' => 'OUTLET20261231',
+            'unit_cost' => 20,
+            'qty' => 75,
+        ]);
+
+        $printUrl = $order->instance()->restockPrintUrl();
+        $this->assertNotNull($printUrl);
+        $order->assertSeeHtml('href="'.e($printUrl).'"');
+        $this->get($printUrl)
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
     }
 
     public function test_adjustment_page_loads_active_outlet_rows_filters_selected_items_and_calculates_total(): void
@@ -322,12 +509,19 @@ class PantauStokTest extends TestCase
         $this->get(OutletStockAdjustment::getUrl(['outlet_id' => $this->outletA->id]))
             ->assertOk()
             ->assertSee('Susu UHT Aktif')
-            ->assertSee('input-koreksi-stok-outlet');
+            ->assertSee('input-koreksi-stok-outlet')
+            ->assertSeeHtml('href="'.e(PantauStok::getUrl()).'"')
+            ->assertSee('Stok Outlet & Gudang');
 
         $this->get(PantauStok::getUrl())
             ->assertOk()
             ->assertSee(OutletStockAdjustment::getUrl(), false)
-            ->assertSee('input-koreksi-stok-outlet?outlet_id='.$this->outletA->id, false);
+            ->assertSee('input-koreksi-stok-outlet?outlet_id='.$this->outletA->id, false)
+            ->assertSeeHtmlInOrder([
+                'aria-label="Pilih Susu UHT Aktif untuk re-stok"',
+                'Isi Min dan Max melalui Input / Koreksi Stok Outlet terlebih dahulu.',
+                'disabled',
+            ]);
 
         $component = Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
@@ -348,10 +542,11 @@ class PantauStokTest extends TestCase
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
             ->set('stockFormData.mode', 'set')
             ->assertSeeHtml('value="8"')
-            ->assertSeeHtmlInOrder([
-                '>Rp</span>',
-                'id="stock-price-'.$milk->id.'"',
-            ]);
+            ->assertSeeHtml('class="fi-input-wrp-label"')
+            ->assertSeeHtml('id="stock-price-'.$milk->id.'"');
+        $correction->assertSeeHtml('id="stock-min-'.$milk->id.'"')
+            ->assertSeeHtml('id="stock-max-'.$milk->id.'"')
+            ->assertDontSee('Tanggal kedaluwarsa');
 
         $this->assertSame('8', $correction->get("rows.{$milk->id}.qty"));
         $this->assertSame('80', $correction->get("rows.{$milk->id}.unit_price"));
@@ -370,14 +565,11 @@ class PantauStokTest extends TestCase
         $this->assertSame([], $ingredientSelect->getOptions());
         $this->assertSame('Tidak ada bahan/item aktif yang tersedia untuk ditambahkan.', $ingredientSelect->getNoOptionsMessage());
         $this->assertSame('0', $component->get("rows.{$newItem->id}.qty"));
-        $this->assertSame('0', $component->get("rows.{$newItem->id}.unit_price"));
+        $this->assertSame('50', $component->get("rows.{$newItem->id}.unit_price"));
         $component->assertDontSee('Jumlah yang ditambahkan Susu UHT Aktif')
             ->assertDontSee('Harga per unit Susu UHT Aktif');
-        $component->assertSeeHtmlInOrder([
-            'id="stock-qty-'.$newItem->id.'"',
-            'border-l border-gray-200',
-            'unit',
-        ]);
+        $component->assertSeeHtml('id="stock-qty-'.$newItem->id.'"')
+            ->assertSeeHtml('fi-input-wrp-suffix fi-input-wrp-suffix-has-label');
     }
 
     public function test_admin_stock_quantity_accepts_integers_and_rejects_decimals_in_both_modes(): void
@@ -401,6 +593,8 @@ class PantauStokTest extends TestCase
                 ->set('stockFormData.outlet_id', (string) $this->outletA->id)
                 ->call('addIngredient', $ingredient->id)
                 ->set('stockFormData.mode', $case)
+                ->set("rows.{$ingredient->id}.min_qty", '10')
+                ->set("rows.{$ingredient->id}.par_qty", '100')
                 ->set("rows.{$ingredient->id}.qty", $invalidQuantity)
                 ->set("rows.{$ingredient->id}.unit_price", '25');
 
@@ -410,6 +604,8 @@ class PantauStokTest extends TestCase
                 ->set('stockFormData.outlet_id', (string) $this->outletA->id)
                 ->call('addIngredient', $ingredient->id)
                 ->set('stockFormData.mode', $case)
+                ->set("rows.{$ingredient->id}.min_qty", '10')
+                ->set("rows.{$ingredient->id}.par_qty", '100')
                 ->set("rows.{$ingredient->id}.qty", $validQuantity)
                 ->set("rows.{$ingredient->id}.unit_price", '25');
 
@@ -419,7 +615,7 @@ class PantauStokTest extends TestCase
         }
     }
 
-    public function test_admin_stock_input_validates_expiry_note_and_restricts_read_only_management(): void
+    public function test_admin_stock_input_saves_without_expiry_and_restricts_read_only_management(): void
     {
         $admin = $this->user('admin_pusat', $this->holding);
         $manager = $this->user('manajer_holding', $this->holding);
@@ -434,25 +630,34 @@ class PantauStokTest extends TestCase
         Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
             ->call('addIngredient', $milk->id)
+            ->set("rows.{$milk->id}.min_qty", '50')
+            ->set("rows.{$milk->id}.par_qty", '500')
             ->set("rows.{$milk->id}.qty", '500')
             ->set("rows.{$milk->id}.unit_price", null)
             ->call('save')
             ->assertHasErrors(["rows.{$milk->id}.unit_price"]);
 
-        // Tanggal kedaluwarsa wajib saat menambah bahan terlacak tanpa masa simpan.
         Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
             ->call('addIngredient', $milk->id)
+            ->set("rows.{$milk->id}.min_qty", '50')
+            ->set("rows.{$milk->id}.par_qty", '500')
             ->set("rows.{$milk->id}.qty", '500')
             ->set("rows.{$milk->id}.unit_price", '25')
-            ->set("rows.{$milk->id}.expiry_date", '')
             ->call('save')
-            ->assertHasErrors(["rows.{$milk->id}.expiry_date"]);
+            ->assertHasNoErrors();
+
+        $this->assertNull(OutletStockLot::where('outlet_id', $this->outletA->id)
+            ->where('ingredient_id', $milk->id)
+            ->latest('id')
+            ->value('expiry_date'));
 
         // Wajib keterangan saat alasan = lainnya
         Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
             ->call('addIngredient', $milk->id)
+            ->set("rows.{$milk->id}.min_qty", '50')
+            ->set("rows.{$milk->id}.par_qty", '500')
             ->set("rows.{$milk->id}.qty", '500')
             ->set("rows.{$milk->id}.unit_price", '25')
             ->set("rows.{$milk->id}.expiry_date", now()->addDays(7)->toDateString())
@@ -466,6 +671,8 @@ class PantauStokTest extends TestCase
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
             ->call('addIngredient', $milk->id)
             ->set('stockFormData.invoice_code', 'INV-001')
+            ->set("rows.{$milk->id}.min_qty", '50')
+            ->set("rows.{$milk->id}.par_qty", '500')
             ->set("rows.{$milk->id}.qty", '500')
             ->set("rows.{$milk->id}.unit_price", '25')
             ->set("rows.{$milk->id}.expiry_date", now()->addDays(7)->toDateString())
@@ -505,7 +712,7 @@ class PantauStokTest extends TestCase
         // 18 rows with perPage = 15 -> page 1 shows items 01..15, page 2 shows items 16..18
         $component = Livewire::test(PantauStok::class)
             ->set('perPage', 15)
-            ->assertSee('Ketersediaan stok per outlet (18 baris)')
+            ->assertSee('Ketersediaan stok Outlet Alpha (18 bahan)')
             ->assertSee('Bahan Paginate 01')
             ->assertDontSee('Bahan Paginate 18')
             ->call('gotoPage', 2, 'stokPage')

@@ -53,9 +53,8 @@ class ReturnRequestInfolist
                                     ->formatStateUsing(fn ($state) => ReturnRequestService::RUSAK_REASONS[$state] ?? '—'),
                                 TextEntry::make('qty_diterima')->label('Diakui / layak')
                                     ->formatStateUsing(fn ($state, $record) => $state === null ? '—' : self::qty($state).' '.$record->ingredient->unit),
-                                TextEntry::make('expiry_date')->label('Kedaluwarsa lot')->date('d M Y')->placeholder('—'),
                             ])
-                            ->columns(5),
+                            ->columns(4),
                     ]),
 
                 Section::make('Foto bukti')
