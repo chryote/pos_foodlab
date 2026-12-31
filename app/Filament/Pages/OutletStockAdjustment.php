@@ -12,7 +12,6 @@ use App\Models\StockThreshold;
 use App\Models\User;
 use App\Services\Pos\OutletLotService;
 use App\Services\Stk\InventoryLedgerService;
-use App\Support\Documents;
 use Carbon\Carbon;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -86,12 +85,6 @@ class OutletStockAdjustment extends Page
     /** @var array<int, int> */
     #[Locked]
     public array $invoiceIngredientIds = [];
-
-    #[Locked]
-    public ?string $lastSavedRestockInvoiceCode = null;
-
-    #[Locked]
-    public ?int $lastSavedRestockOutletId = null;
 
     public static function canAccess(): bool
     {
@@ -324,9 +317,6 @@ class OutletStockAdjustment extends Page
         abort_if($this->isRestockDraft && in_array($key, ['outlet_id', 'mode', 'reason'], true), 422, 'Data utama order re-stok tidak dapat diubah.');
         abort_if($this->isInvoiceScoped() && in_array($key, ['outlet_id', 'mode', 'reason'], true), 422, 'Data utama koreksi invoice tidak dapat diubah.');
 
-        $this->lastSavedRestockInvoiceCode = null;
-        $this->lastSavedRestockOutletId = null;
-
         if ($key === 'outlet_id') {
             $this->resetValidation();
             $this->rows = [];
@@ -355,11 +345,7 @@ class OutletStockAdjustment extends Page
         }
     }
 
-    public function updatedRows(): void
-    {
-        $this->lastSavedRestockInvoiceCode = null;
-        $this->lastSavedRestockOutletId = null;
-    }
+    public function updatedRows(): void {}
 
     public function updatedIngredientPickerData(mixed $value, ?string $key = null): void
     {
@@ -603,36 +589,12 @@ class OutletStockAdjustment extends Page
             return;
         }
 
-        if ($mode === 'add' && $validated['stockFormData']['reason'] === 'tambahan_pusat' && $invoiceCode !== null) {
-            $this->lastSavedRestockInvoiceCode = $invoiceCode;
-            $this->lastSavedRestockOutletId = $outlet->id;
-
-            Notification::make()
-                ->title('Order re-stok berhasil disimpan. Order dan invoice siap dicetak.')
-                ->success()
-                ->send();
-
-            return;
-        }
-
         Notification::make()
             ->title('Pembaruan stok berhasil disimpan.')
             ->success()
             ->send();
 
         $this->redirect(PantauStok::getUrl(), navigate: true);
-    }
-
-    public function restockPrintUrl(): ?string
-    {
-        if (! $this->lastSavedRestockInvoiceCode || ! $this->lastSavedRestockOutletId) {
-            return null;
-        }
-
-        return Documents::printUrl('outlet_restock', null, [
-            'outlet_id' => $this->lastSavedRestockOutletId,
-            'invoice_code' => $this->lastSavedRestockInvoiceCode,
-        ]);
     }
 
     private function loadOutletRows(): void

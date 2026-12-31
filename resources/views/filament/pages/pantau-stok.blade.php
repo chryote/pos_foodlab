@@ -290,12 +290,62 @@
                 @endif
             </x-filament::section>
 
+            @php $restockOrders = $this->getRestockOrdersPaginated(); @endphp
+            <x-filament::section heading="Dokumen re-stok">
+                <x-slot name="description">Order dan invoice re-stok yang sudah dibuat untuk outlet ini. Mencetak dokumen tidak mengubah stok.</x-slot>
+                @if ($restockOrders->isEmpty())
+                    <p class="text-sm text-gray-500 dark:text-gray-400">Belum ada dokumen re-stok untuk outlet ini.</p>
+                @else
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm">
+                            <thead class="text-xs uppercase text-gray-500 dark:text-gray-400">
+                                <tr>
+                                    <th class="py-2 pr-4 font-medium">Nomor invoice</th>
+                                    <th class="py-2 pr-4 font-medium">Tanggal</th>
+                                    <th class="py-2 pr-4 text-right font-medium">Total</th>
+                                    <th class="py-2 text-right font-medium">Dokumen</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                                @foreach ($restockOrders as $restockOrder)
+                                    <tr wire:key="restock-order-{{ $restockOrder->id }}">
+                                        <td class="py-2 pr-4 font-mono text-xs">{{ $restockOrder->invoice_code }}</td>
+                                        <td class="py-2 pr-4">{{ $restockOrder->created_at?->translatedFormat('d M Y H:i') }}</td>
+                                        <td class="py-2 pr-4 text-right">{{ $idr($restockOrder->total()) }}</td>
+                                        <td class="py-2 text-right">
+                                            <x-filament::button
+                                                tag="a"
+                                                size="xs"
+                                                color="gray"
+                                                outlined
+                                                :href="\App\Support\Documents::printUrl('outlet_restock', $restockOrder)"
+                                                target="_blank"
+                                                rel="noopener"
+                                            >
+                                                Print
+                                            </x-filament::button>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="mt-4 border-t border-gray-200 pt-4 dark:border-gray-700">
+                        <x-filament::pagination
+                            :paginator="$restockOrders"
+                            :page-options="\App\Filament\Pages\PantauStok::PAGE_OPTIONS"
+                            current-page-option-property="perPage"
+                        />
+                    </div>
+                @endif
+            </x-filament::section>
+
             @php $selectedRestockRows = $this->getSelectedRestockRows(); @endphp
             <x-filament::modal
                 id="confirm-outlet-restock"
                 width="2xl"
                 heading="Konfirmasi re-stok"
-                :description="'Stok akan langsung ditambahkan ke '.($outlets[$stockOutletId] ?? 'outlet terpilih').' dan nomor invoice baru dibuat.'"
+                :description="'Buat dokumen order dan invoice re-stok untuk '.($outlets[$stockOutletId] ?? 'outlet terpilih').'? Stok outlet tidak akan berubah.'"
             >
                 @error('restockSelection') <p class="mb-3 text-sm text-danger-600">{{ $message }}</p> @enderror
                 <div class="max-h-72 overflow-y-auto">
@@ -317,11 +367,11 @@
                 <x-slot name="footer">
                     <div class="flex justify-end gap-3">
                         <x-filament::button wire:click="closeRestockConfirmation" color="gray" outlined>
-                            Batal
+                            Tidak
                         </x-filament::button>
                         <x-filament::button wire:click="confirmRestock" wire:loading.attr="disabled" wire:target="confirmRestock">
-                            <span wire:loading.remove wire:target="confirmRestock">Lanjutkan ke input stok</span>
-                            <span wire:loading wire:target="confirmRestock">Membuka input stok...</span>
+                            <span wire:loading.remove wire:target="confirmRestock">Ya, buat PDF</span>
+                            <span wire:loading wire:target="confirmRestock">Membuat dokumen...</span>
                         </x-filament::button>
                     </div>
                 </x-slot>

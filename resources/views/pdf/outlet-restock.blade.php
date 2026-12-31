@@ -2,6 +2,7 @@
 
 @section('title', 'Order dan Invoice Re-stok Outlet')
 @section('subtitle', 'Dokumen re-stok bahan outlet')
+@section('brand', $companyName)
 
 @section('content')
     @php
@@ -33,9 +34,9 @@
             @foreach ($items as $index => $item)
                 <tr>
                     <td>{{ $index + 1 }}</td>
-                    <td>{{ $item['ingredient']?->code ?? '—' }}</td>
-                    <td>{{ $item['ingredient']?->name ?? 'Bahan tidak ditemukan' }}</td>
-                    <td>{{ $item['ingredient']?->unit ?? '' }}</td>
+                    <td>{{ $item['ingredient_code'] ?? '—' }}</td>
+                    <td>{{ $item['ingredient_name'] }}</td>
+                    <td>{{ $item['unit'] }}</td>
                     <td class="num">{{ $fmtQty($item['qty']) }}</td>
                     <td class="num">{{ $fmtIdr($item['unit_price']) }}</td>
                     <td class="num">{{ $fmtIdr($item['total']) }}</td>
@@ -52,8 +53,7 @@
 
     <table class="sign">
         <tr>
-            <td><span class="line">Penyetuju / Pemesan</span></td>
-            <td><span class="line">Penerima (Outlet)</span></td>
+            <td colspan="2"><span class="line">Penyetuju / Pemesan</span></td>
         </tr>
     </table>
 @endsection

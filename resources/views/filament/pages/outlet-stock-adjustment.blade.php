@@ -164,18 +164,6 @@
                             <span wire:loading.remove wire:target="save">Simpan Pembaruan</span>
                             <span wire:loading wire:target="save">Menyimpan...</span>
                         </x-filament::button>
-                        @if ($this->restockPrintUrl())
-                            <x-filament::button
-                                tag="a"
-                                :href="$this->restockPrintUrl()"
-                                target="_blank"
-                                rel="noopener"
-                                color="gray"
-                                outlined
-                            >
-                                Print order &amp; invoice
-                            </x-filament::button>
-                        @endif
                     </div>
                 @endif
             </x-filament::section>

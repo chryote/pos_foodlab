@@ -30,7 +30,7 @@
 </head>
 <body>
     <div class="brand">
-        <div class="name">{{ config('app.name') }}</div>
+        <div class="name">@yield('brand', config('app.name'))</div>
         <div class="muted">@yield('subtitle')</div>
     </div>
 
