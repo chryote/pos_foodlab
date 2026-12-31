@@ -70,3 +70,7 @@
     bottom: 22%;
     width: 3px;
 }
+
+.fi-fo-file-upload .filepond--label-action {
+    @apply text-primary-600 dark:text-primary-400;
+}

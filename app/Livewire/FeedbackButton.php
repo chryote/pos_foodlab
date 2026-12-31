@@ -2,6 +2,7 @@
 
 namespace App\Livewire;
 
+use App\Filament\Support\FileUploadCopy;
 use App\Models\Feedback;
 use App\Services\ActivityLogger;
 use App\Services\DocumentService;
@@ -76,6 +77,7 @@ class FeedbackButton extends Component implements HasActions, HasSchemas
                     ->rows(5),
                 FileUpload::make('screenshot')
                     ->label('Tangkapan layar (opsional)')
+                    ->placeholder(FileUploadCopy::placeholder('tangkapan layar'))
                     ->image()
                     ->maxSize(5120)
                     ->disk(QcPhotos::DISK)

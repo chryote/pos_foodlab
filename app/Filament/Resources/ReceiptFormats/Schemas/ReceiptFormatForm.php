@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ReceiptFormats\Schemas;
 
+use App\Filament\Support\FileUploadCopy;
 use App\Models\Outlet;
 use App\Models\ReceiptFormat;
 use App\Services\DocumentService;
@@ -76,6 +77,7 @@ class ReceiptFormatForm
                 ->schema([
                     FileUpload::make('header_image_path')
                         ->label('Gambar Header Nota (opsional)')
+                        ->placeholder(FileUploadCopy::placeholder('gambar header nota'))
                         ->image()
                         ->maxSize(5120)
                         ->disk(fn (?ReceiptFormat $record): string => self::diskFor($record, 'receipt-headers'))
@@ -88,6 +90,7 @@ class ReceiptFormatForm
                         ->helperText('Logo atau banner di bagian paling atas nota (di atas nama outlet). Rekomendasi ukuran: 384 × 120 px (kertas 58 mm) atau 576 × 180 px (kertas 80 mm), rasio ±3:1, format PNG/JPG kontras tinggi dengan latar putih.'),
                     FileUpload::make('qris_image_path')
                         ->label('Gambar QRIS Nota (opsional)')
+                        ->placeholder(FileUploadCopy::placeholder('gambar QRIS nota'))
                         ->image()
                         ->maxSize(5120)
                         ->disk(fn (?ReceiptFormat $record): string => self::diskFor($record, 'receipt-qris'))

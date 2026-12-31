@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CashHandovers\Tables;
 
 use App\Filament\Resources\CashHandovers\CashHandoverResource;
 use App\Filament\Support\AdminPusatAccess;
+use App\Filament\Support\FileUploadCopy;
 use App\Filament\Support\Idr;
 use App\Models\CashHandover;
 use App\Services\DocumentService;
@@ -135,6 +136,7 @@ class CashHandoversTable
                     ->required(fn (Get $get) => abs((float) ($get('received') ?? 0) - (float) $record->total_kas_fisik) > 0.5),
                 FileUpload::make('proof')
                     ->label('Foto bukti setor / mutasi bank (opsional)')
+                    ->placeholder(FileUploadCopy::placeholder('foto bukti setor / mutasi bank'))
                     ->image()
                     ->maxSize(5120)
                     ->disk(QcPhotos::DISK)
