@@ -112,7 +112,7 @@ class ConsolidatedStockService
     }
 
     /**
-     * Daftar stok bahan per outlet (gabungan saldo stok dan item dengan batas global yang belum punya baris stok).
+     * Daftar item yang sudah terdaftar pada outlet melalui baris stok, selama brand-nya cocok.
      *
      * @param  array{outlet_id?: ?int, category?: ?string, status?: ?string, search?: ?string}  $filters
      * @return Collection<int, array<string, mixed>>
@@ -126,7 +126,7 @@ class ConsolidatedStockService
 
         $outlets = Outlet::when($outletId, fn ($q) => $q->where('id', $outletId))
             ->orderBy('name')
-            ->get(['id', 'name', 'is_active'])
+            ->get(['id', 'name', 'brand_id', 'is_active'])
             ->keyBy('id');
 
         if ($outlets->isEmpty()) {
@@ -135,7 +135,7 @@ class ConsolidatedStockService
 
         $ingredients = Ingredient::query()
             ->when($category, fn ($q) => $q->where('category', $category))
-            ->get(['id', 'code', 'name', 'category', 'unit', 'cost_per_unit', 'transfer_price', 'track_expiry', 'shelf_life_days', 'is_active', 'min_stock_qty', 'max_stock_qty'])
+            ->get(['id', 'brand_id', 'code', 'name', 'category', 'unit', 'cost_per_unit', 'transfer_price', 'track_expiry', 'shelf_life_days', 'is_active', 'min_stock_qty', 'max_stock_qty'])
             ->keyBy('id');
 
         $stocks = IngredientStock::whereIn('outlet_id', $outlets->keys())
@@ -160,17 +160,7 @@ class ConsolidatedStockService
             ->get(['outlet_id', 'ingredient_id', 'type', 'qty', 'invoice_code', 'created_at'])
             ->keyBy(fn ($m) => $m->outlet_id.'|'.$m->ingredient_id);
 
-        $configuredIngredientIds = $ingredients
-            ->filter(fn (Ingredient $ingredient): bool => $ingredient->min_stock_qty !== null
-                && $ingredient->max_stock_qty !== null
-                && (float) $ingredient->max_stock_qty > (float) $ingredient->min_stock_qty)
-            ->keys();
-        $thresholdKeys = $outlets->keys()->flatMap(
-            fn (int|string $outletId) => $configuredIngredientIds->map(
-                fn (int|string $ingredientId): string => $outletId.'|'.$ingredientId,
-            ),
-        );
-        $keys = $stocks->keys()->merge($thresholdKeys)->unique()->values();
+        $keys = $stocks->keys();
         $warnDays = (int) config('tasks.outlet_expiry_warning_days');
 
         return $keys->map(function (string $key) use ($stocks, $outlets, $ingredients, $lotStats, $latestMovements, $warnDays) {
@@ -178,7 +168,7 @@ class ConsolidatedStockService
             $outlet = $outlets->get($oid);
             $ing = $ingredients->get($iid);
 
-            if (! $outlet || ! $ing) {
+            if (! $outlet || ! $ing || $outlet->brand_id !== $ing->brand_id) {
                 return null;
             }
 

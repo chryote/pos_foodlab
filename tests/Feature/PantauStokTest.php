@@ -23,6 +23,7 @@ use App\Models\StockCorrectionRequest;
 use App\Models\StockMovement;
 use App\Models\User;
 use App\Models\WarehouseStock;
+use App\Services\Dsh\ConsolidatedStockService;
 use App\Services\Pos\StockCorrectionService;
 use App\Services\Stk\InventoryLedgerService;
 use App\Support\Documents;
@@ -149,16 +150,16 @@ class PantauStokTest extends TestCase
             ->assertSee('Susu UHT')
             ->assertSee('Outlet Beta')
             ->assertSet('stockOutletId', (string) $this->outletA->id)
-            ->assertSee('Cup 12 oz')
+            ->assertDontSee('Cup 12 oz')
             ->set('stockOutletId', (string) $this->outletB->id)
             ->assertSee('Cup 12 oz')
-            ->assertSee('Susu UHT')
+            ->assertDontSee('Susu UHT')
             ->set('category', 'Kemasan')
             ->assertSee('Cup 12 oz')
             ->set('category', '')
             ->set('status', 'habis')
             ->assertSee('Cup 12 oz')
-            ->assertSee('Susu UHT')
+            ->assertDontSee('Susu UHT')
             ->set('stockOutletId', (string) $this->outletA->id)
             ->set('status', 'menipis')
             ->assertSee('Susu UHT')
@@ -169,7 +170,7 @@ class PantauStokTest extends TestCase
             ->assertDontSee('Cup 12 oz')
             ->call('resetFilters')
             ->assertSee('Susu UHT')
-            ->assertSee('Cup 12 oz');
+            ->assertDontSee('Cup 12 oz');
 
         // Hidden tabs fall back to stok_outlet
         $component->set('tab', 'lot_outlet')
@@ -225,6 +226,58 @@ class PantauStokTest extends TestCase
 
         $component->callAction('unduhExcel');
         $this->assertDatabaseHas('activity_logs', ['action' => 'export.table']);
+    }
+
+    public function test_outlet_stock_rows_require_a_registered_item_with_matching_brand(): void
+    {
+        $brandA = Brand::create(['name' => 'Brand Outlet A', 'is_active' => true]);
+        $brandB = Brand::create(['name' => 'Brand Outlet B', 'is_active' => true]);
+        $this->outletA->update(['brand_id' => $brandA->id]);
+        $this->outletB->update(['brand_id' => $brandB->id]);
+
+        $registeredA = Ingredient::create([
+            'brand_id' => $brandA->id,
+            'code' => 'BR-A-01',
+            'name' => 'Item Terdaftar A',
+            'unit' => 'unit',
+            'is_active' => true,
+        ]);
+        $registeredB = Ingredient::create([
+            'brand_id' => $brandB->id,
+            'code' => 'BR-B-01',
+            'name' => 'Item Terdaftar B',
+            'unit' => 'unit',
+            'is_active' => true,
+        ]);
+        $thresholdOnly = Ingredient::create([
+            'brand_id' => $brandA->id,
+            'code' => 'BR-A-02',
+            'name' => 'Item Belum Terdaftar',
+            'unit' => 'unit',
+            'is_active' => true,
+            'min_stock_qty' => 1,
+            'max_stock_qty' => 10,
+        ]);
+
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $registeredA->id, 'current_stock' => 5]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $registeredB->id, 'current_stock' => 5]);
+        IngredientStock::create(['outlet_id' => $this->outletB->id, 'ingredient_id' => $registeredB->id, 'current_stock' => 5]);
+        IngredientStock::create(['outlet_id' => $this->outletB->id, 'ingredient_id' => $registeredA->id, 'current_stock' => 5]);
+
+        $service = app(ConsolidatedStockService::class);
+
+        $this->assertSame(
+            [$registeredA->id],
+            $service->outletStocks(['outlet_id' => $this->outletA->id])->pluck('ingredient_id')->all(),
+        );
+        $this->assertSame(
+            [$registeredB->id],
+            $service->outletStocks(['outlet_id' => $this->outletB->id])->pluck('ingredient_id')->all(),
+        );
+        $this->assertNotContains(
+            $thresholdOnly->id,
+            $service->outletStocks(['outlet_id' => $this->outletA->id])->pluck('ingredient_id')->all(),
+        );
     }
 
     public function test_admin_pusat_can_input_initial_stock_and_adjust_outlet_stock(): void
