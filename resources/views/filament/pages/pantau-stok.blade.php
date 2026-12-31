@@ -234,7 +234,7 @@
                                                         wire:click="toggleRestockItem({{ $ingredientId }})"
                                                         :checked="$isRestockSelected"
                                                         :disabled="! $canRestock"
-                                                        title="{{ $r['min_qty'] === null || $r['par_qty'] === null ? 'Isi Min dan Max melalui Input / Koreksi Stok Outlet terlebih dahulu.' : 'Pilih bahan untuk re-stok.' }}"
+                                                        title="{{ $r['min_qty'] === null || $r['par_qty'] === null ? 'Isi Min dan Max di Master Item terlebih dahulu.' : 'Pilih bahan untuk re-stok.' }}"
                                                     />
                                                 @endif
                                                 <span class="font-semibold {{ $r['current_stock'] <= 0 ? 'text-danger-600 dark:text-danger-400' : 'text-gray-950 dark:text-white' }}">

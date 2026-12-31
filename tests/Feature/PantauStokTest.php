@@ -18,7 +18,6 @@ use App\Models\OutletStockLot;
 use App\Models\ProductionSetting;
 use App\Models\Shift;
 use App\Models\StockMovement;
-use App\Models\StockThreshold;
 use App\Models\User;
 use App\Models\WarehouseStock;
 use App\Services\Stk\InventoryLedgerService;
@@ -100,14 +99,11 @@ class PantauStokTest extends TestCase
         $admin = $this->user('admin_pusat', $this->holding);
         $kasir = User::create(['name' => 'Kasir Satu', 'username' => 'kasir1', 'password' => 'secret', 'is_active' => true]);
 
-        $milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu UHT', 'category' => 'Bahan baku', 'unit' => 'unit', 'cost_per_unit' => 20, 'track_expiry' => true, 'is_active' => true]);
-        $cup = Ingredient::create(['code' => 'PK-CUP-012', 'name' => 'Cup 12 oz', 'category' => 'Kemasan', 'unit' => 'unit', 'cost_per_unit' => 500, 'track_expiry' => false, 'is_active' => true]);
+        $milk = Ingredient::create(['code' => 'RM-DAI-001', 'name' => 'Susu UHT', 'category' => 'Bahan baku', 'unit' => 'unit', 'cost_per_unit' => 20, 'track_expiry' => true, 'is_active' => true, 'min_stock_qty' => 500, 'max_stock_qty' => 2000]);
+        $cup = Ingredient::create(['code' => 'PK-CUP-012', 'name' => 'Cup 12 oz', 'category' => 'Kemasan', 'unit' => 'unit', 'cost_per_unit' => 500, 'track_expiry' => false, 'is_active' => true, 'min_stock_qty' => 50, 'max_stock_qty' => 200]);
 
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'current_stock' => 250]);
         IngredientStock::create(['outlet_id' => $this->outletB->id, 'ingredient_id' => $cup->id, 'current_stock' => 0]);
-
-        StockThreshold::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'min_qty' => 500, 'par_qty' => 2000]);
-        StockThreshold::create(['outlet_id' => $this->outletB->id, 'ingredient_id' => $cup->id, 'min_qty' => 50, 'par_qty' => 200]);
 
         OutletStockLot::create([
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'lot_no' => 'LOT-SUSU-1',
@@ -132,6 +128,7 @@ class PantauStokTest extends TestCase
         $this->actingAs($admin);
 
         $component = Livewire::test(PantauStok::class)
+            ->set('perPage', 100)
             ->assertSuccessful()
             ->assertDontSee('Lot & Kedaluwarsa')
             ->assertDontSee('Lot outlet kedaluwarsa')
@@ -146,15 +143,16 @@ class PantauStokTest extends TestCase
             ->assertSee('Susu UHT')
             ->assertSee('Outlet Beta')
             ->assertSet('stockOutletId', (string) $this->outletA->id)
-            ->assertDontSee('Cup 12 oz')
+            ->assertSee('Cup 12 oz')
             ->set('stockOutletId', (string) $this->outletB->id)
             ->assertSee('Cup 12 oz')
-            ->assertDontSee('Susu UHT')
+            ->assertSee('Susu UHT')
             ->set('category', 'Kemasan')
             ->assertSee('Cup 12 oz')
             ->set('category', '')
             ->set('status', 'habis')
             ->assertSee('Cup 12 oz')
+            ->assertSee('Susu UHT')
             ->set('stockOutletId', (string) $this->outletA->id)
             ->set('status', 'menipis')
             ->assertSee('Susu UHT')
@@ -165,7 +163,7 @@ class PantauStokTest extends TestCase
             ->assertDontSee('Cup 12 oz')
             ->call('resetFilters')
             ->assertSee('Susu UHT')
-            ->assertDontSee('Cup 12 oz');
+            ->assertSee('Cup 12 oz');
 
         // Hidden tabs fall back to stok_outlet
         $component->set('tab', 'lot_outlet')
@@ -228,7 +226,7 @@ class PantauStokTest extends TestCase
         $admin = $this->user('admin_pusat', $this->holding);
         $syrup = Ingredient::create([
             'code' => 'RM-SYR-001', 'name' => 'Sirup Caramel', 'category' => 'Bahan baku',
-            'unit' => 'unit', 'cost_per_unit' => 30, 'track_expiry' => true, 'is_active' => true,
+            'unit' => 'unit', 'cost_per_unit' => 30, 'track_expiry' => true, 'is_active' => true, 'min_stock_qty' => 500, 'max_stock_qty' => 2000,
         ]);
         $expiry = now()->addDays(30)->toDateString();
 
@@ -240,8 +238,6 @@ class PantauStokTest extends TestCase
             ->assertSee('Outlet Alpha')
             ->call('addIngredient', $syrup->id)
             ->assertSee('Sirup Caramel')
-            ->set("rows.{$syrup->id}.min_qty", '500')
-            ->set("rows.{$syrup->id}.par_qty", '2000')
             ->set("rows.{$syrup->id}.qty", '1500')
             ->set("rows.{$syrup->id}.unit_price", '30')
             ->set("rows.{$syrup->id}.lot_no", 'AWAL-01')
@@ -255,9 +251,9 @@ class PantauStokTest extends TestCase
             ->assertRedirect(PantauStok::getUrl());
 
         $this->assertEquals(1500.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
-        $this->assertDatabaseHas('stock_thresholds', [
-            'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id, 'min_qty' => 500, 'par_qty' => 2000,
-        ]);
+        $this->assertSame('500.0000', $syrup->fresh()->min_stock_qty);
+        $this->assertSame('2000.0000', $syrup->fresh()->max_stock_qty);
+        $this->assertDatabaseMissing('stock_thresholds', ['ingredient_id' => $syrup->id]);
         $this->assertDatabaseHas('outlet_stock_lots', [
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
             'lot_no' => 'AWAL-01', 'source' => 'stok_awal', 'qty_remaining' => 1500,
@@ -283,8 +279,6 @@ class PantauStokTest extends TestCase
         $this->assertSame('1500', $correction->get("rows.{$syrup->id}.qty"));
 
         $correction
-            ->set("rows.{$syrup->id}.min_qty", '400')
-            ->set("rows.{$syrup->id}.par_qty", '1800')
             ->set("rows.{$syrup->id}.qty", '1100')
             ->set('stockFormData.note', 'Opname mingguan')
             ->call('save')
@@ -292,9 +286,8 @@ class PantauStokTest extends TestCase
             ->assertRedirect(PantauStok::getUrl());
 
         $this->assertEquals(1100.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
-        $this->assertDatabaseHas('stock_thresholds', [
-            'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id, 'min_qty' => 400, 'par_qty' => 1800,
-        ]);
+        $this->assertSame('500.0000', $syrup->fresh()->min_stock_qty);
+        $this->assertSame('2000.0000', $syrup->fresh()->max_stock_qty);
         $this->assertEquals(1100.0, (float) OutletStockLot::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->sum('qty_remaining'));
         $this->assertDatabaseHas('stock_movements', [
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
@@ -321,7 +314,7 @@ class PantauStokTest extends TestCase
         $invoiceTime = now()->startOfDay()->setTime(13, 34);
         $milk = Ingredient::create([
             'code' => 'RM-DAI-INV', 'name' => 'Susu Invoice', 'category' => 'Bahan baku',
-            'unit' => 'ml', 'cost_per_unit' => 100, 'is_active' => true,
+            'unit' => 'ml', 'cost_per_unit' => 100, 'is_active' => true, 'min_stock_qty' => 20, 'max_stock_qty' => 100,
         ]);
         $cup = Ingredient::create([
             'code' => 'PK-CUP-INV', 'name' => 'Cup di invoice lain', 'category' => 'Kemasan',
@@ -329,7 +322,6 @@ class PantauStokTest extends TestCase
         ]);
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'current_stock' => 80]);
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $cup->id, 'current_stock' => 12]);
-        StockThreshold::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'min_qty' => 20, 'par_qty' => 100]);
 
         $postedInvoice = DeliveryInvoice::create([
             'outlet_id' => $this->outletA->id,
@@ -489,17 +481,15 @@ class PantauStokTest extends TestCase
             ->assertHasErrors(["rows.{$milk->id}.ingredient_id"]);
     }
 
-    public function test_stock_thresholds_can_be_updated_without_changing_quantity_and_require_max_above_min(): void
+    public function test_stock_limits_are_shared_and_cannot_be_changed_in_stock_adjustment(): void
     {
         $admin = $this->user('admin_pusat', $this->holding);
         $ingredient = Ingredient::create([
             'code' => 'RM-THR-001', 'name' => 'Biji Kopi', 'category' => 'Bahan baku',
-            'unit' => 'kg', 'cost_per_unit' => 100, 'is_active' => true,
+            'unit' => 'kg', 'cost_per_unit' => 100, 'is_active' => true, 'min_stock_qty' => 10.25, 'max_stock_qty' => 100,
         ]);
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'current_stock' => 80]);
-        StockThreshold::create([
-            'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'min_qty' => 10.25, 'par_qty' => 100,
-        ]);
+        IngredientStock::create(['outlet_id' => $this->outletB->id, 'ingredient_id' => $ingredient->id, 'current_stock' => 5]);
 
         $this->actingAs($admin);
 
@@ -519,22 +509,20 @@ class PantauStokTest extends TestCase
             ->set('stockFormData.mode', 'set')
             ->set("rows.{$ingredient->id}.min_qty", '20')
             ->set("rows.{$ingredient->id}.par_qty", '120')
+            ->set("rows.{$ingredient->id}.qty", '81')
             ->call('save')
             ->assertHasNoErrors()
             ->assertRedirect(PantauStok::getUrl());
 
-        $this->assertSame(80.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $ingredient->id)->value('current_stock'));
-        $this->assertDatabaseHas('stock_thresholds', [
-            'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'min_qty' => 20, 'par_qty' => 120,
-        ]);
+        $this->assertSame(81.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $ingredient->id)->value('current_stock'));
+        $this->assertSame('10.2500', $ingredient->fresh()->min_stock_qty);
+        $this->assertSame('100.0000', $ingredient->fresh()->max_stock_qty);
+        $this->assertDatabaseMissing('stock_thresholds', ['ingredient_id' => $ingredient->id]);
 
-        Livewire::test(OutletStockAdjustment::class)
-            ->set('stockFormData.outlet_id', (string) $this->outletA->id)
-            ->set('stockFormData.mode', 'set')
-            ->set("rows.{$ingredient->id}.min_qty", '120')
-            ->set("rows.{$ingredient->id}.par_qty", '100')
-            ->call('save')
-            ->assertHasErrors(["rows.{$ingredient->id}.par_qty"]);
+        $outletB = Livewire::test(OutletStockAdjustment::class)
+            ->set('stockFormData.outlet_id', (string) $this->outletB->id);
+        $this->assertSame('10.25', $outletB->get("rows.{$ingredient->id}.min_qty"));
+        $this->assertSame('100', $outletB->get("rows.{$ingredient->id}.par_qty"));
 
         $unconfigured = Ingredient::create([
             'code' => 'RM-THR-002', 'name' => 'Cokelat Bubuk', 'category' => 'Bahan baku',
@@ -547,10 +535,35 @@ class PantauStokTest extends TestCase
             ->set("rows.{$unconfigured->id}.qty", '5')
             ->set("rows.{$unconfigured->id}.unit_price", '80')
             ->call('save')
-            ->assertHasErrors([
-                "rows.{$unconfigured->id}.min_qty",
-                "rows.{$unconfigured->id}.par_qty",
-            ]);
+            ->assertHasNoErrors();
+        $this->assertSame(5.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $unconfigured->id)->value('current_stock'));
+    }
+
+    public function test_stock_threshold_command_updates_global_item_limits(): void
+    {
+        $ingredient = Ingredient::create([
+            'code' => 'RM-THR-CLI', 'name' => 'Teh Hitam', 'category' => 'Bahan baku',
+            'unit' => 'unit', 'is_active' => true,
+        ]);
+
+        $this->artisan('stk:set-threshold', [
+            'ingredient' => $ingredient->id,
+            'min' => 10,
+            'max' => 100,
+        ])->assertExitCode(0);
+
+        $this->assertSame('10.0000', $ingredient->fresh()->min_stock_qty);
+        $this->assertSame('100.0000', $ingredient->fresh()->max_stock_qty);
+        $this->assertDatabaseMissing('stock_thresholds', ['ingredient_id' => $ingredient->id]);
+
+        $this->artisan('stk:set-threshold', [
+            'ingredient' => $ingredient->id,
+            'min' => 100,
+            'max' => 100,
+        ])->assertExitCode(1);
+
+        $this->assertSame('10.0000', $ingredient->fresh()->min_stock_qty);
+        $this->assertSame('100.0000', $ingredient->fresh()->max_stock_qty);
     }
 
     public function test_stock_alerts_include_explicit_low_and_empty_statuses_and_ignore_inactive_items(): void
@@ -558,7 +571,7 @@ class PantauStokTest extends TestCase
         $admin = $this->user('admin_pusat', $this->holding);
         $lowStock = Ingredient::create([
             'code' => 'RM-ALERT-LOW', 'name' => 'Susu Menipis', 'category' => 'Bahan baku',
-            'unit' => 'liter', 'cost_per_unit' => 20, 'is_active' => true,
+            'unit' => 'liter', 'cost_per_unit' => 20, 'is_active' => true, 'min_stock_qty' => 5, 'max_stock_qty' => 10,
         ]);
         $emptyStock = Ingredient::create([
             'code' => 'RM-ALERT-EMPTY', 'name' => 'Sirup Habis', 'category' => 'Bahan baku',
@@ -577,9 +590,6 @@ class PantauStokTest extends TestCase
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $emptyStock->id, 'current_stock' => 0]);
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $inactiveStock->id, 'current_stock' => 0]);
         IngredientStock::create(['outlet_id' => $this->outletB->id, 'ingredient_id' => $inactiveOutletStock->id, 'current_stock' => 0]);
-        StockThreshold::create([
-            'outlet_id' => $this->outletA->id, 'ingredient_id' => $lowStock->id, 'min_qty' => 5, 'par_qty' => 10,
-        ]);
         $this->outletB->update(['is_active' => false]);
 
         $this->actingAs($admin);
@@ -598,12 +608,10 @@ class PantauStokTest extends TestCase
         $admin = $this->user('admin_pusat', $this->holding);
         $ingredient = Ingredient::create([
             'code' => 'RM-RESTOCK-01', 'name' => 'Kopi Arabika', 'category' => 'Bahan baku',
-            'unit' => 'kg', 'cost_per_unit' => 25, 'is_active' => true,
+            'unit' => 'kg', 'cost_per_unit' => 25, 'is_active' => true, 'min_stock_qty' => 50, 'max_stock_qty' => 100,
         ]);
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'current_stock' => 25]);
-        StockThreshold::create([
-            'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'min_qty' => 50, 'par_qty' => 100,
-        ]);
+        IngredientStock::create(['outlet_id' => $this->outletB->id, 'ingredient_id' => $ingredient->id, 'current_stock' => 100]);
         StockMovement::create([
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $ingredient->id, 'type' => 'masuk_manual',
             'qty' => 10, 'unit_cost' => 15, 'total_cost' => 150, 'ref_type' => 'admin_adjustment',
@@ -737,7 +745,7 @@ class PantauStokTest extends TestCase
             ->assertSee('input-koreksi-stok-outlet?outlet_id='.$this->outletA->id, false)
             ->assertSeeHtmlInOrder([
                 'aria-label="Pilih Susu UHT Aktif untuk re-stok"',
-                'Isi Min dan Max melalui Input / Koreksi Stok Outlet terlebih dahulu.',
+                'Isi Min dan Max di Master Item terlebih dahulu.',
                 'disabled',
             ]);
 
@@ -762,8 +770,8 @@ class PantauStokTest extends TestCase
             ->assertSeeHtml('value="8"')
             ->assertSeeHtml('class="fi-input-wrp-label"')
             ->assertSeeHtml('id="stock-price-'.$milk->id.'"');
-        $correction->assertSeeHtml('id="stock-min-'.$milk->id.'"')
-            ->assertSeeHtml('id="stock-max-'.$milk->id.'"')
+        $correction->assertDontSeeHtml('id="stock-min-'.$milk->id.'"')
+            ->assertDontSeeHtml('id="stock-max-'.$milk->id.'"')
             ->assertDontSee('Tanggal kedaluwarsa');
 
         $this->assertSame('8', $correction->get("rows.{$milk->id}.qty"));
@@ -811,8 +819,6 @@ class PantauStokTest extends TestCase
                 ->set('stockFormData.outlet_id', (string) $this->outletA->id)
                 ->call('addIngredient', $ingredient->id)
                 ->set('stockFormData.mode', $case)
-                ->set("rows.{$ingredient->id}.min_qty", '10')
-                ->set("rows.{$ingredient->id}.par_qty", '100')
                 ->set("rows.{$ingredient->id}.qty", $invalidQuantity)
                 ->set("rows.{$ingredient->id}.unit_price", '25');
 
@@ -822,8 +828,6 @@ class PantauStokTest extends TestCase
                 ->set('stockFormData.outlet_id', (string) $this->outletA->id)
                 ->call('addIngredient', $ingredient->id)
                 ->set('stockFormData.mode', $case)
-                ->set("rows.{$ingredient->id}.min_qty", '10')
-                ->set("rows.{$ingredient->id}.par_qty", '100')
                 ->set("rows.{$ingredient->id}.qty", $validQuantity)
                 ->set("rows.{$ingredient->id}.unit_price", '25');
 
@@ -848,8 +852,6 @@ class PantauStokTest extends TestCase
         Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
             ->call('addIngredient', $milk->id)
-            ->set("rows.{$milk->id}.min_qty", '50')
-            ->set("rows.{$milk->id}.par_qty", '500')
             ->set("rows.{$milk->id}.qty", '500')
             ->set("rows.{$milk->id}.unit_price", null)
             ->call('save')
@@ -858,8 +860,6 @@ class PantauStokTest extends TestCase
         Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
             ->call('addIngredient', $milk->id)
-            ->set("rows.{$milk->id}.min_qty", '50')
-            ->set("rows.{$milk->id}.par_qty", '500')
             ->set("rows.{$milk->id}.qty", '500')
             ->set("rows.{$milk->id}.unit_price", '25')
             ->call('save')
@@ -874,8 +874,6 @@ class PantauStokTest extends TestCase
         Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
             ->call('addIngredient', $milk->id)
-            ->set("rows.{$milk->id}.min_qty", '50')
-            ->set("rows.{$milk->id}.par_qty", '500')
             ->set("rows.{$milk->id}.qty", '500')
             ->set("rows.{$milk->id}.unit_price", '25')
             ->set("rows.{$milk->id}.expiry_date", now()->addDays(7)->toDateString())
@@ -889,8 +887,6 @@ class PantauStokTest extends TestCase
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)
             ->call('addIngredient', $milk->id)
             ->set('stockFormData.invoice_code', 'INV-001')
-            ->set("rows.{$milk->id}.min_qty", '50')
-            ->set("rows.{$milk->id}.par_qty", '500')
             ->set("rows.{$milk->id}.qty", '500')
             ->set("rows.{$milk->id}.unit_price", '25')
             ->set("rows.{$milk->id}.expiry_date", now()->addDays(7)->toDateString())

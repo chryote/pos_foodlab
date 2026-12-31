@@ -90,13 +90,20 @@ class ItemMasterTest extends TestCase
     public function test_reseeding_does_not_overwrite_admin_changes_to_shelf_life_and_purchasable(): void
     {
         $this->seed(ItemMasterSeeder::class);
-        Ingredient::where('code', 'RM-DAI-001')->update(['shelf_life_days' => 90, 'outlet_purchasable' => true]);
+        Ingredient::where('code', 'RM-DAI-001')->update([
+            'shelf_life_days' => 90,
+            'outlet_purchasable' => true,
+            'min_stock_qty' => 50,
+            'max_stock_qty' => 200,
+        ]);
 
         $this->seed(ItemMasterSeeder::class);
 
         $milk = Ingredient::where('code', 'RM-DAI-001')->first();
         $this->assertSame(90, $milk->shelf_life_days);
         $this->assertTrue($milk->outlet_purchasable);
+        $this->assertSame('50.0000', $milk->min_stock_qty);
+        $this->assertSame('200.0000', $milk->max_stock_qty);
     }
 
     public function test_reseeding_keeps_pack_size_confirmed_by_admin(): void
@@ -177,7 +184,16 @@ class ItemMasterTest extends TestCase
             ->assertFormFieldIsHidden('unit')
             ->assertFormFieldIsHidden('shelf_life_days')
             ->assertFormFieldIsHidden('transfer_price')
-            ->fillForm(['name' => 'Susu UHT Full Cream', 'item_form' => 'Kotak 1L', 'cost_group' => 'biaya_operasional', 'outlet_purchasable' => true])
+            ->assertFormFieldIsVisible('min_stock_qty')
+            ->assertFormFieldIsVisible('max_stock_qty')
+            ->fillForm([
+                'name' => 'Susu UHT Full Cream',
+                'item_form' => 'Kotak 1L',
+                'cost_group' => 'biaya_operasional',
+                'outlet_purchasable' => true,
+                'min_stock_qty' => 10.25,
+                'max_stock_qty' => 100,
+            ])
             ->call('save')
             ->assertHasNoFormErrors()
             ->assertRedirect(IngredientResource::getUrl('index'));
@@ -187,7 +203,24 @@ class ItemMasterTest extends TestCase
         $this->assertSame('Kotak 1L', $item->item_form);
         $this->assertSame('biaya_operasional', $item->cost_group);
         $this->assertTrue($item->outlet_purchasable);
+        $this->assertSame('10.2500', $item->min_stock_qty);
+        $this->assertSame('100.0000', $item->max_stock_qty);
         $this->assertDatabaseHas('activity_logs', ['action' => 'settings.item_updated']);
+
+        Livewire::test(EditIngredient::class, ['record' => $item->getRouteKey()])
+            ->fillForm(['min_stock_qty' => 120, 'max_stock_qty' => 100])
+            ->call('save')
+            ->assertHasFormErrors(['max_stock_qty']);
+
+        Livewire::test(EditIngredient::class, ['record' => $item->getRouteKey()])
+            ->fillForm(['min_stock_qty' => 20, 'max_stock_qty' => null])
+            ->call('save')
+            ->assertHasFormErrors(['max_stock_qty']);
+
+        Livewire::test(EditIngredient::class, ['record' => $item->getRouteKey()])
+            ->fillForm(['min_stock_qty' => null, 'max_stock_qty' => 20])
+            ->call('save')
+            ->assertHasFormErrors(['min_stock_qty']);
 
         Livewire::test(CreateIngredient::class)
             ->fillForm([

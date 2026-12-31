@@ -3,7 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Ingredient;
-use App\Models\StockThreshold;
+use App\Models\Outlet;
 use App\Services\Pos\OutletLotService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -173,10 +173,28 @@ class KosongkanTransaksi extends Command
     private function belowMinimum(): array
     {
         $out = [];
-        foreach (StockThreshold::query()->get() as $t) {
-            $current = (float) (DB::table('ingredient_stocks')->where('outlet_id', $t->outlet_id)->where('ingredient_id', $t->ingredient_id)->value('current_stock') ?? 0);
-            if ($current < (float) $t->min_qty && (float) $t->par_qty > $current) {
-                $out[] = ['outlet_id' => $t->outlet_id, 'ingredient_id' => $t->ingredient_id, 'current' => $current, 'par' => (float) $t->par_qty];
+        $outletIds = Outlet::query()->where('is_active', true)->pluck('id');
+        $stocks = DB::table('ingredient_stocks')
+            ->whereIn('outlet_id', $outletIds)
+            ->get(['outlet_id', 'ingredient_id', 'current_stock'])
+            ->keyBy(fn (object $stock): string => $stock->outlet_id.'|'.$stock->ingredient_id);
+
+        foreach (Ingredient::query()
+            ->whereNotNull('min_stock_qty')
+            ->whereNotNull('max_stock_qty')
+            ->whereColumn('max_stock_qty', '>', 'min_stock_qty')
+            ->get(['id', 'min_stock_qty', 'max_stock_qty']) as $ingredient) {
+            foreach ($outletIds as $outletId) {
+                $current = (float) ($stocks->get($outletId.'|'.$ingredient->id)?->current_stock ?? 0);
+
+                if ($current < (float) $ingredient->min_stock_qty && (float) $ingredient->max_stock_qty > $current) {
+                    $out[] = [
+                        'outlet_id' => (int) $outletId,
+                        'ingredient_id' => (int) $ingredient->id,
+                        'current' => $current,
+                        'par' => (float) $ingredient->max_stock_qty,
+                    ];
+                }
             }
         }
 

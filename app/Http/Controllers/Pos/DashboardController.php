@@ -15,7 +15,6 @@ use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
 use App\Models\Shift;
 use App\Models\Shipment;
-use App\Models\StockThreshold;
 use App\Services\Pos\DeliveryInvoiceService;
 use App\Services\Scm\ReturnRequestService;
 use App\Support\IngredientGroups;
@@ -62,11 +61,13 @@ class DashboardController extends Controller
 
         $stockLevels = IngredientStock::where('outlet_id', $outlet->id)->pluck('current_stock', 'ingredient_id');
 
-        $thresholds = StockThreshold::where('outlet_id', $outlet->id)->get()->keyBy('ingredient_id');
-        $stockList = OutletStockScope::ingredients($outlet->id)->map(function ($i) use ($stockLevels, $thresholds) {
+        $stockList = OutletStockScope::ingredients($outlet->id)->map(function ($i) use ($stockLevels) {
             $stock = (float) ($stockLevels[$i->id] ?? 0);
-            $th = $thresholds->get($i->id);   // bahan tanpa batas minimum: tidak ada barisnya
-            $min = $th?->min_qty;
+            $hasStockLimits = $i->min_stock_qty !== null
+                && $i->max_stock_qty !== null
+                && (float) $i->max_stock_qty > (float) $i->min_stock_qty;
+            $min = $hasStockLimits ? $i->min_stock_qty : null;
+            $max = $hasStockLimits ? $i->max_stock_qty : null;
             $status = $stock <= 0 ? 'habis' : ($min !== null && $stock < (float) $min ? 'menipis' : 'aman');
 
             return [
@@ -75,7 +76,7 @@ class DashboardController extends Controller
                 'unit' => $i->unit,
                 'stock' => $stock,
                 'min' => $min !== null ? (float) $min : null,
-                'par' => $th?->par_qty !== null ? (float) $th->par_qty : null,
+                'par' => $max !== null ? (float) $max : null,
                 'status' => $status,
                 'purchasable' => (bool) $i->outlet_purchasable,
                 'group' => IngredientGroups::for($i->code),

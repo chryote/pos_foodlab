@@ -8,7 +8,6 @@ use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Outlet;
 use App\Models\StockMovement;
-use App\Models\StockThreshold;
 use App\Models\User;
 use App\Services\Pos\OutletLotService;
 use App\Services\Stk\InventoryLedgerService;
@@ -471,8 +470,6 @@ class OutletStockAdjustment extends Page
             'rows' => ['required', 'array', 'min:1'],
             'rows.*.ingredient_id' => $ingredientIdRules,
             'rows.*.qty' => ['nullable', 'integer', 'min:0'],
-            'rows.*.min_qty' => ['required', 'numeric', 'min:0', 'max:9999999999.9999'],
-            'rows.*.par_qty' => ['required', 'numeric', 'min:0', 'max:9999999999.9999'],
             'rows.*.unit_price' => ['nullable', 'numeric', 'min:0', 'max:999999999999.99'],
             'rows.*.lot_no' => ['nullable', 'string', 'max:50'],
             'rows.*.expiry_date' => ['nullable', 'date', 'after_or_equal:today'],
@@ -486,35 +483,12 @@ class OutletStockAdjustment extends Page
         $mode = $validated['stockFormData']['mode'];
 
         $updates = [];
-        $thresholds = StockThreshold::query()
-            ->where('outlet_id', $outlet->id)
-            ->whereIn('ingredient_id', collect($validated['rows'])->pluck('ingredient_id'))
-            ->get()
-            ->keyBy('ingredient_id');
-        $thresholdUpdates = [];
 
         foreach ($validated['rows'] as $rowKey => $row) {
             $ingredientId = (int) $row['ingredient_id'];
 
             if ((int) $rowKey !== $ingredientId || ! array_key_exists($ingredientId, $this->expectedCurrentStocks)) {
                 abort(422, 'Muat ulang halaman sebelum menyimpan perubahan stok.');
-            }
-
-            $minQty = (float) $row['min_qty'];
-            $parQty = (float) $row['par_qty'];
-
-            if ($parQty <= $minQty) {
-                $this->addError("rows.{$ingredientId}.par_qty", 'Stok maksimum harus lebih besar dari stok minimum.');
-
-                return;
-            }
-
-            $existingThreshold = $thresholds->get($ingredientId);
-            if (! $existingThreshold || abs((float) $existingThreshold->min_qty - $minQty) > 1e-9 || abs((float) $existingThreshold->par_qty - $parQty) > 1e-9) {
-                $thresholdUpdates[$ingredientId] = [
-                    'min_qty' => $minQty,
-                    'par_qty' => $parQty,
-                ];
             }
 
             if ($row['qty'] === null || $row['qty'] === '') {
@@ -555,8 +529,8 @@ class OutletStockAdjustment extends Page
             ];
         }
 
-        if ($updates === [] && $thresholdUpdates === []) {
-            $this->addError('rows', 'Tidak ada perubahan stok atau batas minimum/maksimum untuk disimpan.');
+        if ($updates === []) {
+            $this->addError('rows', 'Tidak ada perubahan stok untuk disimpan.');
 
             return;
         }
@@ -566,14 +540,7 @@ class OutletStockAdjustment extends Page
             : null;
 
         try {
-            DB::transaction(function () use ($updates, $thresholdUpdates, $outlet, $user, $lots, $validated, $mode, $invoiceCode): void {
-                foreach ($thresholdUpdates as $ingredientId => $threshold) {
-                    StockThreshold::updateOrCreate(
-                        ['outlet_id' => $outlet->id, 'ingredient_id' => $ingredientId],
-                        $threshold,
-                    );
-                }
-
+            DB::transaction(function () use ($updates, $outlet, $user, $lots, $validated, $mode, $invoiceCode): void {
                 foreach ($updates as $update) {
                     $lots->adminUpdateStock(
                         $outlet,
@@ -659,10 +626,6 @@ class OutletStockAdjustment extends Page
             ->filter(fn (array $row): bool => $row['incoming_price'] !== null)
             ->unique('ingredient_id')
             ->mapWithKeys(fn (array $row): array => [$row['ingredient_id'] => (float) $row['incoming_price']]);
-        $thresholds = StockThreshold::query()
-            ->where('outlet_id', $outlet->id)
-            ->get()
-            ->keyBy('ingredient_id');
 
         IngredientStock::query()
             ->where('outlet_id', $outlet->id)
@@ -670,10 +633,9 @@ class OutletStockAdjustment extends Page
             ->with('ingredient')
             ->orderBy('ingredient_id')
             ->get()
-            ->each(function (IngredientStock $stock) use ($latestLedgerRows, $latestIncomingPrices, $thresholds): void {
+            ->each(function (IngredientStock $stock) use ($latestLedgerRows, $latestIncomingPrices): void {
                 if ($stock->ingredient) {
                     $ledgerRow = $latestLedgerRows->get($stock->ingredient_id);
-                    $threshold = $thresholds->get($stock->ingredient_id);
                     $currentStock = $ledgerRow === null
                         ? (float) $stock->current_stock
                         : (float) $ledgerRow['balance_unit'];
@@ -685,8 +647,6 @@ class OutletStockAdjustment extends Page
                         $stock->ingredient,
                         $currentStock,
                         (float) $balancePrice,
-                        $threshold,
-                        true,
                     );
                 }
             });
@@ -733,21 +693,12 @@ class OutletStockAdjustment extends Page
         Ingredient $ingredient,
         ?float $currentStock = null,
         ?float $balancePrice = null,
-        ?StockThreshold $threshold = null,
-        bool $thresholdResolved = false,
     ): void {
         $ledgerRows = collect();
         if ($currentStock === null || $balancePrice === null) {
             $ledgerRows = $this->ledgerRows((int) $this->stockFormData['outlet_id'], (int) $ingredient->id);
         }
         $ledgerRow = $ledgerRows->first();
-
-        if (! $thresholdResolved) {
-            $threshold = StockThreshold::query()
-                ->where('outlet_id', $this->stockFormData['outlet_id'])
-                ->where('ingredient_id', $ingredient->id)
-                ->first();
-        }
 
         $currentStock ??= $ledgerRow !== null
             ? (float) $ledgerRow['balance_unit']
@@ -764,6 +715,9 @@ class OutletStockAdjustment extends Page
         }
 
         $unitPrice = rtrim(rtrim(number_format($balancePrice, 2, '.', ''), '0'), '.');
+        $hasStockLimits = $ingredient->min_stock_qty !== null
+            && $ingredient->max_stock_qty !== null
+            && (float) $ingredient->max_stock_qty > (float) $ingredient->min_stock_qty;
 
         $this->rows[$ingredient->id] = [
             'ingredient_id' => $ingredient->id,
@@ -773,8 +727,8 @@ class OutletStockAdjustment extends Page
             'unit' => $ingredient->unit,
             'track_expiry' => (bool) $ingredient->track_expiry,
             'current_stock' => $currentStock,
-            'min_qty' => $threshold ? $this->formatQuantityInput((float) $threshold->min_qty) : '',
-            'par_qty' => $threshold ? $this->formatQuantityInput((float) $threshold->par_qty) : '',
+            'min_qty' => $hasStockLimits ? $this->formatQuantityInput((float) $ingredient->min_stock_qty) : '',
+            'par_qty' => $hasStockLimits ? $this->formatQuantityInput((float) $ingredient->max_stock_qty) : '',
             'qty' => $this->stockFormData['mode'] === 'set' ? (string) $currentStock : '0',
             'unit_price' => $unitPrice,
             'lot_no' => '',

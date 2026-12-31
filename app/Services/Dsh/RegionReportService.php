@@ -4,13 +4,13 @@ namespace App\Services\Dsh;
 
 use App\Models\CancellationRequest;
 use App\Models\ClosingStock;
+use App\Models\Ingredient;
 use App\Models\IngredientStock;
 use App\Models\Order;
 use App\Models\Outlet;
 use App\Models\PurchaseOrder;
 use App\Models\ReturnRequest;
 use App\Models\Shift;
-use App\Models\StockThreshold;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -41,13 +41,19 @@ class RegionReportService
         $returRange = ReturnRequest::whereIn('outlet_id', $ids)->whereBetween('created_at', $range)->get()->groupBy('outlet_id');
         $closings = ClosingStock::whereIn('outlet_id', $ids)->where('has_kerugian', true)->whereBetween('created_at', $range)->get()->groupBy('outlet_id');
 
-        $thresholds = StockThreshold::whereIn('outlet_id', $ids)->get();
+        $ingredients = Ingredient::query()
+            ->whereNotNull('min_stock_qty')
+            ->whereNotNull('max_stock_qty')
+            ->whereColumn('max_stock_qty', '>', 'min_stock_qty')
+            ->get(['id', 'min_stock_qty']);
         $stocks = IngredientStock::whereIn('outlet_id', $ids)->get()->groupBy('outlet_id');
-        $critical = $thresholds->groupBy('outlet_id')->map(fn ($rows, $outletId) => $rows->filter(function ($t) use ($stocks, $outletId) {
-            $current = (float) ($stocks[$outletId] ?? collect())->firstWhere('ingredient_id', $t->ingredient_id)?->current_stock;
+        $critical = $outlets->mapWithKeys(fn (Outlet $outlet): array => [
+            $outlet->id => $ingredients->filter(function (Ingredient $ingredient) use ($stocks, $outlet): bool {
+                $current = (float) ($stocks[$outlet->id] ?? collect())->firstWhere('ingredient_id', $ingredient->id)?->current_stock;
 
-            return $current < (float) $t->min_qty;
-        })->count());
+                return $current < (float) $ingredient->min_stock_qty;
+            })->count(),
+        ]);
 
         $rows = $outlets->map(function ($o) use ($sales, $cancelRequests, $shifts, $handoverPending, $poWaiting, $poRange, $returWaiting, $returRange, $critical, $closings) {
             $orders = ($sales[$o->id] ?? collect());
