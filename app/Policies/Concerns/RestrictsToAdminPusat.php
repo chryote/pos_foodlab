@@ -15,7 +15,7 @@ trait RestrictsToAdminPusat
     protected function isAdminPusat(User $user): bool
     {
         return $user->companyRoles()
-            ->where('role', 'admin_pusat')
+            ->whereIn('role', ['admin_pusat', 'manajer_holding'])
             ->where('is_active', true)
             ->exists();
     }

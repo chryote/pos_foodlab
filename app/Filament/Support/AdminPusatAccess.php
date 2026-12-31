@@ -5,10 +5,9 @@ namespace App\Filament\Support;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * Dipakai untuk override shouldRegisterNavigation() di 4 Resource yang cuma
- * boleh admin_pusat (Pegawai/Penggajian/Kas/Invoice) — supaya juga hilang
- * dari sidebar manajer_holding/owner, bukan cuma ditolak aksesnya (yang
- * sudah dijaga terpisah lewat Policy, lihat App\Policies).
+ * Dipakai untuk akses penuh Admin Pusat & Manajer Holding (yang memegang hak
+ * akses setara admin plus persetujuan koreksi stok) — supaya fitur tulis/aksi
+ * tetap tertutup bagi Owner yang hanya melihat.
  */
 class AdminPusatAccess
 {
@@ -21,7 +20,7 @@ class AdminPusatAccess
         }
 
         return $user->companyRoles()
-            ->where('role', 'admin_pusat')
+            ->whereIn('role', ['admin_pusat', 'manajer_holding'])
             ->where('is_active', true)
             ->exists();
     }

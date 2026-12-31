@@ -9,7 +9,8 @@ use App\Filament\Resources\Feedbacks\FeedbackResource;
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
 use App\Filament\Resources\ReceivingClaims\ReceivingClaimResource;
 use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
-use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Resources\StockCorrectionRequests\StockCorrectionRequestResource;
+use App\Filament\Support\AdminPusatAccess;
 use App\Services\Dsh\TaskInboxService;
 use Filament\Widgets\Widget;
 use Illuminate\Support\Collection;
@@ -32,13 +33,14 @@ class AdminWorkListWidget extends Widget
 
     public static function canView(): bool
     {
-        return CompanyRoleAccess::check(['admin_pusat']);
+        return AdminPusatAccess::check();
     }
 
     /** Tautan daftar yang sudah tersaring ke pekerjaan yang dimaksud. */
     private function urlFor(string $key, string $fallback): string
     {
         return match ($key) {
+            'stock_correction_approval' => StockCorrectionRequestResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
             'po_approval' => PurchaseOrderResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
             'return_approval' => ReturnRequestResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
             'cancellation_approval' => CancellationRequestResource::getUrl('index').'?filters[perlu_tindakan][isActive]=true',
@@ -53,7 +55,7 @@ class AdminWorkListWidget extends Widget
     /** @return Collection<int, array<string, mixed>> */
     public function getItems(): Collection
     {
-        $keys = ['handover_confirm', 'po_approval', 'return_approval', 'cancellation_approval', 'invoice_approval', 'claim_open', 'feedback_baru'];
+        $keys = ['stock_correction_approval', 'handover_confirm', 'po_approval', 'return_approval', 'cancellation_approval', 'invoice_approval', 'claim_open', 'feedback_baru'];
 
         return collect(app(TaskInboxService::class)->forUser(Auth::user())['tasks'])
             ->filter(fn ($t) => in_array($t['key'], $keys, true))

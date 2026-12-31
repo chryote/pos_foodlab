@@ -2,7 +2,7 @@
 
 namespace App\Filament\Resources\Feedbacks\Tables;
 
-use App\Filament\Support\CompanyRoleAccess;
+use App\Filament\Support\AdminPusatAccess;
 use App\Models\Feedback;
 use App\Services\ActivityLogger;
 use Filament\Actions\Action;
@@ -60,8 +60,8 @@ class FeedbackTable
                 Action::make('updateStatus')
                     ->label('Ubah status')
                     ->icon(Heroicon::OutlinedPencilSquare)
-                    ->visible(fn () => CompanyRoleAccess::check(['admin_pusat']))
-                    ->authorize(fn (): bool => CompanyRoleAccess::check(['admin_pusat']))
+                    ->visible(fn () => AdminPusatAccess::check())
+                    ->authorize(fn (): bool => AdminPusatAccess::check())
                     ->modalHeading(fn ($record) => 'Ubah status masukan #'.$record->id)
                     ->fillForm(fn ($record) => ['status' => $record->status, 'admin_note' => $record->admin_note])
                     ->schema([

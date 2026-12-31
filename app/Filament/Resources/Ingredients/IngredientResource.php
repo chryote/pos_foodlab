@@ -72,7 +72,7 @@ class IngredientResource extends Resource
 
     private static function allowed(): bool
     {
-        return CompanyRoleAccess::check(['admin_pusat', 'spv_produksi']);
+        return CompanyRoleAccess::check(['admin_pusat', 'manajer_holding', 'spv_produksi']);
     }
 
     public static function getGloballySearchableAttributes(): array

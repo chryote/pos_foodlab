@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Resources\StockCorrectionRequests\StockCorrectionRequestResource;
 use App\Filament\Support\AdminPusatAccess;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Filament\Support\Idr;
@@ -9,6 +10,7 @@ use App\Filament\Support\TableExporter;
 use App\Models\DeliveryInvoice;
 use App\Models\Ingredient;
 use App\Models\Outlet;
+use App\Models\StockCorrectionRequest;
 use App\Models\StockMovement;
 use App\Models\StockThreshold;
 use App\Services\ActivityLogger;
@@ -561,11 +563,26 @@ class PantauStok extends Page
         ];
     }
 
+    public function getPendingStockCorrectionsCount(): int
+    {
+        return StockCorrectionRequest::query()->where('status', 'menunggu')->count();
+    }
+
     protected function getHeaderActions(): array
     {
         $outletForAdjustment = $this->tab === 'stok_outlet' ? $this->stockOutletId : $this->outletId;
+        $pendingCorrections = $this->getPendingStockCorrectionsCount();
 
         return [
+            Action::make('persetujuanKoreksiStok')
+                ->label('Persetujuan Koreksi Stok')
+                ->badge($pendingCorrections > 0 ? (string) $pendingCorrections : null)
+                ->badgeColor('warning')
+                ->icon(Heroicon::OutlinedAdjustmentsHorizontal)
+                ->color('warning')
+                ->outlined()
+                ->url(fn (): string => StockCorrectionRequestResource::getUrl('index'))
+                ->visible(fn (): bool => AdminPusatAccess::check() && $pendingCorrections > 0),
             Action::make('inputStok')
                 ->label('Input / Koreksi Stok Outlet')
                 ->icon(Heroicon::OutlinedPlusCircle)
