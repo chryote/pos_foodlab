@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\TelusurLot;
+use App\Models\Brand;
 use App\Models\Company;
 use App\Models\DeliveryInvoice;
 use App\Models\DeliveryInvoiceItem;
@@ -312,16 +313,26 @@ class Fase3OutletLotTest extends TestCase
         $this->assertDatabaseHas('outlet_stock_lots', ['lot_no' => 'REKONSILIASI', 'qty_remaining' => 80]);
     }
 
-    public function test_closing_stock_form_lists_only_ingredients_relevant_to_the_outlet(): void
+    public function test_closing_stock_form_lists_only_registered_ingredients_with_the_outlet_brand(): void
     {
-        $irrelevant = Ingredient::create(['code' => 'RM-OAT', 'name' => 'Oat milk', 'unit' => 'unit']);
+        $outletBrand = Brand::create(['name' => 'Brand Outlet', 'is_active' => true]);
+        $otherBrand = Brand::create(['name' => 'Brand Lain', 'is_active' => true]);
+        $this->outlet->update(['brand_id' => $outletBrand->id]);
+        $this->milk->update(['brand_id' => $outletBrand->id]);
+        $this->cup->update(['brand_id' => $outletBrand->id]);
+        $otherBrandIngredient = Ingredient::create([
+            'brand_id' => $otherBrand->id,
+            'code' => 'RM-OAT',
+            'name' => 'Oat milk',
+            'unit' => 'unit',
+        ]);
+
         IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $this->cup->id, 'current_stock' => 10]);
+        IngredientStock::create(['outlet_id' => $this->outlet->id, 'ingredient_id' => $otherBrandIngredient->id, 'current_stock' => 10]);
 
         $ids = OutletStockScope::ingredients($this->outlet->id)->pluck('id')->all();
 
-        $this->assertContains($this->cup->id, $ids);          // punya stok di outlet
-        $this->assertContains($this->milk->id, $ids);         // boleh dibeli outlet
-        $this->assertNotContains($irrelevant->id, $ids);      // item master yang tak pernah ada di outlet
+        $this->assertSame([$this->cup->id], $ids);
     }
 
     // ---- buang -------------------------------------------------------------
