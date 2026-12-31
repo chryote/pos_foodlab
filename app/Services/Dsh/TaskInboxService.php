@@ -13,6 +13,7 @@ use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
 use App\Filament\Resources\ReceivingClaims\ReceivingClaimResource;
 use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
 use App\Filament\Resources\Shipments\ShipmentResource;
+use App\Filament\Resources\StockCorrectionRequests\StockCorrectionRequestResource;
 use App\Filament\Resources\WarehouseStocks\WarehouseStockResource;
 use App\Models\CancellationRequest;
 use App\Models\CashHandover;
@@ -26,6 +27,7 @@ use App\Models\ReceivingClaim;
 use App\Models\ReturnRequest;
 use App\Models\Shift;
 use App\Models\Shipment;
+use App\Models\StockCorrectionRequest;
 use App\Models\TaskRead;
 use App\Models\User;
 use Carbon\Carbon;
@@ -59,6 +61,7 @@ class TaskInboxService
                 'spv_packing' => $tasks = $tasks->merge($this->packingTasks())->merge($this->ptClaimTasks('packing')),
                 'spv_pengiriman' => $tasks = $tasks->merge($this->shippingTasks())->merge($this->ptClaimTasks('pengiriman')),
                 'admin_pusat' => $tasks = $tasks->merge($this->adminTasks()),
+                'manajer_holding' => $tasks = $tasks->merge($this->adminTasks())->merge($this->holdingTasks()),
                 default => null,
             };
         }
@@ -238,6 +241,14 @@ class TaskInboxService
         ])->filter();
     }
 
+    private function holdingTasks(): Collection
+    {
+        return collect([
+            $this->fromQuery('stock_correction_approval', 'Koreksi stok menunggu persetujuan Holding', 'adjustments-horizontal',
+                StockCorrectionRequest::where('status', 'menunggu'), 'created_at', StockCorrectionRequestResource::getUrl('index')),
+        ])->filter();
+    }
+
     // ------------------------------------------------------------------
     // Peringatan (bukan tugas eksekusi)
     // ------------------------------------------------------------------
@@ -323,9 +334,9 @@ class TaskInboxService
      */
     public function managementQueues(): Collection
     {
-        $keys = ['po_approval', 'return_approval', 'cancellation_approval', 'invoice_approval', 'claim_open', 'handover_confirm', 'payroll_finalize', 'payroll_pay'];
+        $keys = ['stock_correction_approval', 'po_approval', 'return_approval', 'cancellation_approval', 'invoice_approval', 'claim_open', 'handover_confirm', 'payroll_finalize', 'payroll_pay'];
 
-        return $this->adminTasks()->filter(fn ($t) => in_array($t['key'], $keys, true))
+        return $this->adminTasks()->merge($this->holdingTasks())->filter(fn ($t) => in_array($t['key'], $keys, true))
             ->sortBy([['overdue', 'desc'], ['count', 'desc']])
             ->values();
     }

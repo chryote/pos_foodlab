@@ -269,6 +269,13 @@ class MenuResepTest extends TestCase
         $manager = $this->user('manajer', 'manajer_holding');
         $this->actingAs($manager);
         $this->assertTrue(ProductResource::canViewAny());
+        $this->assertTrue(ProductResource::canCreate());
+        $this->assertTrue(ProductResource::canEdit($product));
+        Livewire::test(ListProducts::class)->assertCanSeeTableRecords([$product])->assertTableActionVisible('edit', $product);
+
+        $owner = $this->user('owner', 'owner');
+        $this->actingAs($owner);
+        $this->assertTrue(ProductResource::canViewAny());
         $this->assertFalse(ProductResource::canCreate());
         $this->assertFalse(ProductResource::canEdit($product));
         Livewire::test(ListProducts::class)->assertCanSeeTableRecords([$product])->assertTableActionHidden('edit', $product);

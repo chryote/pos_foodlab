@@ -17,10 +17,12 @@ use App\Models\Outlet;
 use App\Models\OutletStockLot;
 use App\Models\ProductionSetting;
 use App\Models\Shift;
+use App\Models\StockCorrectionRequest;
 use App\Models\StockMovement;
 use App\Models\StockThreshold;
 use App\Models\User;
 use App\Models\WarehouseStock;
+use App\Services\Pos\StockCorrectionService;
 use App\Services\Stk\InventoryLedgerService;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -291,10 +293,29 @@ class PantauStokTest extends TestCase
             ->assertHasNoErrors()
             ->assertRedirect(PantauStok::getUrl());
 
-        $this->assertEquals(1100.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
+        // Koreksi admin belum berlaku sebelum disetujui Manajer Holding; batas min/max langsung tersimpan.
+        $this->assertEquals(1500.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
         $this->assertDatabaseHas('stock_thresholds', [
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id, 'min_qty' => 400, 'par_qty' => 1800,
         ]);
+        $this->assertDatabaseHas('stock_correction_requests', [
+            'outlet_id' => $this->outletA->id,
+            'requested_by' => $admin->id,
+            'status' => 'menunggu',
+            'invoice_code' => 'INVKOREKSI01',
+        ]);
+        $this->assertDatabaseMissing('stock_movements', [
+            'outlet_id' => $this->outletA->id,
+            'ingredient_id' => $syrup->id,
+            'type' => 'penyesuaian_admin',
+        ]);
+
+        // Disetujui oleh Manajer Holding → barulah stok, lot, dan mutasi berubah.
+        $holding = $this->user('manajer_holding', $this->holding);
+        $correctionRequest = StockCorrectionRequest::latest('id')->firstOrFail();
+        app(StockCorrectionService::class)->approve($correctionRequest, $holding, 'Sesuai opname');
+
+        $this->assertEquals(1100.0, (float) IngredientStock::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->value('current_stock'));
         $this->assertEquals(1100.0, (float) OutletStockLot::where('outlet_id', $this->outletA->id)->where('ingredient_id', $syrup->id)->sum('qty_remaining'));
         $this->assertDatabaseHas('stock_movements', [
             'outlet_id' => $this->outletA->id, 'ingredient_id' => $syrup->id,
@@ -303,6 +324,7 @@ class PantauStokTest extends TestCase
         ]);
 
         // Tab stok_outlet hanya menampilkan kolom ringkas; tab mutasi menampilkan + memfilter invoice_code.
+        $this->actingAs($admin);
         Livewire::test(PantauStok::class)
             ->assertDontSee('INVKOREKSI01')
             ->set('tab', 'mutasi')
@@ -837,6 +859,7 @@ class PantauStokTest extends TestCase
     {
         $admin = $this->user('admin_pusat', $this->holding);
         $manager = $this->user('manajer_holding', $this->holding);
+        $owner = $this->user('owner', $this->holding);
         $milk = Ingredient::create([
             'code' => 'RM-DAI-009', 'name' => 'Susu Segar', 'category' => 'Bahan baku',
             'unit' => 'unit', 'cost_per_unit' => 25, 'track_expiry' => true, 'is_active' => true,
@@ -897,8 +920,13 @@ class PantauStokTest extends TestCase
             ->call('save')
             ->assertHasErrors(['stockFormData.invoice_code']);
 
-        // Manajer Holding & Owner tetap read-only (tidak melihat tombol & ditolak 403)
+        // Manajer Holding memiliki akses setara Admin Pusat; Owner tetap read-only (tidak melihat tombol & ditolak 403).
         $this->actingAs($manager);
+        Livewire::test(PantauStok::class)
+            ->assertActionVisible('inputStok');
+        Livewire::test(OutletStockAdjustment::class)->assertOk();
+
+        $this->actingAs($owner);
         Livewire::test(PantauStok::class)
             ->assertActionHidden('inputStok')
             ->assertDontSee('Koreksi');

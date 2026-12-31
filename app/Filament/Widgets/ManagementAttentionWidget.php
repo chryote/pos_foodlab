@@ -8,6 +8,8 @@ use App\Filament\Pages\LaporanPengiriman;
 use App\Filament\Pages\LaporanRegion;
 use App\Filament\Pages\PantauScm;
 use App\Filament\Resources\CancellationRequests\CancellationRequestResource;
+use App\Filament\Resources\StockCorrectionRequests\StockCorrectionRequestResource;
+use App\Filament\Support\AdminPusatAccess;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\CashHandover;
 use App\Services\Dsh\TaskInboxService;
@@ -32,12 +34,13 @@ class ManagementAttentionWidget extends Widget
 
     public static function canView(): bool
     {
-        return CompanyRoleAccess::check(['manajer_holding', 'owner']) && ! CompanyRoleAccess::check(['admin_pusat']);
+        return CompanyRoleAccess::check(['owner']) && ! AdminPusatAccess::check();
     }
 
     private function urlFor(string $key): ?string
     {
         return match ($key) {
+            'stock_correction_approval' => StockCorrectionRequestResource::getUrl('index'),
             'cancellation_approval' => CancellationRequestResource::getUrl('index'),
             'invoice_approval', 'claim_open' => LaporanPengiriman::getUrl(),
             'handover_confirm', 'po_approval', 'return_approval', 'alert_selisih_kas', 'outlet_tanpa_spv' => LaporanRegion::getUrl(),

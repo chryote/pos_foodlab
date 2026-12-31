@@ -10,6 +10,6 @@ class PurchaseOrderPolicy
 
     protected function allowedRoles(): array
     {
-        return ['admin_pusat'];
+        return ['admin_pusat', 'manajer_holding'];
     }
 }

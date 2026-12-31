@@ -195,6 +195,11 @@ class AdminLanjutanTest extends TestCase
         $manager = $this->user('manajer', 'manajer_holding');
         $this->actingAs($manager);
         Livewire::test(PayslipsRelationManager::class, ['ownerRecord' => $period, 'pageClass' => ViewPayrollPeriod::class])
+            ->assertActionVisible(TestAction::make('komponen')->table($slip));
+
+        $owner = $this->user('owner', 'owner');
+        $this->actingAs($owner);
+        Livewire::test(PayslipsRelationManager::class, ['ownerRecord' => $period, 'pageClass' => ViewPayrollPeriod::class])
             ->assertActionHidden(TestAction::make('komponen')->table($slip));
     }
 

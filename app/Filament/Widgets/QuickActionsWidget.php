@@ -15,6 +15,7 @@ use App\Filament\Resources\ProductionOrders\ProductionOrderResource;
 use App\Filament\Resources\PurchaseOrders\PurchaseOrderResource;
 use App\Filament\Resources\ReturnRequests\ReturnRequestResource;
 use App\Filament\Resources\Shipments\ShipmentResource;
+use App\Filament\Resources\StockCorrectionRequests\StockCorrectionRequestResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Resources\WarehouseStocks\WarehouseStockResource;
 use App\Filament\Support\CompanyRoleAccess;
@@ -56,7 +57,17 @@ class QuickActionsWidget extends Widget
                     $add('Pembatalan Pesanan', 'Setujui atau tolak pembatalan pesanan POS', 'x-circle', CancellationRequestResource::getUrl('index')),
                     $add('Masukan Pengguna', 'Tinjau temuan dan ide dari pengguna', 'chat-bubble-left-ellipsis', FeedbackResource::getUrl('index')),
                 ],
-                'manajer_holding', 'owner' => [
+                'manajer_holding' => [
+                    $add('Persetujuan Koreksi Stok', 'Setujui atau tolak koreksi stok admin', 'adjustments-horizontal', StockCorrectionRequestResource::getUrl('index')),
+                    $add('Akun Pengguna', 'Buat akun, ubah peran, reset password', 'key', UserResource::getUrl('index')),
+                    $add('Setoran Kas', 'Konfirmasi setoran lunas', 'banknotes', CashHandoverResource::getUrl('index')),
+                    $add('Order Bahan', 'Setujui atau tolak order outlet', 'clipboard-document-check', PurchaseOrderResource::getUrl('index')),
+                    $add('Retur', 'Tinjau pengajuan retur outlet', 'arrow-uturn-left', ReturnRequestResource::getUrl('index')),
+                    $add('Invoice Pengiriman', 'Validasi penerimaan yang ada selisih', 'document-text', DeliveryInvoiceResource::getUrl('index')),
+                    $add('Pembatalan Pesanan', 'Setujui atau tolak pembatalan pesanan POS', 'x-circle', CancellationRequestResource::getUrl('index')),
+                    $add('Masukan Pengguna', 'Tinjau temuan dan ide dari pengguna', 'chat-bubble-left-ellipsis', FeedbackResource::getUrl('index')),
+                ],
+                'owner' => [
                     $add('Laporan Keuangan', 'Konsolidasi seluruh PT', 'document-chart-bar', LaporanKeuangan::getUrl()),
                     $add('Ringkasan Rantai Pasok', 'Antrean tiap tahap dan umur tertua', 'eye', PantauScm::getUrl()),
                     $add('Laporan Region', 'Penjualan, kas, dan antrean per outlet', 'chart-bar', LaporanRegion::getUrl()),

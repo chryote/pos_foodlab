@@ -3,6 +3,7 @@
 namespace App\Filament\Widgets;
 
 use App\Filament\Pages\LaporanKeuangan;
+use App\Filament\Support\AdminPusatAccess;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\CashHandover;
 use App\Services\Keu\KeuReportService;
@@ -24,7 +25,7 @@ class FinanceSnapshotWidget extends Widget
 
     public static function canView(): bool
     {
-        return CompanyRoleAccess::check(['manajer_holding', 'owner']) && ! CompanyRoleAccess::check(['admin_pusat']);
+        return CompanyRoleAccess::check(['owner']) && ! AdminPusatAccess::check();
     }
 
     /** @return array<string, mixed> */

@@ -143,9 +143,13 @@ class FeedbackTest extends TestCase
         $this->assertSame('Sudah diperbaiki.', $fb->admin_note);
         $this->assertNotNull($fb->resolved_at);
 
-        // Manajer Holding: bisa melihat tetapi aksi ubah status tidak tersedia.
+        // Manajer Holding memiliki akses setara Admin Pusat; Owner hanya bisa melihat.
         $second = Feedback::create(['user_id' => null, 'message' => 'Masukan kedua yang cukup panjang.', 'category' => 'saran']);   // berstatus baru (terlihat di filter bawaan)
         $this->actingAs($this->user('manajer_holding'));
+        Livewire::test(ListFeedbacks::class)
+            ->assertActionVisible(TestAction::make('updateStatus')->table($second));
+
+        $this->actingAs($this->user('owner'));
         Livewire::test(ListFeedbacks::class)
             ->assertActionHidden(TestAction::make('updateStatus')->table($second));
     }
@@ -160,7 +164,9 @@ class FeedbackTest extends TestCase
         $this->assertSame(1, $task['count']);                                       // hanya yang berstatus baru
 
         $manager = app(TaskInboxService::class)->forUser($this->user('manajer_holding'));
-        $this->assertNull(collect($manager['tasks'])->firstWhere('key', 'feedback_baru'));
+        $this->assertSame(1, collect($manager['tasks'])->firstWhere('key', 'feedback_baru')['count']);
+
+        $owner = app(TaskInboxService::class)->forUser($this->user('owner'));
+        $this->assertNull(collect($owner['tasks'])->firstWhere('key', 'feedback_baru'));
     }
 }
-

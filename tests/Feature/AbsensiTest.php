@@ -178,7 +178,23 @@ class AbsensiTest extends TestCase
         $this->assertTrue(AttendanceLogResource::canViewAny());
         $this->assertFalse(AttendanceLogResource::canCreate());
 
-        foreach (['manajer_holding', 'owner', 'spv_produksi'] as $role) {
+        foreach (['manajer_holding'] as $role) {
+            $u = User::create(['name' => $role, 'username' => $role, 'password' => 'secret', 'is_active' => true]);
+            DB::table('user_company_roles')->insert([
+                'user_id' => $u->id,
+                'company_id' => $this->holding->id,
+                'role' => $role,
+                'is_active' => 1,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $this->actingAs($u);
+            $this->assertTrue(AttendanceLogResource::shouldRegisterNavigation(), $role);
+            $this->assertTrue(AttendanceLogResource::canViewAny(), $role);
+        }
+
+        foreach (['owner', 'spv_produksi'] as $role) {
             $u = User::create(['name' => $role, 'username' => $role, 'password' => 'secret', 'is_active' => true]);
             DB::table('user_company_roles')->insert([
                 'user_id' => $u->id,
