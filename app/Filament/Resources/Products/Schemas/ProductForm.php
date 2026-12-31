@@ -3,10 +3,12 @@
 namespace App\Filament\Resources\Products\Schemas;
 
 use App\Filament\Support\Idr;
+use App\Models\Brand;
 use App\Models\Ingredient;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Services\DocumentService;
+use Closure;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
@@ -15,6 +17,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Support\HtmlString;
 
@@ -44,6 +47,36 @@ class ProductForm
                 ->columns(2)
                 ->schema([
                     TextInput::make('name')->label('Nama menu')->required()->maxLength(120)->unique(ignoreRecord: true),
+                    Select::make('brand_id')->label('Brand')->required()->native(false)->searchable()->preload()->live()
+                        ->options(fn (?Product $record): array => Brand::query()
+                            ->where('is_active', true)
+                            ->when($record?->brand_id, fn ($q, $id) => $q->orWhereKey($id))
+                            ->orderBy('name')
+                            ->pluck('name', 'id')
+                            ->all())
+                        ->afterStateUpdated(function ($state, Get $get, Set $set): void {
+                            $brandId = filled($state) ? (int) $state : null;
+                            $rows = $get('ingredients');
+                            if (! is_array($rows)) {
+                                return;
+                            }
+
+                            $validIds = $brandId !== null
+                                ? Ingredient::where('brand_id', $brandId)->pluck('id')->all()
+                                : [];
+
+                            $updated = [];
+                            foreach ($rows as $key => $row) {
+                                $ingId = isset($row['ingredient_id']) && filled($row['ingredient_id'])
+                                    ? (int) $row['ingredient_id']
+                                    : null;
+                                if ($ingId !== null && ! in_array($ingId, $validIds, true)) {
+                                    $row['ingredient_id'] = null;
+                                }
+                                $updated[$key] = $row;
+                            }
+                            $set('ingredients', $updated);
+                        }),
                     Select::make('category_id')->label('Kategori')->required()->native(false)
                         ->options(fn () => ProductCategory::orderBy('name')->pluck('name', 'id'))
                         ->createOptionForm([TextInput::make('name')->label('Nama kategori')->required()->maxLength(80)])
@@ -82,7 +115,36 @@ class ProductForm
                         ->columns(2)
                         ->schema([
                             Select::make('ingredient_id')->label('Bahan')->required()->native(false)->searchable()->live()->distinct()
-                                ->options(fn () => Ingredient::where('is_active', true)->orderBy('name')->pluck('name', 'id')),
+                                ->options(function (Get $get): array {
+                                    $brandId = $get('../../brand_id');
+                                    if (blank($brandId)) {
+                                        return [];
+                                    }
+
+                                    return Ingredient::where('is_active', true)
+                                        ->where('brand_id', (int) $brandId)
+                                        ->orderBy('name')
+                                        ->pluck('name', 'id')
+                                        ->all();
+                                })
+                                ->helperText(fn (Get $get): ?string => blank($get('../../brand_id')) ? 'Pilih brand menu terlebih dahulu.' : null)
+                                ->rule(fn (Get $get): Closure => function (string $attribute, $value, Closure $fail) use ($get): void {
+                                    if (blank($value)) {
+                                        return;
+                                    }
+
+                                    $brandId = $get('../../brand_id');
+                                    if (blank($brandId)) {
+                                        $fail('Pilih brand menu terlebih dahulu.');
+
+                                        return;
+                                    }
+
+                                    $ingredientBrandId = Ingredient::whereKey((int) $value)->value('brand_id');
+                                    if ((int) $ingredientBrandId !== (int) $brandId) {
+                                        $fail('Item harus berasal dari brand yang sama dengan resep.');
+                                    }
+                                }),
                             TextInput::make('qty_per_unit')->label('Takaran')->numeric()->minValue(0.0001)->required()->live(onBlur: true)
                                 ->suffix(fn (Get $get) => Ingredient::whereKey($get('ingredient_id'))->value('unit')),
                         ]),

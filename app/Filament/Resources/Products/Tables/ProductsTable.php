@@ -21,7 +21,7 @@ class ProductsTable
     public static function configure(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn ($query) => $query->with(['category', 'ingredients.ingredient', 'documents'])->orderByDesc('is_active')->orderBy('category_id')->orderBy('name'))
+            ->modifyQueryUsing(fn ($query) => $query->with(['brand', 'category', 'ingredients.ingredient', 'documents'])->orderByDesc('is_active')->orderBy('category_id')->orderBy('name'))
             ->persistFiltersInSession(false)
             ->paginated([25, 50, 100])->defaultPaginationPageOption(25)
             ->columns([
@@ -38,6 +38,7 @@ class ProductsTable
                     ->square()
                     ->placeholder('—'),
                 TextColumn::make('name')->label('Menu')->searchable()->weight('bold'),
+                TextColumn::make('brand.name')->label('Brand')->badge()->color('info')->placeholder('—')->sortable(),
                 TextColumn::make('category.name')->label('Kategori')->badge()->color('gray'),
                 TextColumn::make('price')->label('Harga')->formatStateUsing(fn ($state) => Idr::format($state)),
                 TextColumn::make('cost')->label('Biaya bahan')->state(fn ($record) => $record->recipeCost())->formatStateUsing(fn ($state) => Idr::format($state)),
@@ -51,6 +52,7 @@ class ProductsTable
                     ->color(fn ($state) => $state ? 'success' : 'gray'),
             ])
             ->filters([
+                SelectFilter::make('brand_id')->label('Brand')->relationship('brand', 'name'),
                 SelectFilter::make('category_id')->label('Kategori')->options(fn () => ProductCategory::orderBy('name')->pluck('name', 'id')),
                 SelectFilter::make('is_active')->label('Status')->options([1 => 'Aktif', 0 => 'Nonaktif']),
                 Filter::make('margin_rendah')->label('Margin rendah (perlu perhatian)')->toggle()
