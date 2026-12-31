@@ -5,6 +5,7 @@ namespace App\Services\Pdf;
 use App\Models\DeliveryInvoice;
 use App\Models\Ingredient;
 use App\Models\Outlet;
+use App\Models\OutletRestockOrder;
 use App\Models\PackingOrder;
 use App\Models\Payslip;
 use App\Models\ProductionBatch;
@@ -75,29 +76,46 @@ class DocumentPdf
         ], 'invoice-pengiriman-'.Str::slug($invoice->invoice_no).'.pdf');
     }
 
-    public function outletRestockOrder(int $outletId, string $invoiceCode): StreamedResponse
+    public function outletRestockOrder(?OutletRestockOrder $order, int $outletId = 0, string $invoiceCode = ''): StreamedResponse
     {
-        abort_unless(preg_match('/^[A-Za-z0-9]{1,64}$/', $invoiceCode) === 1, 422, 'Kode invoice re-stok tidak valid.');
+        if ($order) {
+            $order->loadMissing('outlet.company', 'items');
+            $outlet = $order->outlet;
+            $invoiceCode = $order->invoice_code;
+            $issuedAt = $order->created_at;
+            $items = $order->items->map(fn ($item): array => [
+                'ingredient_code' => $item->ingredient_code,
+                'ingredient_name' => $item->ingredient_name,
+                'unit' => $item->unit,
+                'qty' => (float) $item->qty,
+                'unit_price' => (float) $item->unit_price,
+                'total' => (float) $item->subtotal,
+            ]);
+        } else {
+            abort_unless(preg_match('/^[A-Za-z0-9]{1,64}$/', $invoiceCode) === 1, 422, 'Kode invoice re-stok tidak valid.');
 
-        $outlet = Outlet::query()->findOrFail($outletId);
-        $movements = StockMovement::query()
-            ->where('outlet_id', $outlet->id)
-            ->where('invoice_code', $invoiceCode)
-            ->where('type', 'masuk_manual')
-            ->with('ingredient')
-            ->orderBy('id')
-            ->get();
+            $outlet = Outlet::query()->with('company')->findOrFail($outletId);
+            $movements = StockMovement::query()
+                ->where('outlet_id', $outlet->id)
+                ->where('invoice_code', $invoiceCode)
+                ->where('type', 'masuk_manual')
+                ->with('ingredient')
+                ->orderBy('id')
+                ->get();
 
-        abort_if($movements->isEmpty(), 404, 'Dokumen re-stok tidak ditemukan.');
+            abort_if($movements->isEmpty(), 404, 'Dokumen re-stok tidak ditemukan.');
 
-        $issuedAt = $movements->first()->created_at;
-        $items = $movements->map(fn (StockMovement $movement): array => [
-            'ingredient' => $movement->ingredient,
-            'qty' => (float) $movement->qty,
-            'unit_price' => (float) ($movement->unit_cost ?? 0),
-            'total' => (float) ($movement->total_cost ?? 0),
-        ]);
-        $total = (float) $movements->sum('total_cost');
+            $issuedAt = $movements->first()->created_at;
+            $items = $movements->map(fn (StockMovement $movement): array => [
+                'ingredient_code' => $movement->ingredient?->code,
+                'ingredient_name' => $movement->ingredient?->name ?? 'Bahan tidak ditemukan',
+                'unit' => $movement->ingredient?->unit ?? '',
+                'qty' => (float) $movement->qty,
+                'unit_price' => (float) ($movement->unit_cost ?? 0),
+                'total' => (float) ($movement->total_cost ?? 0),
+            ]);
+        }
+        $total = (float) $items->sum('total');
 
         ActivityLogger::log('export.pdf', "Mencetak order dan invoice re-stok {$invoiceCode}", null, [
             'outlet' => $outlet->name,
@@ -106,6 +124,7 @@ class DocumentPdf
 
         return $this->stream('pdf.outlet-restock', [
             'outlet' => $outlet,
+            'companyName' => $outlet->company?->name ?: config('app.name'),
             'invoiceCode' => $invoiceCode,
             'issuedAt' => $issuedAt,
             'items' => $items,

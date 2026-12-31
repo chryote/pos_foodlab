@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Products\Schemas;
 
+use App\Filament\Support\FileUploadCopy;
 use App\Filament\Support\Idr;
 use App\Models\Brand;
 use App\Models\Ingredient;
@@ -85,6 +86,7 @@ class ProductForm
                     Toggle::make('is_active')->label('Aktif (tampil di kasir)')->default(true)->inline(false),
                     FileUpload::make('photo_path')
                         ->label('Foto menu (opsional)')
+                        ->placeholder(FileUploadCopy::placeholder('foto menu'))
                         ->image()
                         ->maxSize(5120)
                         ->disk(fn (?Product $record): string => $record?->documents()->latest('id')->value('disk') ?? app(DocumentService::class)->defaultDisk())

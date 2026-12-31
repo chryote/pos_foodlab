@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Shipments;
 
 use App\Filament\Support\DocumentActions;
+use App\Filament\Support\FileUploadCopy;
 use App\Models\PackingOrder;
 use App\Services\DocumentService;
 use App\Services\Scm\ShipmentService;
@@ -40,10 +41,11 @@ class ShipmentActions
         return "{$p->productionBatch->batch_no} — {$p->productionBatch->purchaseOrder?->outlet?->name} — ".($p->box_count ? "{$p->box_count} kardus" : 'kardus ?').$note;
     }
 
-    private static function photoField(string $label, bool $required = false): FileUpload
+    private static function photoField(string $label, string $documentType, bool $required = false): FileUpload
     {
         return FileUpload::make('photos')
             ->label($label)
+            ->placeholder(FileUploadCopy::placeholder($documentType))
             ->image()
             ->multiple()
             ->maxFiles((int) config('qc.max_photos'))
@@ -163,7 +165,7 @@ class ShipmentActions
             ->modalCancelActionLabel('Batal')
             ->schema([
                 TextInput::make('note')->label('Diterima oleh / catatan (opsional)')->maxLength(255),
-                self::photoField('Foto bukti tiba (opsional)'),
+                self::photoField('Foto bukti tiba (opsional)', 'foto bukti tiba'),
             ])
             ->action(function (array $data, $record, ShipmentService $service, DocumentService $documents) {
                 $docs = $documents->registerManyExisting(
@@ -205,7 +207,7 @@ class ShipmentActions
             ->schema([
                 Select::make('type')->label('Jenis kendala')->options(ShipmentService::INCIDENT_TYPES)->native(false)->live()->required(),
                 Textarea::make('note')->label('Keterangan')->rows(3)->maxLength(500)->required(),
-                self::photoField('Foto bukti (maksimal '.config('qc.max_photos').', wajib untuk paket rusak)')
+                self::photoField('Foto bukti (maksimal '.config('qc.max_photos').', wajib untuk paket rusak)', 'foto bukti')
                     ->required(fn (Get $get) => $get('type') === 'rusak'),
             ])
             ->action(function (array $data, $record, ShipmentService $service, DocumentService $documents) {

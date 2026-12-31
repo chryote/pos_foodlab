@@ -13,6 +13,7 @@ use App\Filament\Resources\WarehouseStocks\WarehouseStockResource;
 use App\Filament\Support\AdminPusatAccess;
 use App\Filament\Support\CompanyRoleAccess;
 use App\Models\DeliveryInvoice;
+use App\Models\OutletRestockOrder;
 use App\Models\PackingOrder;
 use App\Models\Payslip;
 use App\Models\ProductionBatch;
@@ -49,7 +50,7 @@ class Documents
         'lot_discard' => ['model' => WarehouseStockMovement::class, 'label' => 'BA pembuangan lot'],
         'delivery_note' => ['model' => Shipment::class, 'label' => 'Surat jalan'],
         'return_note' => ['model' => ReturnRequest::class, 'label' => 'Nota retur'],
-        'outlet_restock' => ['model' => null, 'label' => 'Order dan invoice re-stok outlet'],
+        'outlet_restock' => ['model' => OutletRestockOrder::class, 'label' => 'Order dan invoice re-stok outlet'],
     ];
 
     public static function exists(string $doc): bool
@@ -107,6 +108,7 @@ class Documents
             'delivery_note' => $pdf->deliveryNote($record),
             'return_note' => $pdf->returnNote($record),
             'outlet_restock' => $pdf->outletRestockOrder(
+                $record instanceof OutletRestockOrder ? $record : null,
                 (int) ($params['outlet_id'] ?? 0),
                 (string) ($params['invoice_code'] ?? ''),
             ),

@@ -466,7 +466,7 @@ export default function TutupShift({ outlet, cashierName, kasirShift = null, req
                                         {setoranPreview !== null && (
                                             <div className="flex justify-between text-sm">
                                                 <span className="text-muted-foreground">
-                                                    Setoran (modal {fmt(modalBerikutnyaNum)} tetap di laci)
+                                                    Setoran
                                                 </span>
                                                 <span className="font-semibold">{fmt(setoranPreview)}</span>
                                             </div>

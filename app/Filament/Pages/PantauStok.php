@@ -10,11 +10,14 @@ use App\Filament\Support\TableExporter;
 use App\Models\DeliveryInvoice;
 use App\Models\Ingredient;
 use App\Models\Outlet;
+use App\Models\OutletRestockOrder;
 use App\Models\StockCorrectionRequest;
 use App\Models\StockMovement;
 use App\Models\StockThreshold;
 use App\Services\ActivityLogger;
 use App\Services\Dsh\ConsolidatedStockService;
+use App\Services\Stk\InventoryLedgerService;
+use App\Support\Documents;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -22,7 +25,10 @@ use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Livewire\WithPagination;
 
 /**
@@ -39,9 +45,9 @@ class PantauStok extends Page
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArchiveBox;
 
-    protected static ?string $navigationLabel = 'Stok Outlet & Gudang';
+    protected static ?string $navigationLabel = 'Stok Outlet';
 
-    protected static ?string $title = 'Stok Outlet & Gudang';
+    protected static ?string $title = 'Stok Outlet';
 
     protected static ?string $slug = 'pantau-stok';
 
@@ -122,6 +128,7 @@ class PantauStok extends Page
         $this->restockQuantities = [];
         $this->dispatch('close-modal', id: 'confirm-outlet-restock');
         $this->resetPage('stokPage');
+        $this->resetPage('restockPage');
     }
 
     public function updatedInvoiceOutletId(): void
@@ -350,6 +357,18 @@ class PantauStok extends Page
             ->values();
     }
 
+    public function getRestockOrdersPaginated(): LengthAwarePaginator
+    {
+        $outletId = $this->resolvedStockOutletId();
+
+        return OutletRestockOrder::query()
+            ->where('outlet_id', $outletId)
+            ->with('items')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->paginate($this->perPage, ['*'], 'restockPage');
+    }
+
     /** @return list<array{key: string, outlet_id: int, outlet: string, ingredient_id: int, ingredient: string, stock: float, minimum: ?float, unit: string, status: 'habis'|'menipis'}> */
     public function getLowStockAlerts(): array
     {
@@ -447,19 +466,55 @@ class PantauStok extends Page
             'restockQuantities' => $this->restockQuantities,
         ], $rules)->validate();
 
-        $this->dispatch('close-modal', id: 'confirm-outlet-restock');
-        $restockItems = $selectedIds
-            ->mapWithKeys(fn (int $ingredientId): array => [
-                $ingredientId => $this->restockQuantities[$ingredientId],
-            ])
-            ->all();
-
-        $this->redirect(OutletStockAdjustment::getUrl([
+        $ingredients = Ingredient::query()
+            ->whereIn('id', $selectedIds)
+            ->where('is_active', true)
+            ->get()
+            ->keyBy('id');
+        $ledgerRows = app(InventoryLedgerService::class)->rows([
             'outlet_id' => $outlet->id,
-            'mode' => 'add',
-            'reason' => 'tambahan_pusat',
-            'restock' => $restockItems,
-        ]), navigate: true);
+            'ingredient_ids' => $selectedIds->all(),
+            'sort_direction' => 'desc',
+        ]);
+        $latestLedgerRows = $ledgerRows->unique('ingredient_id')->keyBy('ingredient_id');
+        $latestIncomingPrices = $ledgerRows
+            ->filter(fn (array $row): bool => $row['incoming_price'] !== null)
+            ->unique('ingredient_id')
+            ->mapWithKeys(fn (array $row): array => [$row['ingredient_id'] => (float) $row['incoming_price']]);
+
+        $order = DB::transaction(function () use ($outlet, $selectedIds, $ingredients, $latestLedgerRows, $latestIncomingPrices): OutletRestockOrder {
+            $order = OutletRestockOrder::query()->create([
+                'outlet_id' => $outlet->id,
+                'created_by' => Auth::id(),
+                'invoice_code' => $this->generateRestockInvoiceCode(),
+            ]);
+
+            foreach ($selectedIds as $ingredientId) {
+                $ingredient = $ingredients->get($ingredientId);
+                abort_unless($ingredient, 422, 'Data bahan order re-stok sudah berubah. Muat ulang halaman sebelum melanjutkan.');
+
+                $ledgerRow = $latestLedgerRows->get($ingredientId);
+                $unitPrice = $latestIncomingPrices->get($ingredientId)
+                    ?? $ledgerRow['balance_price']
+                    ?? (float) $ingredient->cost_per_unit;
+                $qty = (float) $this->restockQuantities[$ingredientId];
+
+                $order->items()->create([
+                    'ingredient_id' => $ingredient->id,
+                    'ingredient_code' => $ingredient->code,
+                    'ingredient_name' => $ingredient->name,
+                    'unit' => $ingredient->unit,
+                    'qty' => $qty,
+                    'unit_price' => $unitPrice,
+                    'subtotal' => round($qty * $unitPrice, 2),
+                ]);
+            }
+
+            return $order;
+        });
+
+        $this->dispatch('close-modal', id: 'confirm-outlet-restock');
+        $this->redirect(Documents::printUrl('outlet_restock', $order), navigate: false);
     }
 
     /** @return Collection<int, array<string, mixed>> */
@@ -668,6 +723,15 @@ class PantauStok extends Page
     private function resolvedStockOutletId(): ?int
     {
         return filled($this->stockOutletId) ? (int) $this->stockOutletId : null;
+    }
+
+    private function generateRestockInvoiceCode(): string
+    {
+        do {
+            $invoiceCode = 'INV'.now()->format('YmdHis').Str::upper(Str::random(6));
+        } while (OutletRestockOrder::query()->where('invoice_code', $invoiceCode)->exists());
+
+        return $invoiceCode;
     }
 
     private function resolvedInvoiceOutletId(): ?int

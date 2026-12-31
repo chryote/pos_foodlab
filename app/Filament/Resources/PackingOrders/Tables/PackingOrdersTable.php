@@ -4,6 +4,7 @@ namespace App\Filament\Resources\PackingOrders\Tables;
 
 use App\Filament\Resources\PackingOrders\PackingOrderResource;
 use App\Filament\Support\DocumentActions;
+use App\Filament\Support\FileUploadCopy;
 use App\Services\DocumentService;
 use App\Services\Dsh\TaskInboxService;
 use App\Services\Scm\PackingOrderService;
@@ -257,6 +258,7 @@ class PackingOrdersTable
                             ->validationMessages(['min' => 'Semua poin daftar periksa harus dicentang.']),
                         FileUpload::make('photos')
                             ->label('Foto paket (wajib, maksimal '.config('qc.max_photos').' lembar)')
+                            ->placeholder(FileUploadCopy::placeholder('foto paket'))
                             ->image()
                             ->multiple()
                             ->minFiles(1)
@@ -315,6 +317,7 @@ class PackingOrdersTable
                         Select::make('reason')->label('Alasan')->options(PackingOrderService::QC_FAIL_REASONS)->required()->native(false)->live(),
                         FileUpload::make('photos')
                             ->label('Foto bukti (wajib, maksimal '.config('qc.max_photos').' lembar)')
+                            ->placeholder(FileUploadCopy::placeholder('foto bukti'))
                             ->image()
                             ->multiple()
                             ->minFiles(1)
@@ -366,6 +369,7 @@ class PackingOrdersTable
                     ->schema([
                         FileUpload::make('photos')
                             ->label('Foto tambahan (opsional, maksimal '.config('qc.max_photos').' lembar)')
+                            ->placeholder(FileUploadCopy::placeholder('foto tambahan'))
                             ->image()
                             ->multiple()
                             ->maxFiles((int) config('qc.max_photos'))
