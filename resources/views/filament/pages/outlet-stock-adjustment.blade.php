@@ -62,7 +62,7 @@
                     </p>
                 @else
                     <div class="overflow-x-auto">
-                        <table class="w-full min-w-[1360px] table-auto text-left text-sm">
+                        <table class="w-max table-auto text-left text-sm">
                             <thead class="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
                                 <tr>
                                     <th class="py-2 pr-4 font-medium">Outlet</th>
@@ -91,7 +91,7 @@
                                         </td>
                                         <td class="whitespace-nowrap py-3 pr-4 text-gray-600 dark:text-gray-300">{{ $row['category'] }}</td>
                                         <td class="whitespace-nowrap py-3 pr-4">
-                                            <x-filament::input.wrapper suffix="{{ $row['unit'] }}" class="min-w-0">
+                                            <x-filament::input.wrapper suffix="{{ $row['unit'] }}" class="w-36 max-w-full">
                                                 <x-filament::input
                                                     id="stock-qty-{{ $ingredientId }}"
                                                     type="number"

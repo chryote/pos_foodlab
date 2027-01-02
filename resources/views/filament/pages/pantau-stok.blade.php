@@ -218,6 +218,7 @@
                                         $defaultOrderQty = $r['par_qty'] === null
                                             ? ''
                                             : max(0, round((float) $r['par_qty'] - (float) $r['current_stock'], 4));
+                                        $unitSuffix = $r['unit'] === 'unit' ? '' : ' '.$r['unit'];
                                         $ingredientId = $r['ingredient_id'];
                                         $isRestockSelected = ! empty($restockSelection[$ingredientId]);
                                         $canRestock = $r['outlet_active'] && $r['ingredient_active'] && $r['min_qty'] !== null && $r['par_qty'] !== null && (float) $r['par_qty'] > (float) $r['min_qty'];
@@ -238,14 +239,14 @@
                                                     />
                                                 @endif
                                                 <span class="font-semibold {{ $r['current_stock'] <= 0 ? 'text-danger-600 dark:text-danger-400' : 'text-gray-950 dark:text-white' }}">
-                                                    {{ $fmt($r['current_stock']) }} {{ $r['unit'] }}
+                                                    {{ $fmt($r['current_stock']) }}{{ $unitSuffix }}
                                                 </span>
                                             </label>
                                         </td>
-                                        <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['min_qty'] === null ? '—' : $fmt($r['min_qty']).' '.$r['unit'] }}</td>
-                                        <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['par_qty'] === null ? '—' : $fmt($r['par_qty']).' '.$r['unit'] }}</td>
+                                        <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['min_qty'] === null ? '—' : $fmt($r['min_qty']).$unitSuffix }}</td>
+                                        <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['par_qty'] === null ? '—' : $fmt($r['par_qty']).$unitSuffix }}</td>
                                         <td class="py-2 pr-4 text-right">
-                                            <x-filament::input.wrapper class="ml-auto w-28">
+                                            <x-filament::input.wrapper class="ml-auto w-20">
                                                 <x-filament::input
                                                     type="number"
                                                     min="0"
@@ -404,13 +405,20 @@
                             $invoiceRows = $section['rows'];
                         @endphp
                         <x-filament::section wire:key="invoice-outlet-{{ $section['key'] }}">
-                            <x-slot name="heading">Invoice {{ $section['invoice_no'] }}</x-slot>
-                            <x-slot name="description">
-                                {{ $outlets[$section['outlet_id']] ?? 'Outlet' }} · {{ $section['date']?->translatedFormat('d M Y H:i') }} · {{ $invoiceRows->count() }} item
+                            <x-slot name="heading">
+                                <span class="block break-all line-clamp-2" title="Invoice {{ $section['invoice_no'] }}">
+                                    Invoice {{ $section['invoice_no'] }}
+                                </span>
                             </x-slot>
-
+                            <x-slot name="description">
+                                <span class="flex flex-wrap gap-x-1.5 gap-y-1">
+                                    <span class="whitespace-nowrap">{{ $outlets[$section['outlet_id']] ?? 'Outlet' }}</span>
+                                    <span class="whitespace-nowrap">· {{ $section['date']?->translatedFormat('d M Y H:i') }}</span>
+                                    <span class="whitespace-nowrap">· {{ $invoiceRows->count() }} item</span>
+                                </span>
+                            </x-slot>
                             @if (\App\Filament\Support\AdminPusatAccess::check())
-                                <div class="mb-4 flex justify-end">
+                                <x-slot name="afterHeader">
                                     <x-filament::button
                                         tag="a"
                                         color="warning"
@@ -419,7 +427,7 @@
                                     >
                                         Koreksi
                                     </x-filament::button>
-                                </div>
+                                </x-slot>
                             @endif
 
                             <div class="overflow-x-auto">
@@ -429,10 +437,10 @@
                                             <th class="py-2 pr-4 font-medium">Bahan</th>
                                             <th class="py-2 pr-4 font-medium">Kode</th>
                                             <th class="py-2 pr-4 font-medium">Kategori</th>
-                                            <th class="py-2 pr-4 text-right font-medium">Jumlah Invoice</th>
+                                            <th class="py-2 pr-4 text-right font-medium">Jumlah</th>
                                             <th class="py-2 pr-4 text-right font-medium">Min</th>
                                             <th class="py-2 pr-4 text-right font-medium">Max</th>
-                                            <th class="py-2 pr-4 text-right font-medium">Harga per Unit</th>
+                                            <th class="py-2 pr-4 text-right font-medium">Per Unit</th>
                                             <th class="py-2 text-right font-medium">Harga Total</th>
                                         </tr>
                                     </thead>
@@ -443,10 +451,10 @@
                                                 <td class="py-2 pr-4 font-mono text-xs text-gray-600 dark:text-gray-300">{{ $r['code'] }}</td>
                                                 <td class="py-2 pr-4 text-gray-600 dark:text-gray-300">{{ $r['category'] }}</td>
                                                 <td class="py-2 pr-4 text-right font-semibold text-gray-950 dark:text-white">
-                                                    {{ $fmt($r['qty']) }} {{ $r['unit'] }}
+                                                    {{ $fmt($r['qty']) }}{{ $r['unit'] === 'unit' ? '' : ' '.$r['unit'] }}
                                                 </td>
-                                                <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['min_qty'] === null ? '—' : $fmt($r['min_qty']).' '.$r['unit'] }}</td>
-                                                <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['par_qty'] === null ? '—' : $fmt($r['par_qty']).' '.$r['unit'] }}</td>
+                                                <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['min_qty'] === null ? '—' : $fmt($r['min_qty']).($r['unit'] === 'unit' ? '' : ' '.$r['unit']) }}</td>
+                                                <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['par_qty'] === null ? '—' : $fmt($r['par_qty']).($r['unit'] === 'unit' ? '' : ' '.$r['unit']) }}</td>
                                                 <td class="py-2 pr-4 text-right text-gray-600 dark:text-gray-300">{{ $r['unit_price'] === null ? '—' : $idr($r['unit_price']) }}</td>
                                                 <td class="py-2 text-right font-semibold text-gray-950 dark:text-white">{{ $r['total_price'] === null ? '—' : $idr($r['total_price']) }}</td>
                                             </tr>
