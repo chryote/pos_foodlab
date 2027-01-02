@@ -398,7 +398,7 @@ class PantauStokTest extends TestCase
         ]);
         $cup = Ingredient::create([
             'code' => 'PK-CUP-INV', 'name' => 'Cup di invoice lain', 'category' => 'Kemasan',
-            'unit' => 'unit', 'cost_per_unit' => 50, 'is_active' => true,
+            'unit' => 'unit', 'cost_per_unit' => 50, 'is_active' => true, 'min_stock_qty' => 10, 'max_stock_qty' => 100,
         ]);
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $milk->id, 'current_stock' => 80]);
         IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $cup->id, 'current_stock' => 12]);
@@ -474,13 +474,22 @@ class PantauStokTest extends TestCase
             ->assertSee('Invoice Outlet')
             ->assertSee('Invoice SJ-POSTED-001')
             ->assertSee('Invoice INV00001')
+            ->assertSeeHtml('title="Invoice SJ-POSTED-001"')
+            ->assertSeeHtml('line-clamp-2')
+            ->assertSeeHtml('fi-section-header-after-ctn')
+            ->assertSee('Jumlah')
+            ->assertSee('Per Unit')
+            ->assertDontSee('Jumlah Invoice')
             ->assertSee('13:34')
             ->assertSee('Susu Invoice')
             ->assertSee('Cup di invoice lain')
             ->assertSee('100 ml')
             ->assertSee('Rp25')
             ->assertSee('Rp2.500')
-            ->assertSee('12 unit')
+            ->assertSee('12')
+            ->assertDontSee('12 unit')
+            ->assertDontSee('10 unit')
+            ->assertDontSee('100 unit')
             ->assertSee('Rp600')
             ->assertDontSee('80 ml')
             ->assertDontSee('SJ-PENDING-001')
@@ -506,6 +515,7 @@ class PantauStokTest extends TestCase
             'invoice_id' => $postedInvoice->id,
         ])->test(OutletStockAdjustment::class)
             ->assertSet('stockFormData.mode', 'set')
+            ->assertSet('stockFormData.reason', 'stock_opname')
             ->assertSet('stockFormData.outlet_id', (string) $this->outletA->id)
             ->assertSee('Susu Invoice')
             ->assertDontSee('Cup di invoice lain')
@@ -714,6 +724,11 @@ class PantauStokTest extends TestCase
             'qty' => 15, 'unit_cost' => 20, 'total_cost' => 300, 'ref_type' => 'admin_adjustment',
             'ref_id' => 1, 'created_at' => now()->subHour(),
         ]);
+        $unitIngredient = Ingredient::create([
+            'code' => 'PK-CUP-RESTOCK', 'name' => 'Cup 10oz', 'category' => 'Kemasan',
+            'unit' => 'unit', 'cost_per_unit' => 50, 'is_active' => true, 'min_stock_qty' => 20, 'max_stock_qty' => 100,
+        ]);
+        IngredientStock::create(['outlet_id' => $this->outletA->id, 'ingredient_id' => $unitIngredient->id, 'current_stock' => 100]);
 
         $this->actingAs($admin);
 
@@ -728,9 +743,13 @@ class PantauStokTest extends TestCase
             ->assertSee('Order')
             ->assertSee('Status')
             ->assertSee('Kopi Arabika')
+            ->assertSee('Cup 10oz')
+            ->assertDontSee('100 unit')
+            ->assertDontSee('20 unit')
             ->assertSeeHtml('aria-label="Pilih Kopi Arabika untuk re-stok"')
             ->assertSeeHtml('fi-checkbox-input')
             ->assertSeeHtml('aria-label="Jumlah order Kopi Arabika"')
+            ->assertSeeHtml('ml-auto w-20')
             ->assertSeeHtml('value="75"');
         $component->assertDontSee('Print order &amp; invoice');
         $component->assertSeeHtmlInOrder([
@@ -841,6 +860,21 @@ class PantauStokTest extends TestCase
 
         $this->actingAs($admin);
 
+        Livewire::test(PantauStok::class)
+            ->set('stockOutletId', (string) $this->outletB->id)
+            ->assertSeeHtml('href="'.e(OutletStockAdjustment::getUrl([
+                'outlet_id' => $this->outletB->id,
+                'mode' => 'add',
+                'reason' => 'stok_awal',
+            ])).'"');
+
+        Livewire::withQueryParams([
+            'outlet_id' => $this->outletB->id,
+            'mode' => 'add',
+            'reason' => 'stok_awal',
+        ])->test(OutletStockAdjustment::class)
+            ->assertSet('stockFormData.outlet_id', (string) $this->outletB->id);
+
         $this->get(OutletStockAdjustment::getUrl(['outlet_id' => $this->outletA->id]))
             ->assertOk()
             ->assertSee('Susu UHT Aktif')
@@ -851,12 +885,26 @@ class PantauStokTest extends TestCase
         $this->get(PantauStok::getUrl())
             ->assertOk()
             ->assertSee(OutletStockAdjustment::getUrl(), false)
-            ->assertSee('input-koreksi-stok-outlet?outlet_id='.$this->outletA->id, false)
+            ->assertSeeHtml('href="'.e(OutletStockAdjustment::getUrl([
+                'outlet_id' => $this->outletA->id,
+                'mode' => 'add',
+                'reason' => 'stok_awal',
+            ])).'"')
             ->assertSeeHtmlInOrder([
                 'aria-label="Pilih Susu UHT Aktif untuk re-stok"',
                 'Isi Min dan Max di Master Item terlebih dahulu.',
                 'disabled',
             ]);
+
+        Livewire::withQueryParams([
+            'outlet_id' => $this->outletA->id,
+            'mode' => 'add',
+            'reason' => 'stok_awal',
+        ])->test(OutletStockAdjustment::class)
+            ->assertSet('stockFormData.outlet_id', (string) $this->outletA->id)
+            ->assertSet('stockFormData.mode', 'add')
+            ->assertSet('stockFormData.reason', 'stok_awal')
+            ->assertSet('stockFormData.invoice_code', '');
 
         $component = Livewire::test(OutletStockAdjustment::class)
             ->set('stockFormData.outlet_id', (string) $this->outletA->id)

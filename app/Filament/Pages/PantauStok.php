@@ -622,7 +622,6 @@ class PantauStok extends Page
 
     protected function getHeaderActions(): array
     {
-        $outletForAdjustment = $this->tab === 'stok_outlet' ? $this->stockOutletId : $this->outletId;
         $pendingCorrections = $this->getPendingStockCorrectionsCount();
 
         return [
@@ -639,9 +638,15 @@ class PantauStok extends Page
                 ->label('Input / Koreksi Stok Outlet')
                 ->icon(Heroicon::OutlinedPlusCircle)
                 ->color('primary')
-                ->url(fn (): string => OutletStockAdjustment::getUrl(
-                    filled($outletForAdjustment) ? ['outlet_id' => $outletForAdjustment] : [],
-                ))
+                ->url(function (): string {
+                    $outletForAdjustment = $this->tab === 'stok_outlet' ? $this->stockOutletId : $this->outletId;
+
+                    return OutletStockAdjustment::getUrl(array_filter([
+                        'outlet_id' => filled($outletForAdjustment) ? $outletForAdjustment : null,
+                        'mode' => 'add',
+                        'reason' => 'stok_awal',
+                    ]));
+                })
                 ->visible(fn () => AdminPusatAccess::check() && $this->tab !== 'invoice_outlet')
                 ->authorize(fn (): bool => AdminPusatAccess::check())
                 ->tooltip('Buka halaman input atau koreksi stok outlet'),
