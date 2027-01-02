@@ -93,19 +93,25 @@ class UsersTable
             return null;
         }
 
+        $photoBaseUrl = rtrim((string) config('erp_sync.photo_url'), '/');
+        $erpBaseUrl = rtrim((string) config('erp_sync.url'), '/');
+
         if (str_starts_with($raw, 'http://') || str_starts_with($raw, 'https://')) {
+            if ($photoBaseUrl !== '' && $erpBaseUrl !== '' && str_starts_with($raw, $erpBaseUrl.'/')) {
+                return $photoBaseUrl.substr($raw, strlen($erpBaseUrl));
+            }
+
             return $raw;
         }
 
-        $erpBaseUrl = rtrim((string) config('erp_sync.url'), '/');
-        if ($erpBaseUrl === '') {
+        if ($photoBaseUrl === '') {
             return $raw;
         }
 
         if (str_starts_with($raw, '/')) {
-            return $erpBaseUrl.$raw;
+            return $photoBaseUrl.$raw;
         }
 
-        return $erpBaseUrl.'/'.$raw;
+        return $photoBaseUrl.'/'.$raw;
     }
 }

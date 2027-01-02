@@ -259,6 +259,9 @@ class UserAdministrationTest extends TestCase
     public function test_list_renders_outlet_employee_accounts_with_area_kota_photo_and_outlet_picker(): void
     {
         $this->actingAs($this->admin);
+        config()->set('erp_sync.url', 'http://localhost:8000');
+        config()->set('erp_sync.photo_url', 'http://localhost:8080');
+
         $outlet = Outlet::create([
             'company_id' => $this->penjualan->id,
             'name' => 'Merdeka',
@@ -279,7 +282,7 @@ class UserAdministrationTest extends TestCase
             'company_id' => $this->penjualan->id,
             'employee_type' => 'outlet',
             'name' => 'Crew Merdeka',
-            'photo_url' => 'http://localhost:8080/storage/employees/pas_foto/crew.jpg',
+            'photo_url' => 'http://localhost:8000/storage/employees/pas_foto/crew.jpg',
             'employment_type' => 'paruh_waktu',
             'employment_status_name' => 'Pegawai Harian',
             'daily_payroll_amount' => 110000,
@@ -300,6 +303,7 @@ class UserAdministrationTest extends TestCase
             ->assertSee('Outlet')
             ->assertSee('Crew Merdeka')
             ->assertSee('http://localhost:8080/storage/employees/pas_foto/crew.jpg')
+            ->assertDontSee('http://localhost:8000/storage/employees/pas_foto/crew.jpg')
             ->set("selectedOutlets.{$outletUser->id}", (string) $outlet->id)
             ->set("selectedShifts.{$outletUser->id}", '2')
             ->assertSee('Jawa Barat')
@@ -314,6 +318,39 @@ class UserAdministrationTest extends TestCase
             'shift' => 2,
             'is_active' => 1,
         ]);
+    }
+
+    public function test_list_resolves_relative_employee_photo_paths_with_the_photo_base_url(): void
+    {
+        $this->actingAs($this->admin);
+        config()->set('erp_sync.url', 'http://localhost:8000');
+        config()->set('erp_sync.photo_url', 'http://localhost:8080');
+
+        $user = User::create([
+            'name' => 'Crew Foto',
+            'username' => 'crew.foto',
+            'password' => '123456789',
+            'is_active' => true,
+        ]);
+        Employee::create([
+            'erp_id' => 9002,
+            'user_id' => $user->id,
+            'company_id' => $this->penjualan->id,
+            'employee_type' => 'outlet',
+            'name' => 'Crew Foto',
+            'photo_url' => '/storage/employees/pas_foto/crew.jpg',
+            'employment_type' => 'paruh_waktu',
+            'employment_status_name' => 'Pegawai Harian',
+            'daily_payroll_amount' => 110000,
+            'base_salary' => 110000,
+            'joined_at' => now()->toDateString(),
+            'status' => 'aktif',
+        ]);
+
+        Livewire::test(ListUsers::class)
+            ->assertCanSeeTableRecords([$user])
+            ->assertSee('http://localhost:8080/storage/employees/pas_foto/crew.jpg')
+            ->assertDontSee('http://localhost:8000/storage/employees/pas_foto/crew.jpg');
     }
 
     public function test_admin_can_assign_and_update_outlet_shift_1_and_2_on_akun_pengguna(): void
